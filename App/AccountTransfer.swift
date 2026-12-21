@@ -34,29 +34,87 @@ enum AccountTransfer {
         var user_agent: [String: String]?
     }
 
-    /// Imports what the text holds; the summary says what went where.
-    static func importText(_ text: String) throws -> String {
+    static let first = "«Первый мессенджер Пашки»"
+    static let second = "«Мессенджер, который ловит даже на парковке»"
+
+    /// What an import would do, checked whole before anything is written: every entry valid, each with its
+    /// slot, and which of them replace an account already there.
+    struct Plan {
+        var file: File
+        var vkSlots: [Int] = []
+        var maxSlots: [Int] = []
+        /// "«…» → слот 1" for each account, in file order.
+        var lines: [String] = []
+        /// The same for the accounts that replace one already in their slot.
+        var replacing: [String] = []
+    }
+
+    static func plan(_ text: String) throws -> Plan {
         guard let data = text.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
               let file = try? JSONDecoder().decode(File.self, from: data) else {
             throw VKError("Это не профиль аккаунтов Rawline: нужен JSON с полем \"rawline_accounts\" и списками \"vk\" и/или \"max\"")
         }
-        var done: [String] = []
+        var plan = Plan(file: file)
+        var taken = Set<Int>()
         for entry in file.vk ?? [] {
             let token = entry.token.trimmingCharacters(in: .whitespacesAndNewlines)
             guard (16...4096).contains(token.count), !token.contains(where: \.isWhitespace) else {
-                throw VKError("«Первый мессенджер Пашки»: токен пустой или с пробелами")
+                throw VKError("\(first): токен пустой или с пробелами")
             }
-            guard let slot = vkSlot(entry.slot) else { throw VKError("«Первый мессенджер Пашки»: нет свободного слота (их \(VKAccountStore.available.count))") }
-            try VKAccountStore.slot(slot).importSession(token: token, user: entry.user ?? "", deviceID: entry.device_id,
-                                                    expires: entry.expires.map { Date(timeIntervalSince1970: $0) })
-            done.append("«Первый мессенджер Пашки» → слот \(slot)")
+            let slot: Int
+            if let wanted = entry.slot {
+                guard VKAccountStore.available.contains(wanted) else { throw VKError("\(first): нет слота \(wanted) (их \(VKAccountStore.available.count))") }
+                guard !taken.contains(wanted) else { throw VKError("\(first): два аккаунта в файле на слот \(wanted)") }
+                slot = wanted
+            } else {
+                guard let free = VKAccountStore.available.first(where: { !taken.contains($0) && VKAccountStore.slot($0).session == nil }) else {
+                    throw VKError("\(first): нет свободного слота (их \(VKAccountStore.available.count))")
+                }
+                slot = free
+            }
+            taken.insert(slot)
+            plan.vkSlots.append(slot)
+            let line = "\(first) → слот \(slot)"
+            plan.lines.append(line)
+            if VKAccountStore.slot(slot).session != nil { plan.replacing.append(line) }
         }
+        taken = []
         let max = MAXAccountStore.shared
         for entry in file.max ?? [] {
-            guard MAXAccountStore.validToken(entry.token) else { throw VKError("«Мессенджер, который ловит даже на парковке»: неверный токен") }
-            guard MAXAccountStore.validGroup(entry.group) else { throw VKError("«Мессенджер, который ловит даже на парковке»: группа - число, например -1234567") }
-            guard MAXAccountStore.validDevice(entry.device_id) else { throw VKError("«Мессенджер, который ловит даже на парковке»: неверный device_id") }
-            guard let slot = maxSlot(entry.slot) else { throw VKError("«Мессенджер, который ловит даже на парковке»: нет свободного слота") }
+            guard MAXAccountStore.validToken(entry.token) else { throw VKError("\(second): неверный токен") }
+            guard MAXAccountStore.validGroup(entry.group) else { throw VKError("\(second): группа - число, например -1234567") }
+            guard MAXAccountStore.validDevice(entry.device_id) else { throw VKError("\(second): неверный device_id") }
+            let slot: Int
+            if let wanted = entry.slot {
+                guard MAXAccountStore.slots.contains(wanted) else { throw VKError("\(second): нет слота \(wanted) (их \(MAXAccountStore.slots.count))") }
+                guard !taken.contains(wanted) else { throw VKError("\(second): два аккаунта в файле на слот \(wanted)") }
+                slot = wanted
+            } else {
+                guard let free = MAXAccountStore.slots.first(where: { !taken.contains($0) && max.bindings[$0] == nil }) else {
+                    throw VKError("\(second): нет свободного слота")
+                }
+                slot = free
+            }
+            taken.insert(slot)
+            plan.maxSlots.append(slot)
+            let line = "\(second) → слот \(slot)"
+            plan.lines.append(line)
+            if max.bindings[slot] != nil { plan.replacing.append(line) }
+        }
+        guard !plan.lines.isEmpty else { throw VKError("В файле нет аккаунтов") }
+        return plan
+    }
+
+    /// Imports what the text holds, all or nothing as far as checks go; the summary says what went where.
+    static func importText(_ text: String) throws -> String {
+        let plan = try plan(text)
+        for (entry, slot) in zip(plan.file.vk ?? [], plan.vkSlots) {
+            try VKAccountStore.slot(slot).importSession(token: entry.token.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                        user: entry.user ?? "", deviceID: entry.device_id,
+                                                        expires: entry.expires.map { Date(timeIntervalSince1970: $0) })
+        }
+        let max = MAXAccountStore.shared
+        for (entry, slot) in zip(plan.file.max ?? [], plan.maxSlots) {
             var agent = entry.user_agent ?? [:]
             for (key, value) in ["deviceType": "WEB", "pushDeviceType": "WEBPUSH", "appVersion": "26.10.3",
                                  "deviceName": "iOS WebView", "osVersion": UIDevice.current.systemVersion,
@@ -64,10 +122,8 @@ enum AccountTransfer {
                 agent[key] = value
             }
             try max.save(MAXAccountStore.Binding(token: entry.token, group: entry.group, device: entry.device_id, userAgent: agent), slot: slot)
-            done.append("«Мессенджер, который ловит даже на парковке» → слот \(slot)")
         }
-        guard !done.isEmpty else { throw VKError("В файле нет аккаунтов") }
-        return done.joined(separator: ", ")
+        return plan.lines.joined(separator: ", ")
     }
 
     /// Every bound account in the import format (tokens included: the file is a key).
@@ -86,58 +142,62 @@ enum AccountTransfer {
         return (try? encoder.encode(File(rawline_accounts: 1, vk: vk.isEmpty ? nil : vk, max: max.isEmpty ? nil : max)))
             .map { String(decoding: $0, as: UTF8.self) }
     }
-
-    private static func vkSlot(_ wanted: Int?) -> Int? {
-        if let wanted, VKAccountStore.available.contains(wanted) { return wanted }
-        return VKAccountStore.available.first { VKAccountStore.slot($0).session == nil }
-    }
-
-    private static func maxSlot(_ wanted: Int?) -> Int? {
-        if let wanted, MAXAccountStore.slots.contains(wanted) { return wanted }
-        return MAXAccountStore.shared.freeSlot
-    }
 }
 
 /// Лаборатория аккаунтов → Импорт и экспорт.
 struct AccountTransferSection: View {
     @Binding var refresh: Int
+    @ObservedObject private var inbox = AccountImportInbox.shared
     @State private var importing = false
+    @State private var scanning = false
     @State private var result: String?
     @State private var sharing: ShareTarget?
 
     var body: some View {
         VStack(spacing: 12) {
-            Button { importing = true } label: {
-                MobileMenuRow(symbol: "square.and.arrow.down", title: "Импорт из файла", subtitle: "профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке» (JSON)")
+            // The system paste button: no "allow paste" question, and the text is read only on this tap.
+            HStack(spacing: 10) {
+                MobileMenuRow(symbol: "doc.on.clipboard", title: "Вставить профиль", subtitle: "скопированный JSON профиля аккаунтов", chevron: false)
+                PasteButton(payloadType: String.self) { strings in
+                    guard let text = strings.first else { return }
+                    Task { @MainActor in inbox.offer(text, fromClipboard: true) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.capsule)
             }
-            Button { run { try AccountTransfer.importText(UIPasteboard.general.string ?? "") } } label: {
-                MobileMenuRow(symbol: "doc.on.clipboard", title: "Импорт из буфера обмена", subtitle: "тот же JSON, скопированный текстом")
+            Button { scanning = true } label: {
+                MobileMenuRow(symbol: "qrcode.viewfinder", title: "Сканировать QR", subtitle: "профиль, показанный QR-кодом на другом устройстве")
+            }
+            Button { importing = true } label: {
+                MobileMenuRow(symbol: "square.and.arrow.down", title: "Импорт из файла", subtitle: "профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»")
             }
             Button {
                 guard let text = AccountTransfer.exportText() else { result = "Нет привязанных аккаунтов"; return }
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.json")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.rwlaccounts")
                 do { try text.write(to: url, atomically: true, encoding: .utf8); sharing = ShareTarget(url: url) }
                 catch { result = error.localizedDescription }
             } label: {
                 MobileMenuRow(symbol: "square.and.arrow.up", title: "Экспорт профиля аккаунтов", subtitle: "файл с токенами: храните как пароль")
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { picked in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.rawlineAccounts, .json, .plainText, .data]) { picked in
             guard case .success(let url) = picked else { return }
-            run {
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                return try AccountTransfer.importText(String(contentsOf: url, encoding: .utf8))
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            do { inbox.offer(try String(contentsOf: url, encoding: .utf8), delay: 0.4) }
+            catch { result = error.localizedDescription }
+        }
+        .sheet(isPresented: $scanning) {
+            QRScannerView { code in
+                scanning = false
+                // After the camera's sheet is gone, so the question has a screen to show on.
+                inbox.offer(code, delay: 0.6)
             }
         }
+        .onReceive(inbox.$revision) { _ in refresh += 1 }
         .alert("Аккаунты", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(result ?? "") }
         .shareSheet($sharing)
-    }
-
-    private func run(_ work: () throws -> String) {
-        do { result = "Импортировано: " + (try work()); refresh += 1 }
-        catch { result = error.localizedDescription }
     }
 }

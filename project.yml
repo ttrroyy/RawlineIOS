@@ -103,6 +103,23 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.rawline.ios.import
             CFBundleURLSchemes: [rawline]
+        # The accounts profile file is Rawline's own (Owner); a plain .json only offers Rawline (Alternate),
+        # so the user's other JSON files keep their usual app.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.rawline.ios.accounts
+            UTTypeDescription: Профиль аккаунтов Rawline
+            UTTypeConformsTo: [public.json, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [rwlaccounts]
+              public.mime-type: [application/x-rawline-accounts]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Профиль аккаунтов Rawline
+            LSHandlerRank: Owner
+            LSItemContentTypes: [app.rawline.ios.accounts]
+          - CFBundleTypeName: JSON
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+        LSSupportsOpeningDocumentsInPlace: false
     entitlements:
       path: App/Rawline.entitlements
       properties:

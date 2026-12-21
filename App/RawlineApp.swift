@@ -37,6 +37,22 @@ struct RawlineApp: App {
                 if phase == .background, !store.db.subscriptions.isEmpty { SubscriptionRefresh.schedule() }
             }
             .onOpenURL { url in
+                // A file opened with Rawline (AirDrop, Files, "Open in"): an accounts profile goes to its
+                // confirmed import, anything else to the usual import.
+                if url.isFileURL {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                        store.message = String(localized: "Не удалось прочитать файл")
+                        return
+                    }
+                    if AccountImportInbox.isAccountsProfile(text) {
+                        AccountImportInbox.shared.offer(text, delay: 0.3)
+                    } else {
+                        Task { await store.importText(text) }
+                    }
+                    return
+                }
                 // rawline://import?url=<subscription> or a share link opened with the app.
                 Task { await store.importText(ImportLink.payload(from: url)) }
             }
