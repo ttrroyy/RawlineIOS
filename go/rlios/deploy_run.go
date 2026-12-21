@@ -281,8 +281,7 @@ func (r *deployRun) exec(command string, timeout time.Duration, quiet bool, stdi
 
 // upload writes a file as the SSH user (Android's SFTP put + chmod).
 func (r *deployRun) upload(path string, data []byte, mode os.FileMode) error {
-	code, out, err := r.exec(fmt.Sprintf("umask 077; cat > %s && chmod %o %s", shellQuote(path), mode, shellQuote(path)),
-		10*time.Minute, true, bytes.NewReader(data))
+	code, out, err := r.exec(uploadCommand(path, mode), 10*time.Minute, true, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
@@ -290,6 +289,17 @@ func (r *deployRun) upload(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("не удалось передать %s: %s", path, strings.TrimSpace(r.redact(out)))
 	}
 	return nil
+}
+
+// uploadCommand writes stdin to path. The installers (RawlineMobile's deploy.sh, shared with it) take their
+// secrets at fixed /tmp paths, where anyone can leave a file or a link first: there the data goes to a new
+// file of mktemp's own, which then replaces whatever is at the path (a rename never follows a link).
+func uploadCommand(path string, mode os.FileMode) string {
+	if strings.HasPrefix(path, "/tmp/") {
+		return fmt.Sprintf(`umask 077; t=$(mktemp /tmp/.rawline-upload.XXXXXXXX) && cat > "$t" && chmod %o "$t" && mv -f "$t" %s || { rm -f "$t"; exit 1; }`,
+			mode, shellQuote(path))
+	}
+	return fmt.Sprintf("umask 077; cat > %s && chmod %o %s", shellQuote(path), mode, shellQuote(path))
 }
 
 func deployCacheDir() string {

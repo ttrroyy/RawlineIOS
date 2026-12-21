@@ -94,3 +94,17 @@ func TestSocksVersionAndUoT(t *testing.T) {
 		}
 	}
 }
+
+// RawlineMobile's lifecycle lines per transport (WdttPlusLifecycle, CarrierProcess).
+func TestCarrierLifecycleLines(t *testing.T) {
+	for _, c := range []struct{ kind, event, want string }{
+		{"wdttplus", eventSleep, "DEVICE_SLEEP"}, {"wdttplus", eventNetwork, "CONNECTION_NETWORK"},
+		{"freeturn", eventWake, "DEVICE_WAKE"}, {"freeturn", eventOffline, "CONNECTION_OFFLINE"},
+		{"qwdtt", eventSleep, "SCREEN_OFF"}, {"qwdtt", eventWake, "SCREEN_ON"}, {"qwdtt", eventNetwork, ""},
+		{"mrtt", eventWake, ""}, {"csqtt", eventSleep, ""},
+	} {
+		if got := carrierLifecycleLine(c.kind, c.event); got != c.want {
+			t.Fatalf("%s %s: %q, want %q", c.kind, c.event, got, c.want)
+		}
+	}
+}

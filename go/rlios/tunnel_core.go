@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"RawlineCore/mobile"
@@ -73,6 +74,7 @@ type Tunnel struct {
 	expensive   bool
 	constrained bool
 	haveIface   bool
+	offline     bool
 }
 
 type logSink struct{ host TunnelHost }
@@ -173,6 +175,8 @@ type runningCarrier struct {
 	health   *transportHealth
 	restarts int
 	failure  string
+	// pendingLines counts the lifecycle lines still being written to it (carrierEvent).
+	pendingLines atomic.Int32
 }
 
 // startCarriers starts the run's native transports before the core that dials them, then the watchdog.
@@ -198,6 +202,24 @@ func (t *Tunnel) launchCarrier(r *runningCarrier) error {
 		return err
 	}
 	r.carrier, r.health = c, health
+	// A transport started (or restarted) after the network was known hears its state, as RawlineMobile's
+	// WdttPlusLifecycle tells a new one at once.
+	t.ifaceAccess.Lock()
+	known, online := t.haveIface, !t.offline
+	t.ifaceAccess.Unlock()
+	if known {
+		event := eventOnline
+		if !online {
+			event = eventOffline
+		}
+		if line := carrierLifecycleLine(r.spec.Kind, event); line != "" {
+			r.pendingLines.Add(1)
+			go func() {
+				defer r.pendingLines.Add(-1)
+				_ = c.Send(line)
+			}()
+		}
+	}
 	return nil
 }
 
@@ -461,6 +483,10 @@ func (t *Tunnel) Sleep() {
 	if t.instance != nil {
 		t.instance.Pause()
 	}
+	t.carrierEvent(eventSleep)
+	// The pause lets the heap go: back to the system before iOS weighs the extension (its 50 MB). The
+	// provider calls this on its own queue with a deadline, so the time it takes holds nothing up.
+	debug.FreeOSMemory()
 }
 
 func (t *Tunnel) Wake() {
@@ -470,6 +496,18 @@ func (t *Tunnel) Wake() {
 	}
 	t.access.Unlock()
 	t.resumeCarriers()
+	t.carrierEvent(eventWake)
+}
+
+// NetworkLost is the path monitor's "no network" (unsatisfied): the transports hear CONNECTION_OFFLINE once.
+func (t *Tunnel) NetworkLost() {
+	t.ifaceAccess.Lock()
+	was := t.offline
+	t.offline = true
+	t.ifaceAccess.Unlock()
+	if !was {
+		t.carrierEvent(eventOffline)
+	}
 }
 
 // resumeCarriers gives every native transport a fresh start for its health thresholds after a freeze.
@@ -486,9 +524,16 @@ func (t *Tunnel) resumeCarriers() {
 // UpdateDefaultInterface is fed by NWPathMonitor in the extension.
 func (t *Tunnel) UpdateDefaultInterface(name string, index int32, expensive, constrained bool) {
 	t.ifaceAccess.Lock()
+	handover := t.haveIface
 	t.ifaceName, t.ifaceIndex, t.expensive, t.constrained, t.haveIface = name, index, expensive, constrained, true
+	t.offline = false
 	listener := t.listener
 	t.ifaceAccess.Unlock()
+	// RawlineMobile's WdttPlusLifecycle: a handover is CONNECTION_NETWORK, then the network's state.
+	if handover {
+		t.carrierEvent(eventNetwork)
+	}
+	t.carrierEvent(eventOnline)
 	if listener != nil {
 		listener.UpdateDefaultInterface(name, index, expensive, constrained)
 	}

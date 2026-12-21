@@ -101,7 +101,8 @@ final class VPNController: ObservableObject {
                 return config
             }.value
             guard mine == switchGeneration else { return }
-            try config.write(to: AppGroup.activeConfigFile, atomically: true, encoding: .utf8)
+            // It carries the accounts' tokens for this launch: readable only once the device has been unlocked.
+            try Data(config.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             let manager = try await prepareManager()
             guard mine == switchGeneration else { return }
             try manager.connection.startVPNTunnel()

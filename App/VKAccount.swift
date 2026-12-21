@@ -47,10 +47,11 @@ final class VKAccountStore: ObservableObject {
     @Published private(set) var session: Session?
 
     /// A token from an imported accounts profile; without a lifetime it is kept a year (a long-lived token).
-    func importSession(token: String, user: String, deviceID: String?, expires: Date?) {
+    func importSession(token: String, user: String, deviceID: String?, expires: Date?) throws {
         let device = deviceID.flatMap { $0.isEmpty ? nil : $0 } ?? session?.deviceID ?? UUID().uuidString.lowercased()
         let next = Session(token: token, expires: expires ?? Date().addingTimeInterval(365 * 86400), user: user, deviceID: device)
-        Self.write(next, account)
+        let status = Self.write(next, account)
+        guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
         session = next
     }
 
@@ -78,14 +79,9 @@ final class VKAccountStore: ObservableObject {
         return try? JSONDecoder().decode(Session.self, from: data)
     }
 
-    private static func write(_ session: Session?, _ account: String) {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
-        SecItemDelete(query as CFDictionary)
-        guard let session, let data = try? JSONEncoder().encode(session) else { return }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+    @discardableResult
+    private static func write(_ session: Session?, _ account: String) -> OSStatus {
+        KeychainItem.store(session.flatMap { try? JSONEncoder().encode($0) }, account: account)
     }
 }
 

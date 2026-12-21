@@ -74,3 +74,14 @@ func TestDeployServerRules(t *testing.T) {
 		t.Fatal("teams room")
 	}
 }
+
+// Secrets for the shared installers go through a file of mktemp's own, renamed onto the fixed /tmp path.
+func TestUploadCommandTmp(t *testing.T) {
+	c := uploadCommand("/tmp/wdtt-main.password", 0o600)
+	if !strings.Contains(c, "mktemp /tmp/.rawline-upload.") || !strings.Contains(c, `mv -f "$t" '/tmp/wdtt-main.password'`) || !strings.Contains(c, "chmod 600") {
+		t.Fatal(c)
+	}
+	if c := uploadCommand("/opt/x", 0o700); !strings.HasPrefix(c, "umask 077; cat > '/opt/x'") {
+		t.Fatal(c)
+	}
+}

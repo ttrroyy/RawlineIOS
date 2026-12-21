@@ -33,8 +33,9 @@ final class MAXAccountStore: ObservableObject {
 
     private static func account(_ slot: Int) -> String { slot == 1 ? "max-account" : "max-account-max-\(slot)" }
 
-    func save(_ binding: Binding, slot: Int) {
-        Self.write(binding, Self.account(slot))
+    func save(_ binding: Binding, slot: Int) throws {
+        let status = Self.write(binding, Self.account(slot))
+        guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
         bindings[slot] = binding
     }
 
@@ -70,14 +71,9 @@ final class MAXAccountStore: ObservableObject {
         return try? JSONDecoder().decode(Binding.self, from: data)
     }
 
-    private static func write(_ binding: Binding?, _ account: String) {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
-        SecItemDelete(query as CFDictionary)
-        guard let binding, let data = try? JSONEncoder().encode(binding) else { return }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+    @discardableResult
+    private static func write(_ binding: Binding?, _ account: String) -> OSStatus {
+        KeychainItem.store(binding.flatMap { try? JSONEncoder().encode($0) }, account: account)
     }
 }
 

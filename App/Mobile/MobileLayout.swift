@@ -171,7 +171,14 @@ struct MobileLayoutEditorView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .onAppear { if !layout.tutorialSeen { tutorial = true } }
+        // Only on the first visit: seen as soon as it is shown, however it is closed (a swipe down included);
+        // the "?" button brings it back on demand.
+        .onAppear {
+            if !layout.tutorialSeen {
+                layout.tutorialSeen = true
+                tutorial = true
+            }
+        }
         .sheet(isPresented: $tutorial) {
             MobileLayoutTutorial { layout.tutorialSeen = true; tutorial = false }.mobileThemed()
         }

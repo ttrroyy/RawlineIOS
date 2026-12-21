@@ -47,7 +47,7 @@ enum AccountTransfer {
                 throw VKError("«Первый мессенджер Пашки»: токен пустой или с пробелами")
             }
             guard let slot = vkSlot(entry.slot) else { throw VKError("«Первый мессенджер Пашки»: нет свободного слота (их \(VKAccountStore.available.count))") }
-            VKAccountStore.slot(slot).importSession(token: token, user: entry.user ?? "", deviceID: entry.device_id,
+            try VKAccountStore.slot(slot).importSession(token: token, user: entry.user ?? "", deviceID: entry.device_id,
                                                     expires: entry.expires.map { Date(timeIntervalSince1970: $0) })
             done.append("«Первый мессенджер Пашки» → слот \(slot)")
         }
@@ -63,7 +63,7 @@ enum AccountTransfer {
                                  "locale": "ru", "deviceLocale": "ru", "timezone": TimeZone.current.identifier] where agent[key] == nil {
                 agent[key] = value
             }
-            max.save(MAXAccountStore.Binding(token: entry.token, group: entry.group, device: entry.device_id, userAgent: agent), slot: slot)
+            try max.save(MAXAccountStore.Binding(token: entry.token, group: entry.group, device: entry.device_id, userAgent: agent), slot: slot)
             done.append("«Мессенджер, который ловит даже на парковке» → слот \(slot)")
         }
         guard !done.isEmpty else { throw VKError("В файле нет аккаунтов") }

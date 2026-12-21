@@ -195,6 +195,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // interface or its gateway, or the network coming back after a loss (vk-turn-proxy-ios's
             // essential-identity gate). Our own utun shows up as "other" and is never a change.
             guard path.status == .satisfied else {
+                // The native transports hear it once (RawlineMobile's CONNECTION_OFFLINE).
+                if self.lastPathIdentity != "unsatisfied", self.lastPathIdentity != nil {
+                    self.log.write("network lost")
+                    tunnel.networkLost()
+                }
                 self.lastPathIdentity = "unsatisfied"
                 return
             }

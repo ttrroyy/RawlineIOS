@@ -17,13 +17,8 @@ enum DeployStore {
     }
 
     static func write(_ list: [[String: String]]) {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account]
-        SecItemDelete(query as CFDictionary)
         guard let data = try? JSONEncoder().encode(list) else { return }
-        var add = query
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        KeychainItem.store(data, account: account)
     }
 
     static func save(_ server: [String: String]) {
