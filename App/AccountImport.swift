@@ -56,6 +56,14 @@ final class AccountImportInbox: ObservableObject {
         }
     }
 
+    /// A message about the accounts on the topmost screen.
+    func tell(_ message: String, delay: Double = 0) {
+        Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            await self.show(title: "Аккаунты", message: message)
+        }
+    }
+
     private func show(title: String, message: String) async {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
@@ -101,6 +109,21 @@ struct ImportAccountsIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // The "Rawline: аккаунт" shortcut passes what its script found as it is, so the shortcut is two
+        // actions with no branches: the profile, or ERROR:<what to do>, or AUTHORIZE:<url> (the script has
+        // already sent Safari to that page).
+        if profile.hasPrefix("ERROR:") {
+            let text = String(profile.dropFirst(6))
+            AccountImportInbox.shared.tell(text, delay: 0.3)
+            let dialog: IntentDialog = "\(text)"
+            return .result(dialog: dialog)
+        }
+        if profile.hasPrefix("AUTHORIZE:") {
+            let text = String(localized: "В Safari открылась страница выдачи доступа. Нажмите «Разрешить», затем на открывшейся странице снова «Поделиться» → «Rawline: аккаунт».")
+            AccountImportInbox.shared.tell(text, delay: 0.3)
+            let dialog: IntentDialog = "\(text)"
+            return .result(dialog: dialog)
+        }
         // A broken profile is said in Shortcuts at once.
         do { _ = try AccountTransfer.plan(profile) } catch {
             let dialog: IntentDialog = "\(error.localizedDescription)"

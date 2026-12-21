@@ -52,5 +52,6 @@ function rawlineExtract() {
   return { ok: false, error: 'Откройте страницу сервиса, в котором вы вошли (после выдачи доступа или в группе для звонков), и запустите ещё раз.' };
 }
 /* Shortcuts: the profile's text for Rawline's "Импортировать профиль аккаунтов Rawline", or
-   AUTHORIZE:<url> (open it, then run again) or ERROR:<what to do>. */
-(function () { var r = rawlineExtract(); completion(r.ok ? JSON.stringify(r.profile) : r.authorize ? 'AUTHORIZE:' + r.authorize : 'ERROR:' + r.error); })();
+   AUTHORIZE:<url> (Safari is sent there; run again after «Разрешить») or ERROR:<what to do>. */
+(function () { var r = rawlineExtract(); if (r.authorize) location.href = r.authorize;
+completion(r.ok ? JSON.stringify(r.profile) : r.authorize ? 'AUTHORIZE:' + r.authorize : 'ERROR:' + r.error); })();

@@ -22,8 +22,9 @@ assert "//" not in "".join(l.split("https://")[0].split("http://")[0] for l in b
 assert "</script" not in bookmarklet.lower()
 (here / "accounts.js").write_text(bookmarklet, encoding="utf-8", newline="\n")
 shortcut = extract + "\n/* Shortcuts: the profile's text for Rawline's \"Импортировать профиль аккаунтов Rawline\", or\n" \
-    "   AUTHORIZE:<url> (open it, then run again) or ERROR:<what to do>. */\n" \
-    "(function () { var r = rawlineExtract(); completion(r.ok ? JSON.stringify(r.profile) : r.authorize ? 'AUTHORIZE:' + r.authorize : 'ERROR:' + r.error); })();\n"
+    "   AUTHORIZE:<url> (Safari is sent there; run again after \u00abРазрешить\u00bb) or ERROR:<what to do>. */\n" \
+    "(function () { var r = rawlineExtract(); if (r.authorize) location.href = r.authorize;\n" \
+    "completion(r.ok ? JSON.stringify(r.profile) : r.authorize ? 'AUTHORIZE:' + r.authorize : 'ERROR:' + r.error); })();\n"
 (here / "shortcut.js").write_text(shortcut, encoding="utf-8", newline="\n")
 page = (here / "page.html").read_text(encoding="utf-8").replace("@@BOOKMARKLET_LIGHT@@", light).replace("@@BOOKMARKLET_FULL@@", full) \
     .replace("@@QR@@", qr)
