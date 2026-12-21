@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Rawline — профиль аккаунтов</title>
+<style>
+:root{color-scheme:light dark;--bg:#0f0f12;--card:#18181d;--text:#f2f2f5;--muted:#a1a1ad;--line:#2b2b33;--accent:#8f7cf6}
+@media (prefers-color-scheme:light){:root{--bg:#f4f4f7;--card:#fff;--text:#16161a;--muted:#62626e;--line:#e1e1e8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;padding:20px env(safe-area-inset-right) 40px env(safe-area-inset-left)}
+main{max-width:640px;margin:0 auto;padding:0 16px}h1{font-size:24px;margin:8px 0 4px}h2{font-size:18px;margin:0 0 8px}
+p,li{color:var(--muted);font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}
+a.bm{display:inline-block;padding:12px 18px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;margin:6px 0}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}input,textarea{width:100%;font:14px ui-monospace,Menlo,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+textarea{min-height:90px}button{padding:12px 16px;border-radius:12px;border:0;font-size:15px;font-weight:600;background:var(--accent);color:#fff;margin:10px 8px 0 0}
+button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:14px}code{font-size:13px}
+</style>
+</head>
+<body><main>
+<h1>Профиль аккаунтов Rawline</h1>
+<p>Эта страница работает целиком в вашем браузере и ничего никуда не отправляет: у неё нет сервера, она запрещает себе любые сетевые запросы. Её можно сохранить и открывать без интернета. Готовый JSON уходит только туда, куда вы его сами скопируете или передадите (AirDrop, Nearby Share, «Файлы»).</p>
+
+<div class="card">
+<h2>1. Закладка</h2>
+<p>Добавьте кнопку ниже в закладки: на компьютере — перетащите её на панель закладок; на телефоне — добавьте эту страницу в закладки, затем отредактируйте закладку и вставьте в адрес код из поля ниже (кнопка «Скопировать код»).</p>
+<a class="bm" id="bm" href="#">Rawline: аккаунт</a>
+<button class="s" id="copybm">Скопировать код закладки</button>
+<p>Как пользоваться:</p>
+<ul>
+<li><b>«Первый мессенджер Пашки»</b>: войдите на сайт и нажмите закладку — откроется страница выдачи токена; после подтверждения нажмите закладку ещё раз.</li>
+<li><b>«Мессенджер, который ловит даже на парковке»</b>: войдите в веб-версию, откройте группу, в которой будут звонки, и нажмите закладку.</li>
+</ul>
+<p>Закладка показывает окно с готовым профилем: «Скопировать» или «Поделиться / сохранить файл». Дальше: Rawline → Настройки → Лаборатория аккаунтов → импорт.</p>
+</div>
+
+<div class="card">
+<h2>2. Вручную (если закладки не работают)</h2>
+<label for="vkurl">«Первый мессенджер Пашки»: адрес страницы после выдачи токена (с <code>#access_token=…</code>)</label>
+<textarea id="vkurl" autocomplete="off" spellcheck="false"></textarea>
+<label for="mtoken">«Мессенджер, который ловит даже на парковке»: token</label><input id="mtoken" autocomplete="off" spellcheck="false">
+<label for="mgroup">номер группы (из адреса группы)</label><input id="mgroup" autocomplete="off" inputmode="numeric">
+<label for="mdevice">device_id</label><input id="mdevice" autocomplete="off" spellcheck="false">
+<label for="slot">слот (1–9, пусто — первый свободный)</label><input id="slot" inputmode="numeric">
+<button id="make">Собрать профиль</button>
+<p id="err"></p>
+<textarea id="out" readonly hidden></textarea>
+<div id="acts" hidden><button id="copy">Скопировать</button><button class="s" id="share">Поделиться / сохранить файл</button><button class="s" id="clear">Стереть</button></div>
+</div>
+<p>В профиле — токены: храните и передавайте его как пароль, только между своими устройствами.</p>
+</main>
+<script type="text/plain" id="src">@@BOOKMARKLET@@</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var code = 'javascript:' + encodeURIComponent($('src').textContent.trim());
+  $('bm').href = code;
+  $('bm').onclick = function (e) { e.preventDefault(); alert('Эту кнопку нужно добавить в закладки, а нажимать на странице сервиса.'); };
+  function copyText(t, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(done, function () { legacy(t, done); });
+    legacy(t, done);
+  }
+  function legacy(t, done) { var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); done(); } catch (e) {} a.remove(); }
+  $('copybm').onclick = function () { copyText(code, function () { $('copybm').textContent = 'Код скопирован'; }); };
+  var GROUP = /^-?[0-9]{1,64}$/, DEVICE = /^[^\s|]{4,128}$/;
+  $('make').onclick = function () {
+    var err = '', out = { rawline_accounts: 1 }, slot = parseInt($('slot').value, 10);
+    var has = function (n) { return n >= 1 && n <= 9; };
+    var u = $('vkurl').value.trim();
+    if (u) {
+      var i = u.indexOf('#'), p = new URLSearchParams(i >= 0 ? u.slice(i + 1) : u);
+      var t = p.get('access_token') || '';
+      if (t.length < 32 || /\s/.test(t)) err = 'В адресе нет access_token.';
+      else {
+        var e = { token: t, user: p.get('user_id') || '' }, life = parseInt(p.get('expires_in') || '0', 10);
+        if (life > 0) e.expires = Math.floor(Date.now() / 1000) + life;
+        if (has(slot)) e.slot = slot;
+        out.vk = [e];
+      }
+    }
+    var mt = $('mtoken').value.trim(), mg = $('mgroup').value.trim(), md = $('mdevice').value.trim();
+    if (mt || mg || md) {
+      if (mt.length < 32 || /\s/.test(mt)) err = 'Неверный token.';
+      else if (!GROUP.test(mg)) err = 'Группа — число, например -1234567.';
+      else if (!DEVICE.test(md)) err = 'Неверный device_id.';
+      else { var m = { token: mt, group: mg, device_id: md }; if (has(slot)) m.slot = slot; out.max = [m]; }
+    }
+    if (!err && !out.vk && !out.max) err = 'Заполните хотя бы один аккаунт.';
+    $('err').textContent = err;
+    $('out').hidden = $('acts').hidden = !!err;
+    $('out').value = err ? '' : JSON.stringify(out, null, 2);
+  };
+  $('copy').onclick = function () { copyText($('out').value, function () { $('err').textContent = 'Скопировано.'; }); };
+  $('share').onclick = function () {
+    var f = new File([$('out').value], 'rawline-accounts.json', { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(function () {});
+    var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
+  $('clear').onclick = function () { ['vkurl', 'mtoken', 'mgroup', 'mdevice', 'slot', 'out'].forEach(function (id) { $(id).value = ''; }); $('out').hidden = $('acts').hidden = true; $('err').textContent = ''; };
+})();
+</script>
+</body>
+</html>
