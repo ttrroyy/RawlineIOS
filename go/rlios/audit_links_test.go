@@ -4,7 +4,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Fixes from the December 2026 audit of the link parsers.
@@ -106,5 +108,46 @@ func TestCarrierLifecycleLines(t *testing.T) {
 		if got := carrierLifecycleLine(c.kind, c.event); got != c.want {
 			t.Fatalf("%s %s: %q, want %q", c.kind, c.event, got, c.want)
 		}
+	}
+}
+
+// The lifecycle queue keeps order and gives a slow transport the newest state of each pair.
+func TestLineQueueOrderAndPairs(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var got []string
+	first := true
+	q := newLineQueue(func(line string) error {
+		if first {
+			first = false
+			<-release
+		}
+		mu.Lock()
+		got = append(got, line)
+		mu.Unlock()
+		return nil
+	})
+	q.push("DEVICE_SLEEP") // in flight, held
+	time.Sleep(20 * time.Millisecond)
+	for _, l := range []string{"CONNECTION_OFFLINE", "CONNECTION_NETWORK", "CONNECTION_ONLINE", "DEVICE_WAKE", "CONNECTION_OFFLINE", "CONNECTION_ONLINE"} {
+		q.push(l)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 4 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"DEVICE_SLEEP", "CONNECTION_NETWORK", "DEVICE_WAKE", "CONNECTION_ONLINE"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

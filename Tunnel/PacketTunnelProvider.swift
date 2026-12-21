@@ -196,7 +196,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // essential-identity gate). Our own utun shows up as "other" and is never a change.
             guard path.status == .satisfied else {
                 // The native transports hear it once (RawlineMobile's CONNECTION_OFFLINE).
-                if self.lastPathIdentity != "unsatisfied", self.lastPathIdentity != nil {
+                if self.lastPathIdentity != "unsatisfied" {
                     self.log.write("network lost")
                     tunnel.networkLost()
                 }

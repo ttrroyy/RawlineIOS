@@ -296,8 +296,12 @@ func (r *deployRun) upload(path string, data []byte, mode os.FileMode) error {
 // file of mktemp's own, which then replaces whatever is at the path (a rename never follows a link).
 func uploadCommand(path string, mode os.FileMode) string {
 	if strings.HasPrefix(path, "/tmp/") {
-		return fmt.Sprintf(`umask 077; t=$(mktemp /tmp/.rawline-upload.XXXXXXXX) && cat > "$t" && chmod %o "$t" && mv -f "$t" %s || { rm -f "$t"; exit 1; }`,
-			mode, shellQuote(path))
+		// A directory (or a link to one) planted at the path would take the file inside it: refused. The
+		// trap removes the temporary file however the session ends.
+		q := shellQuote(path)
+		return fmt.Sprintf(`umask 077; if [ -d %s ]; then echo "%s: каталог на месте файла" >&2; exit 1; fi; `+
+			`t=$(mktemp /tmp/.rawline-upload.XXXXXXXX) || exit 1; trap 'rm -f "$t"' EXIT HUP INT TERM; `+
+			`cat > "$t" && chmod %o "$t" && mv -f "$t" %s`, q, path, mode, q)
 	}
 	return fmt.Sprintf("umask 077; cat > %s && chmod %o %s", shellQuote(path), mode, shellQuote(path))
 }

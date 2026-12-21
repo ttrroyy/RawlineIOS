@@ -13,7 +13,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"RawlineCore/mobile"
@@ -66,6 +65,7 @@ type Tunnel struct {
 	carriers []*runningCarrier
 	captcha  string
 	watchdog chan struct{}
+	relief   *memoryRelief
 
 	ifaceAccess sync.Mutex
 	listener    mobile.InterfaceUpdateListener
@@ -132,6 +132,7 @@ func (t *Tunnel) Start(runConfig string) error {
 		return err
 	}
 	t.instance = instance
+	t.relief = newMemoryRelief(t.host.WriteLog)
 	return nil
 }
 
@@ -175,8 +176,8 @@ type runningCarrier struct {
 	health   *transportHealth
 	restarts int
 	failure  string
-	// pendingLines counts the lifecycle lines still being written to it (carrierEvent).
-	pendingLines atomic.Int32
+	// events writes the lifecycle lines to the current carrier, in order (carrierEvent).
+	events *lineQueue
 }
 
 // startCarriers starts the run's native transports before the core that dials them, then the watchdog.
@@ -201,26 +202,25 @@ func (t *Tunnel) launchCarrier(r *runningCarrier) error {
 	if err != nil {
 		return err
 	}
-	r.carrier, r.health = c, health
-	// A transport started (or restarted) after the network was known hears its state, as RawlineMobile's
-	// WdttPlusLifecycle tells a new one at once.
+	r.carrier, r.health, r.events = c, health, newLineQueue(c.Send)
+	t.tellNetwork(r.spec.Kind, r.events)
+	return nil
+}
+
+// tellNetwork gives a transport started (or restarted) after the network was known its state, as
+// RawlineMobile's WdttPlusLifecycle tells a new one at once.
+func (t *Tunnel) tellNetwork(kind string, events *lineQueue) {
 	t.ifaceAccess.Lock()
 	known, online := t.haveIface, !t.offline
 	t.ifaceAccess.Unlock()
-	if known {
-		event := eventOnline
-		if !online {
-			event = eventOffline
-		}
-		if line := carrierLifecycleLine(r.spec.Kind, event); line != "" {
-			r.pendingLines.Add(1)
-			go func() {
-				defer r.pendingLines.Add(-1)
-				_ = c.Send(line)
-			}()
-		}
+	if !known {
+		return
 	}
-	return nil
+	event := eventOnline
+	if !online {
+		event = eventOffline
+	}
+	events.push(carrierLifecycleLine(kind, event))
 }
 
 // newCarrier starts a native transport for spec, with its health fed by its output lines.
@@ -321,14 +321,17 @@ func (t *Tunnel) watch(stop chan struct{}) {
 			}
 			t.access.Lock()
 			current := t.watchdog == stop && a.r.carrier == a.old
+			events := newLineQueue(c.Send)
 			if current {
-				a.r.carrier, a.r.health = c, health
+				a.r.carrier, a.r.health, a.r.events = c, health, events
 			}
 			t.access.Unlock()
 			if !current {
 				// The tunnel stopped (or the transport was replaced) while this one started.
 				_ = c.Close()
+				continue
 			}
+			t.tellNetwork(a.r.spec.Kind, events)
 		}
 	}
 }
@@ -473,16 +476,19 @@ func (t *Tunnel) Stop() error {
 	err := t.instance.Close()
 	t.instance = nil
 	t.stopCarriers()
+	t.relief.close()
+	t.relief = nil
 	return err
 }
 
 // Sleep/Wake mirror NEPacketTunnelProvider.sleep/wake.
 func (t *Tunnel) Sleep() {
 	t.access.Lock()
-	defer t.access.Unlock()
 	if t.instance != nil {
 		t.instance.Pause()
 	}
+	t.access.Unlock()
+	// Outside the lock: carrierEvent takes it, and the tunnel's other calls need not wait on the GC.
 	t.carrierEvent(eventSleep)
 	// The pause lets the heap go: back to the system before iOS weighs the extension (its 50 MB). The
 	// provider calls this on its own queue with a deadline, so the time it takes holds nothing up.
@@ -497,6 +503,14 @@ func (t *Tunnel) Wake() {
 	t.access.Unlock()
 	t.resumeCarriers()
 	t.carrierEvent(eventWake)
+	t.reliefSoon()
+}
+
+func (t *Tunnel) reliefSoon() {
+	t.access.Lock()
+	r := t.relief
+	t.access.Unlock()
+	r.soon()
 }
 
 // NetworkLost is the path monitor's "no network" (unsatisfied): the transports hear CONNECTION_OFFLINE once.
@@ -532,6 +546,8 @@ func (t *Tunnel) UpdateDefaultInterface(name string, index int32, expensive, con
 	// RawlineMobile's WdttPlusLifecycle: a handover is CONNECTION_NETWORK, then the network's state.
 	if handover {
 		t.carrierEvent(eventNetwork)
+		// A new network drops the old connections: their buffers go back to the system.
+		t.reliefSoon()
 	}
 	t.carrierEvent(eventOnline)
 	if listener != nil {

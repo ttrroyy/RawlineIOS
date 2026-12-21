@@ -418,9 +418,13 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var currentExit: String?
     private var currentExitTask: Task<Void, Never>?
     private var currentExitReset: Task<Void, Never>?
+    /// When the last check ended: taps right after it show its result instead of opening new connections
+    /// through the tunnel (each check is three TLS connections in the extension, which has 50 MB).
+    private var currentExitDone: Date?
 
     func checkCurrentConnection() {
         guard currentExitTask == nil else { return }
+        if let done = currentExitDone, Date().timeIntervalSince(done) < 2, currentExit != nil { return }
         currentExitReset?.cancel()
         currentExit = String(localized: "Проверка пинга")
         currentExitTask = Task { [weak self] in
@@ -431,6 +435,7 @@ final class ProfileStore: ObservableObject {
             let pingText = latency.map { String(localized: "Успешно:\u{00A0}\($0)\u{00A0}мс") } ?? String(localized: "н/д")
             self.currentExit = [pingText, place].filter { !$0.isEmpty }.joined(separator: "\n")
             self.currentExitTask = nil
+            self.currentExitDone = Date()
             // The result stays 5 s, then the line asks again (RawlineMobile clears its ping after a moment).
             self.currentExitReset?.cancel()
             self.currentExitReset = Task { [weak self] in
