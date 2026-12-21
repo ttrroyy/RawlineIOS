@@ -14,7 +14,7 @@ main{max-width:640px;margin:0 auto;padding:0 16px}h1{font-size:24px;margin:8px 0
 p,li{color:var(--muted);font-size:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0}
 a.bm{display:inline-block;padding:12px 18px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;margin:6px 0}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}input,textarea{width:100%;font:14px ui-monospace,Menlo,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-textarea{min-height:90px}button{padding:12px 16px;border-radius:12px;border:0;font-size:15px;font-weight:600;background:var(--accent);color:#fff;margin:10px 8px 0 0}
+textarea{min-height:90px}.qr{background:#fff;border-radius:12px;padding:10px;margin-top:12px;max-width:420px}.qr svg{display:block;width:100%;height:auto}button{padding:12px 16px;border-radius:12px;border:0;font-size:15px;font-weight:600;background:var(--accent);color:#fff;margin:10px 8px 0 0}
 button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:14px}code{font-size:13px}
 </style>
 </head>
@@ -23,20 +23,35 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
 <p>Эта страница работает целиком в вашем браузере и ничего никуда не отправляет: у неё нет сервера, она запрещает себе любые сетевые запросы. Её можно сохранить и открывать без интернета. Готовый JSON уходит только туда, куда вы его сами скопируете или передадите (AirDrop, Nearby Share, «Файлы»).</p>
 
 <div class="card">
-<h2>1. Закладка</h2>
-<p>Добавьте кнопку ниже в закладки: на компьютере — перетащите её на панель закладок; на телефоне — добавьте эту страницу в закладки, затем отредактируйте закладку и вставьте в адрес код из поля ниже (кнопка «Скопировать код»).</p>
-<a class="bm" id="bm" href="#">Rawline: аккаунт</a>
-<button class="s" id="copybm">Скопировать код закладки</button>
-<p>Как пользоваться:</p>
-<ul>
-<li><b>«Первый мессенджер Пашки»</b>: войдите на сайт и нажмите закладку — откроется страница выдачи токена; после подтверждения нажмите закладку ещё раз.</li>
-<li><b>«Мессенджер, который ловит даже на парковке»</b>: войдите в веб-версию, откройте группу, в которой будут звонки, и нажмите закладку.</li>
-</ul>
-<p>Закладка показывает окно с готовым профилем: «Скопировать» или «Поделиться / сохранить файл». Дальше: Rawline → Настройки → Лаборатория аккаунтов → импорт.</p>
+<h2>iPhone и iPad: Быстрая команда (проще всего)</h2>
+<p>Ставится один раз; дальше — «Поделиться» → «Rawline: аккаунт» прямо на странице сервиса в Safari, и Rawline сам предложит добавить аккаунт. Ничего не копируется.</p>
+<ol>
+<li>Установите команду «Rawline: аккаунт»: откройте файл команды (его присылают вместе с этой страницей) → «Добавить команду».</li>
+<li><b>«Первый мессенджер Пашки»</b>: запустите команду (в приложении «Команды» или «Поделиться» на любой странице) — откроется страница выдачи доступа; нажмите «Разрешить», затем на открывшейся странице «Поделиться» → «Rawline: аккаунт».</li>
+<li><b>«Мессенджер, который ловит даже на парковке»</b>: войдите в веб-версию, откройте группу для звонков → «Поделиться» → «Rawline: аккаунт».</li>
+<li>Rawline откроется и спросит «Добавить аккаунты?» → «Добавить».</li>
+</ol>
+<p>При первом запуске на сайте iOS спросит, разрешить ли команде доступ к нему — разрешите. Работает только в Safari.</p>
 </div>
 
 <div class="card">
-<h2>2. Вручную (если закладки не работают)</h2>
+<h2>Закладка (любой браузер)</h2>
+<p><b>Для телефона</b> — лёгкая закладка (без QR). Добавьте в закладки любую страницу, откройте её изменение и замените адрес кодом (кнопка ниже копирует его).</p>
+<button class="s" id="copylight">Скопировать код лёгкой закладки</button>
+<p><b>Для компьютера</b> — полная закладка, умеет показать QR-код для iPhone. Перетащите кнопку на панель закладок:</p>
+<a class="bm" id="bm" href="#">Rawline: аккаунт</a>
+<button class="s" id="copyfull">Скопировать код полной закладки</button>
+<p>Как пользоваться:</p>
+<ul>
+<li><b>«Первый мессенджер Пашки»</b>: войдите на сайт и нажмите закладку — она предложит открыть страницу выдачи доступа; после «Разрешить» нажмите закладку ещё раз.</li>
+<li><b>«Мессенджер, который ловит даже на парковке»</b>: войдите в веб-версию, откройте группу для звонков и нажмите закладку.</li>
+<li>В Chrome на Android закладку запускают так: начните набирать её имя в адресной строке и выберите её из подсказок.</li>
+</ul>
+<p>Окно закладки: «Скопировать», «Поделиться / сохранить файл» или «Показать QR-код». На iPhone/iPad: Rawline → Настройки → Лаборатория аккаунтов → «Вставить профиль», «Сканировать QR» или «Импорт из файла».</p>
+</div>
+
+<div class="card">
+<h2>Вручную (если закладки не работают)</h2>
 <label for="vkurl">«Первый мессенджер Пашки»: адрес страницы после выдачи токена (с <code>#access_token=…</code>)</label>
 <textarea id="vkurl" autocomplete="off" spellcheck="false"></textarea>
 <label for="mtoken">«Мессенджер, который ловит даже на парковке»: token</label><input id="mtoken" autocomplete="off" spellcheck="false">
@@ -46,15 +61,19 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
 <button id="make">Собрать профиль</button>
 <p id="err"></p>
 <textarea id="out" readonly hidden></textarea>
-<div id="acts" hidden><button id="copy">Скопировать</button><button class="s" id="share">Поделиться / сохранить файл</button><button class="s" id="clear">Стереть</button></div>
+<div id="acts" hidden><button id="copy">Скопировать</button><button class="s" id="share">Поделиться / сохранить файл</button><button class="s" id="showqr">Показать QR-код</button><button class="s" id="clear">Стереть</button></div>
+<div id="qr" class="qr" hidden></div>
 </div>
 <p>В профиле — токены: храните и передавайте его как пароль, только между своими устройствами.</p>
 </main>
-<script type="text/plain" id="src">@@BOOKMARKLET@@</script>
+<script type="text/plain" id="light">@@BOOKMARKLET_LIGHT@@</script>
+<script type="text/plain" id="full">@@BOOKMARKLET_FULL@@</script>
+<script>@@QR@@</script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var code = 'javascript:' + encodeURIComponent($('src').textContent.trim());
+  var code = 'javascript:' + encodeURIComponent($('full').textContent.trim());
+  var light = 'javascript:' + encodeURIComponent($('light').textContent.trim());
   $('bm').href = code;
   $('bm').onclick = function (e) { e.preventDefault(); alert('Эту кнопку нужно добавить в закладки, а нажимать на странице сервиса.'); };
   function copyText(t, done) {
@@ -67,7 +86,20 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
     a.remove();
     if (ok) done(); else $('err').textContent = 'Не удалось скопировать: выделите текст и скопируйте вручную или используйте «Поделиться».';
   }
-  $('copybm').onclick = function () { copyText(code, function () { $('copybm').textContent = 'Код скопирован'; }); };
+  $('copyfull').onclick = function () { copyText(code, function () { $('copyfull').textContent = 'Код скопирован'; }); };
+  $('copylight').onclick = function () { copyText(light, function () { $('copylight').textContent = 'Код скопирован'; }); };
+  $('showqr').onclick = function () {
+    /* The profile without spaces, error correction L. */
+    var m = rawlineQR.encode(JSON.stringify(JSON.parse($('out').value))), n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), bg = document.createElementNS(NS, 'rect'), d = '';
+    for (var y = 0; y < m.length; y++) for (var x = 0; x < m.length; x++) if (m[y][x]) d += 'M' + (x + 4) + ',' + (y + 4) + 'h1v1h-1z';
+    svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n); svg.setAttribute('shape-rendering', 'crispEdges');
+    bg.setAttribute('width', n); bg.setAttribute('height', n); bg.setAttribute('fill', '#fff');
+    path.setAttribute('d', d); path.setAttribute('fill', '#000');
+    svg.appendChild(bg); svg.appendChild(path);
+    $('qr').textContent = ''; $('qr').appendChild(svg); $('qr').hidden = false;
+    $('err').textContent = 'На iPhone/iPad: Rawline → Лаборатория аккаунтов → Сканировать QR.';
+  };
   var GROUP = /^-?[0-9]{1,64}$/, DEVICE = /^[^\s|]{4,128}$/;
   $('make').onclick = function () {
     var errs = [], out = { rawline_accounts: 1 }, slotText = $('slot').value.trim(), slot = parseInt(slotText, 10);
@@ -96,17 +128,17 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
     if (!errs.length && !out.vk && !out.max) errs.push('Заполните хотя бы один аккаунт.');
     var err = errs.join(' ');
     $('err').textContent = err;
-    $('out').hidden = $('acts').hidden = !!err;
+    $('out').hidden = $('acts').hidden = !!err; $('qr').hidden = true;
     $('out').value = err ? '' : JSON.stringify(out, null, 2);
   };
   $('copy').onclick = function () { copyText($('out').value, function () { $('err').textContent = 'Скопировано.'; }); };
   $('share').onclick = function () {
-    var f = new File([$('out').value], 'rawline-accounts.json', { type: 'application/json' });
+    var f = new File([$('out').value], 'rawline-accounts.rwlaccounts', { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(function () {});
     var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
-  $('clear').onclick = function () { ['vkurl', 'mtoken', 'mgroup', 'mdevice', 'slot', 'out'].forEach(function (id) { $(id).value = ''; }); $('out').hidden = $('acts').hidden = true; $('err').textContent = ''; $('copybm').textContent = 'Скопировать код закладки'; };
+  $('clear').onclick = function () { ['vkurl', 'mtoken', 'mgroup', 'mdevice', 'slot', 'out'].forEach(function (id) { $(id).value = ''; }); $('out').hidden = $('acts').hidden = $('qr').hidden = true; $('qr').textContent = ''; $('err').textContent = ''; };
 })();
 </script>
 </body>
