@@ -47,68 +47,165 @@ private struct OrbCanvas: UIViewRepresentable {
     }
 }
 
-/// The orb's own view: every screen refresh steps the eased state and draws one frame.
+/// What the orb shows, handed from the main thread to the orb's own thread.
+private struct OrbState {
+    var connected = false, connecting = false, pressed = false, day = false
+    var ink: UIColor = .white, muted: UIColor = .gray
+    var size: CGSize = .zero, scale: CGFloat = 2
+}
+
+/// The orb's own view. Its frames are drawn on a thread of its own, on that thread's own screen-refresh link
+/// (120 Hz on ProMotion), and handed to the layer from there: whatever the main thread is busy with as the
+/// button is pressed (the home screen redrawing for the new state, the tunnel's preferences, the Keychain)
+/// costs the orb no frame. Drawn on the main thread, those few milliseconds showed as a hitch on every press.
 final class OrbCanvasView: UIView {
-    var connected = false
-    var connecting = false
-    var pressed = false
-    var ink: UIColor = .white
-    var muted: UIColor = .gray
-    var day = false
-    private let model = OrbModel()
-    private var link: CADisplayLink?
+    var connected = false { didSet { push() } }
+    var connecting = false { didSet { push() } }
+    var pressed = false { didSet { push() } }
+    var ink: UIColor = .white { didSet { push() } }
+    var muted: UIColor = .gray { didSet { push() } }
+    var day = false { didSet { push() } }
+    private let surface = CALayer()
+    private let shared = OrbShared()
+    private var thread: OrbThread?
+    private var observers: [NSObjectProtocol] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
         backgroundColor = .clear
-        contentMode = .redraw
         isUserInteractionEnabled = false
-        // Core Graphics runs the frame's drawing commands off the main thread: a busy main thread (the list
-        // redrawing as the state changes) no longer costs the orb frames.
-        layer.drawsAsynchronously = true
-        observeApp()
+        surface.contentsGravity = .resize
+        surface.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        layer.addSublayer(surface)
+        let center = NotificationCenter.default
+        // In the background nothing is shown: no frames (RawlineMobile pauses without window focus).
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.stop()
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.startIfShown()
+            },
+        ]
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     deinit {
-        link?.invalidate()
+        thread?.cancel()
         observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        surface.frame = bounds
+        CATransaction.commit()
+        push()
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        link?.invalidate()
-        link = nil
-        guard window != nil else { return }
+        stop()
+        startIfShown()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        push()
+    }
+
+    private func startIfShown() {
+        guard window != nil, thread == nil, UIApplication.shared.applicationState != .background else { return }
+        push()
+        let thread = OrbThread(surface: surface, shared: shared)
+        thread.qualityOfService = .userInteractive
+        thread.name = "Rawline orb"
+        thread.start()
+        self.thread = thread
+    }
+
+    private func stop() {
+        thread?.cancel()
+        thread = nil
+    }
+
+    /// The state for the next frame; colours resolved here, for this view's light or dark.
+    private func push() {
+        let traits = traitCollection
+        let scale = window?.screen.scale ?? traits.displayScale
+        shared.set(OrbState(connected: connected, connecting: connecting, pressed: pressed, day: day,
+                            ink: ink.resolvedColor(with: traits), muted: muted.resolvedColor(with: traits),
+                            size: bounds.size, scale: max(1, scale)))
+    }
+}
+
+private final class OrbShared {
+    private let lock = NSLock()
+    private var state = OrbState()
+    func set(_ value: OrbState) { lock.lock(); state = value; lock.unlock() }
+    func get() -> OrbState { lock.lock(); defer { lock.unlock() }; return state }
+}
+
+/// The orb's thread: a run loop with a display link; each tick steps the eased state, draws one frame into a
+/// bitmap and gives it to the layer.
+private final class OrbThread: Thread {
+    private let surface: CALayer
+    private let shared: OrbShared
+    private let model = OrbModel()
+    private var bitmap: CGContext?
+    private var bitmapSize: (Int, Int) = (0, 0)
+
+    init(surface: CALayer, shared: OrbShared) {
+        self.surface = surface
+        self.shared = shared
+        super.init()
+    }
+
+    override func main() {
         let link = CADisplayLink(target: Proxy(self), selector: #selector(Proxy.tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-        link.isPaused = UIApplication.shared.applicationState == .background
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        link.add(to: .current, forMode: .default)
+        while !isCancelled {
+            _ = autoreleasepool { RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.25)) }
+        }
+        link.invalidate()
     }
 
-    // In the background nothing is shown: no frames (RawlineMobile pauses without window focus).
-    private var observers: [NSObjectProtocol] = []
-
-    private func observeApp() {
-        let center = NotificationCenter.default
-        observers = [
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.link?.isPaused = true
-            },
-            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.link?.isPaused = false
-            },
-        ]
-    }
-
-    /// The link holds its target strongly; the proxy lets the view go.
+    /// The link holds its target strongly; the proxy lets the thread go.
     private final class Proxy: NSObject {
-        weak var view: OrbCanvasView?
-        init(_ view: OrbCanvasView) { self.view = view }
-        @objc func tick() { view?.setNeedsDisplay() }
+        weak var thread: OrbThread?
+        init(_ thread: OrbThread) { self.thread = thread }
+        @objc func tick() { thread?.frame() }
+    }
+
+    fileprivate func frame() {
+        guard !isCancelled else { return }
+        let s = shared.get()
+        let w = Int((s.size.width * s.scale).rounded()), h = Int((s.size.height * s.scale).rounded())
+        guard w > 0, h > 0 else { return }
+        if bitmap == nil || bitmapSize != (w, h) {
+            bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                   | CGBitmapInfo.byteOrder32Little.rawValue)
+            bitmapSize = (w, h)
+        }
+        guard let g = bitmap else { return }
+        g.saveGState()
+        g.clear(CGRect(x: 0, y: 0, width: w, height: h))
+        // UIKit's coordinates: top left, in points.
+        g.translateBy(x: 0, y: CGFloat(h))
+        g.scaleBy(x: s.scale, y: -s.scale)
+        draw(g, s.size, s)
+        g.restoreGState()
+        guard let image = g.makeImage() else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        surface.contents = image
+        surface.contentsScale = s.scale
+        CATransaction.commit()
     }
 
     private func alpha(_ color: UIColor, _ a: CGFloat) -> CGColor {
@@ -125,13 +222,12 @@ final class OrbCanvasView: UIView {
                              options: clamp ? [.drawsAfterEndLocation] : [])
     }
 
-    override func draw(_ rect: CGRect) {
-        guard let g = UIGraphicsGetCurrentContext() else { return }
+    private func draw(_ g: CGContext, _ size: CGSize, _ s: OrbState) {
         let now = Date()
-        model.step(now: now, connected: connected, connecting: connecting, pressed: pressed, animated: true)
-        let m = model
-        let cx = bounds.midX, cy = bounds.midY
-        let base = OrbView.radius(min(bounds.width, bounds.height)) * CGFloat(m.press)
+        model.step(now: now, connected: s.connected, connecting: s.connecting, pressed: s.pressed, animated: true)
+        let m = model, ink = s.ink, muted = s.muted, day = s.day
+        let cx = size.width / 2, cy = size.height / 2
+        let base = OrbView.radius(min(size.width, size.height)) * CGFloat(m.press)
         let lit = CGFloat(m.lit), wave = CGFloat(m.wave), spin = CGFloat(m.spin)
 
         // The rings leave the edge and fade before they reach the caption.
@@ -212,11 +308,12 @@ final class OrbCanvasView: UIView {
         g.setLineCap(.round)
         g.setLineWidth(base * 0.055)
         g.setStrokeColor(muted.blended(with: ink, fraction: m.lit).cgColor)
-        let power = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: glyph,
-                                 startAngle: -55 * .pi / 180, endAngle: 235 * .pi / 180, clockwise: true)
+        // UIBezierPath's clockwise: true, as CG says it in this flipped context.
+        let power = CGMutablePath()
+        power.addArc(center: CGPoint(x: cx, y: cy), radius: glyph, startAngle: -55 * .pi / 180, endAngle: 235 * .pi / 180, clockwise: false)
         power.move(to: CGPoint(x: cx, y: cy - glyph * 1.3))
         power.addLine(to: CGPoint(x: cx, y: cy - glyph * 0.15))
-        g.addPath(power.cgPath)
+        g.addPath(power)
         g.strokePath()
     }
 }
