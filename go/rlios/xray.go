@@ -104,12 +104,12 @@ func xrayVLESSOutbound(u *url.URL, q url.Values, server string, port int) (map[s
 		encryption = "none"
 	}
 	settings := map[string]any{"address": server, "port": port, "id": u.User.Username(), "encryption": encryption}
-	if flow := vlessFlow(q.Get("flow")); flow != "" {
-		settings["flow"] = flow
-	}
 	stream, err := xrayStreamSettings(q, server)
 	if err != nil {
 		return nil, err
+	}
+	if flow := vlessFlow(q.Get("flow")); flow != "" && (encryption != "none" || visionStream(stream)) {
+		settings["flow"] = flow
 	}
 	out := map[string]any{"protocol": "vless", "settings": settings, "streamSettings": stream}
 	if normalizeXrayNetwork(first(q, "type", "net")) == "xdrive" {
@@ -117,6 +117,35 @@ func xrayVLESSOutbound(u *url.URL, q url.Values, server string, port int) (map[s
 		out["mux"] = map[string]any{"enabled": true}
 	}
 	return out, nil
+}
+
+// visionStream reports whether Vision works on the stream without VLESS Encryption: Xray takes it only right on
+// TLS or REALITY ("XTLS only supports TLS and REALITY directly"), so any other transport fails every connection.
+func visionStream(stream map[string]any) bool {
+	_, header := stream["rawSettings"]
+	return stream["network"] == "raw" && !header && (stream["security"] == "tls" || stream["security"] == "reality")
+}
+
+// xrayECH is ech as Xray takes it: a config in base64, or "[name+]resolver" to ask. Links and Clash also say only
+// that it is on, or name the domain to ask about, which sing-box looks up in DNS: Xray needs a resolver for that.
+func xrayECH(raw string) string {
+	const resolver = "https://1.1.1.1/dns-query"
+	v := strings.TrimSpace(raw)
+	switch {
+	case v == "" || v == "0" || strings.EqualFold(v, "false"):
+		return ""
+	case v == "1" || strings.EqualFold(v, "true"):
+		return resolver
+	case strings.Contains(v, "://"):
+		return v
+	case strings.Contains(v, "."):
+		return v + "+" + resolver
+	}
+	config, ok := decodeBase64(v)
+	if !ok {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString([]byte(config))
 }
 
 func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
@@ -215,6 +244,10 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		security = "tls"
 	}
 	sni := first(q, "sni", "peer", "serverName")
+	if security == "" && sni != "" && stream["rawSettings"] != nil {
+		// vlessEngineXray chose Xray for the HTTP header because an sni alone means TLS here.
+		security = "tls"
+	}
 	if sni == "" && net.ParseIP(server) == nil && security != "" && security != "none" {
 		sni = server
 	}
@@ -237,7 +270,7 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		if vcn := q.Get("vcn"); vcn != "" {
 			t["verifyPeerCertByName"] = vcn
 		}
-		if ech := strings.TrimSpace(q.Get("ech")); ech != "" && ech != "0" && !strings.EqualFold(ech, "false") {
+		if ech := xrayECH(q.Get("ech")); ech != "" {
 			t["echConfigList"] = ech
 		}
 		if cs := strings.ReplaceAll(q.Get("cs"), ",", ":"); cs != "" {

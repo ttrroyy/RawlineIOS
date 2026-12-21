@@ -31,6 +31,16 @@ final class MAXAccountStore: ObservableObject {
         for slot in Self.slots { bindings[slot] = Self.read(Self.account(slot)) }
     }
 
+    /// VKAccountStore.reload for every slot.
+    func reload() throws {
+        for slot in Self.slots where bindings[slot] == nil {
+            let status = KeychainItem.read(Self.account(slot)).1
+            if status == errSecItemNotFound { continue }
+            guard status == errSecSuccess else { throw VKError(String(localized: "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.")) }
+            if let saved = Self.read(Self.account(slot)) { bindings[slot] = saved }
+        }
+    }
+
     private static func account(_ slot: Int) -> String { slot == 1 ? "max-account" : "max-account-max-\(slot)" }
 
     func save(_ binding: Binding, slot: Int) throws {
@@ -49,6 +59,7 @@ final class MAXAccountStore: ObservableObject {
 
     /// The settings' "max_account" (rlios.MAXAccount) of a slot, or of the first bound one.
     func settingsValue(slot: Int? = nil) throws -> [String: Any] {
+        try reload()
         let chosen: Binding?
         if let slot {
             guard let b = bindings[slot] else { throw VKError("Аккаунт «Мессенджер, который ловит даже на парковке» профиля удалён: выберите другой в меню профиля") }

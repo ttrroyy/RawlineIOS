@@ -273,6 +273,7 @@ final class VPNController: ObservableObject {
 
     func disconnect() {
         switchGeneration += 1
+        launching = false
         Self.tunnelProfileJSON = nil
         manager?.connection.stopVPNTunnel()
     }

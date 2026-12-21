@@ -113,3 +113,68 @@ func TestRoutePortGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestXrayFlowECHAndBareSNI(t *testing.T) {
+	v := "vless://" + testUUID + "@h.example:443?"
+	for _, c := range []struct{ query, want, not string }{
+		{"type=xhttp&security=tls&flow=xtls-rprx-vision", `"network":"xhttp"`, `"flow"`},
+		{"type=grpc&security=reality&pbk=" + strings.Repeat("A", 43) + "&flow=xtls-rprx-vision", `"network":"grpc"`, `"flow"`},
+		{"type=tcp&security=reality&pbk=" + strings.Repeat("A", 43) + "&flow=xtls-rprx-vision", `"flow":"xtls-rprx-vision"`, "rawSettings"},
+		{"type=xhttp&security=tls&encryption=mlkem768x25519plus.native.0rtt.abc&flow=xtls-rprx-vision", `"flow":"xtls-rprx-vision"`, `"none"`},
+		{"type=tcp&headerType=http&sni=a.example", `"serverName":"a.example"`, `"flow"`},
+		{"type=xhttp&security=tls&ech=1", `"echConfigList":"https://1.1.1.1/dns-query"`, `"true"`},
+		{"type=xhttp&security=tls&ech=ech.example", `"echConfigList":"ech.example+https://1.1.1.1/dns-query"`, `"flow"`},
+		{"type=xhttp&security=tls&ech=-_8", `"echConfigList":"+/8="`, `"flow"`},
+		{"type=xhttp&security=tls&ech=!!", `"tlsSettings"`, "echConfigList"},
+	} {
+		p, err := ParseLink(v + c.query)
+		if err != nil || p.Xray == nil {
+			t.Errorf("%s: %v (Xray %v)", c.query, err, p.Xray != nil)
+			continue
+		}
+		b, _ := json.Marshal(p.Xray)
+		if s := string(b); !strings.Contains(s, c.want) || strings.Contains(s, c.not) {
+			t.Errorf("%s: want %s, not %s: %s", c.query, c.want, c.not, s)
+		}
+	}
+}
+
+func TestUserinfoEnd(t *testing.T) {
+	for link, want := range map[string][2]string{
+		"trojan://p@h.example/a@b?security=tls":      {"p", "h.example"},
+		"trojan://p@h.example:443/a@b.example":       {"p", "h.example"},
+		"trojan://p@ss/w.ord@h.example:443":          {"p@ss/w.ord", "h.example"},
+		"trojan://p@s.s/word@h.example?security=tls": {"p@s.s/word", "h.example"},
+		"trojan://plain@h.example:443?path=%2Fx%40y": {"plain", "h.example"},
+	} {
+		p, err := ParseLink(link)
+		if err != nil || p.Outbound["password"] != want[0] || p.Outbound["server"] != want[1] {
+			t.Errorf("%s: %v %v %v", link, err, p.Outbound["password"], p.Outbound["server"])
+		}
+	}
+}
+
+func TestClashVMessTLSKeys(t *testing.T) {
+	pin := strings.Repeat("ab", 32)
+	profiles, err := ParseText("proxies:\n  - {name: a, type: vmess, server: h.example, port: 443, uuid: " + testUUID +
+		", tls: true, disable-sni: true, fingerprint: " + pin + ", packet-encoding: xudp, ech-opts: {enable: true, config: '-_8'}}\n")
+	if err != nil || len(profiles) != 1 {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(profiles[0].Outbound)
+	for _, w := range []string{`"certificate_sha256"`, `"disable_sni":true`, `"packet_encoding":"xudp"`, `"+/8="`} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("no %s in %s", w, b)
+		}
+	}
+}
+
+func TestRoutePortNumberAndBadRange(t *testing.T) {
+	for rule, want := range map[string]string{`"port":443`: "direct", `"port":80`: "proxy", `"port_range":"bad"`: "proxy",
+		`"port_range":":500"`: "direct", `"port_range":"500:"`: "proxy"} {
+		out, err := RouteTest(`{"route":{"final":"proxy","rules":[{`+rule+`,"outbound":"direct"}]}}`, "1.2.3.4", 443, "tcp", "")
+		if err != nil || !strings.Contains(out, fmt.Sprintf(`"outbound":%q`, want)) {
+			t.Errorf("%s: %s %v", rule, out, err)
+		}
+	}
+}

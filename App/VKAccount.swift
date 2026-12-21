@@ -46,6 +46,16 @@ final class VKAccountStore: ObservableObject {
 
     @Published private(set) var session: Session?
 
+    /// Reads the slot again when it looks empty: iOS keeps the Keychain closed until the first unlock after a
+    /// restart, and the app may have been started before it. Throws when the slot still cannot be read.
+    func reload() throws {
+        guard session == nil else { return }
+        let status = KeychainItem.read(account).1
+        guard status != errSecItemNotFound else { return }
+        guard status == errSecSuccess else { throw VKError(String(localized: "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.")) }
+        if let saved = Self.read(account) { session = saved }
+    }
+
     /// A token from an imported accounts profile; without a lifetime it is kept a year (a long-lived token).
     func importSession(token: String, user: String, deviceID: String?, expires: Date?) throws {
         let device = deviceID.flatMap { $0.isEmpty ? nil : $0 } ?? session?.deviceID ?? UUID().uuidString.lowercased()
@@ -71,6 +81,7 @@ final class VKAccountStore: ObservableObject {
 
     /// The token for a launch, while it lasts.
     func freshAccount() throws -> [String: String] {
+        try reload()
         guard let current = session else { throw VKError(Self.missing) }
         guard current.expires > Date() else {
             throw VKError("Токен «Первый мессенджер Пашки» истёк: импортируйте новый профиль аккаунтов (Настройки → Лаборатория аккаунтов)")

@@ -21,6 +21,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var pathMonitor: NWPathMonitor?
     /// The last network the core was told of (see startPathMonitor); touched only on the path queue.
     private var lastPathIdentity: String?
+    private var lastPathFamilies = (v4: false, v6: false)
     private let log = TunnelLog()
     private var captchaTimer: DispatchSourceTimer?
     private var notifiedCaptcha = ""
@@ -212,11 +213,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             guard let iface = path.availableInterfaces.first(where: { $0.type != .other && $0.type != .loopback }) else { return }
             let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
-            // A network that gained or lost IPv4 or IPv6 (Wi-Fi to an IPv6-only hotspot on the same interface)
-            // is another network to the connections made on it.
-            let families = (path.supportsIPv4 ? "4" : "") + (path.supportsIPv6 ? "6" : "")
-            let identity = "\(iface.name)#\(iface.index) gw=\(gateways) ip=\(families)"
-            guard identity != self.lastPathIdentity else { return }
+            let identity = "\(iface.name)#\(iface.index) gw=\(gateways)"
+            // A network that lost IPv4 or IPv6 (Wi-Fi to an IPv6-only hotspot on the same interface) is another
+            // network to the connections made on it; IPv6 that comes up a moment after joining breaks none.
+            let lost = self.lastPathFamilies.v4 && !path.supportsIPv4 || self.lastPathFamilies.v6 && !path.supportsIPv6
+            self.lastPathFamilies = (path.supportsIPv4, path.supportsIPv6)
+            guard lost || identity != self.lastPathIdentity else { return }
             let first = self.lastPathIdentity == nil
             self.lastPathIdentity = identity
             self.log.write(first ? "network: \(identity)" : "network changed: \(identity)")

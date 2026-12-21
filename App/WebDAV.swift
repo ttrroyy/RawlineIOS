@@ -21,14 +21,19 @@ struct WebDAVConfig: Codable, Equatable {
     }
 
     /// The password stays in the Keychain.
-    static var password: String {
-        get {
-            KeychainItem.read("webdav").0.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        }
-        set {
-            // Updated in place: a refused write leaves the old password, not none.
-            KeychainItem.store(newValue.isEmpty ? nil : Data(newValue.utf8), account: "webdav")
-        }
+    static var password: String { readPassword() ?? "" }
+
+    /// "" when none is saved, nil when the Keychain would not give it.
+    static func readPassword() -> String? {
+        let (data, status) = KeychainItem.read("webdav")
+        if status == errSecItemNotFound { return "" }
+        guard status == errSecSuccess, let data else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Updated in place: a refused write leaves the old password, not none.
+    static func savePassword(_ password: String) -> OSStatus {
+        KeychainItem.store(password.isEmpty ? nil : Data(password.utf8), account: "webdav")
     }
 
     var folder: URL? {
@@ -112,7 +117,7 @@ enum WebDAVClient {
     static func download(_ entry: WebDAVEntry, config: WebDAVConfig) async throws -> URL {
         let (temp, response) = try await URLSession.shared.download(for: request(entry.url, method: "GET", config: config))
         try check(response)
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + entry.name)
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-" + UUID().uuidString + "-" + entry.name)
         try FileManager.default.moveItem(at: temp, to: target)
         return target
     }
@@ -155,6 +160,9 @@ struct WebDAVView: View {
     @EnvironmentObject private var store: ProfileStore
     @State private var config = WebDAVConfig.load()
     @State private var password = WebDAVConfig.password
+    /// What the field started with or was saved as: only a change is written, so a password the Keychain would
+    /// not give is not removed by leaving the screen.
+    @State private var savedPassword = WebDAVConfig.password
     @State private var entries: [WebDAVEntry] = []
     @State private var busy = false
     @State private var status: String?
@@ -197,7 +205,9 @@ struct WebDAVView: View {
 
     private func persist() {
         config.save()
-        WebDAVConfig.password = password
+        guard password != savedPassword else { return }
+        let result = WebDAVConfig.savePassword(password)
+        if result == errSecSuccess { savedPassword = password } else { status = KeychainItem.failure(result) }
     }
 
     private func run(_ work: @escaping () async throws -> Void) {

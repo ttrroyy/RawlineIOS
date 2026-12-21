@@ -216,7 +216,8 @@ func clashLink(p map[string]any) (string, error) {
 			"id": clashString(p, "uuid"), "aid": clashString(p, "alterId"), "scy": firstNonEmpty(clashString(p, "cipher"), "auto"),
 			"net": firstNonEmpty(q.Get("type"), "tcp"), "path": q.Get("path"), "host": q.Get("host"),
 			"sni": q.Get("sni"), "alpn": q.Get("alpn"), "fp": q.Get("fp"), "allowInsecure": q.Get("allowInsecure"),
-			"type": q.Get("headerType")}
+			"type": q.Get("headerType"), "pcs": q.Get("pcs"), "ech": q.Get("ech"), "disable_sni": q.Get("disable_sni"),
+			"packetEncoding": clashString(p, "packet-encoding")}
 		if ed := q.Get("ed"); ed != "" {
 			v["path"] = firstNonEmpty(q.Get("path"), "/") + "?ed=" + ed
 		}

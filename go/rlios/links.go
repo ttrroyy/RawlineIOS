@@ -291,12 +291,17 @@ func userinfoByte(c byte) bool {
 var hostWithPort = regexp.MustCompile(`^(?:\[[^\]]+\]|[^:@]+):\d+$`)
 
 // userinfoEnd is the '@' that ends the user info: the last one, as passwords come with a raw '@' and '/' in
-// them, but not one in the path behind a complete host:port.
+// them, but not one in the path behind a complete host:port (or behind a host name, when what follows the last
+// '@' has no port of its own).
 func userinfoEnd(authority string) int {
 	last := strings.LastIndexByte(authority, '@')
 	if slash := strings.IndexByte(authority, '/'); slash >= 0 && slash < last {
-		if at := strings.LastIndexByte(authority[:slash], '@'); at >= 0 && hostWithPort.MatchString(authority[at+1:slash]) {
-			return at
+		if at := strings.LastIndexByte(authority[:slash], '@'); at >= 0 {
+			host := authority[at+1 : slash]
+			tail, _, _ := strings.Cut(authority[last+1:], "/")
+			if hostWithPort.MatchString(host) || !hostWithPort.MatchString(tail) && !strings.Contains(tail, ".") && strings.Contains(host, ".") {
+				return at
+			}
 		}
 	}
 	return last
@@ -573,6 +578,11 @@ func parseVMess(link string) (Profile, error) {
 	q.Set("alpn", str("alpn"))
 	q.Set("fp", str("fp"))
 	q.Set("cs", str("cs"))
+	for _, key := range []string{"pcs", "ech", "disable_sni"} {
+		if v := str(key); v != "" {
+			q.Set(key, v)
+		}
+	}
 	q.Set("allowInsecure", firstNonEmpty(str("insecure"), str("allowInsecure")))
 	// Only "tls" turns it on here: an sni with an empty tls is a plain server in v2rayN's format.
 	if strings.EqualFold(strings.TrimSpace(str("tls")), "tls") {
@@ -584,6 +594,9 @@ func parseVMess(link string) (Profile, error) {
 	}
 	if t != nil {
 		out["transport"] = t
+	}
+	if pe := packetEncoding(str("packetEncoding")); pe != "" {
+		out["packet_encoding"] = pe
 	}
 	return Profile{Name: str("ps"), Type: "vmess", Outbound: out}, nil
 }
@@ -843,7 +856,7 @@ func parseTUIC(link string) (Profile, error) {
 	if truthy(first(q, "zero_rtt_handshake", "reduce_rtt")) {
 		out["zero_rtt_handshake"] = true
 	}
-	if q.Get("udp_over_stream") == "true" {
+	if truthy(q.Get("udp_over_stream")) {
 		out["udp_over_stream"] = true
 		delete(out, "udp_relay_mode") // the core refuses the two together
 	}

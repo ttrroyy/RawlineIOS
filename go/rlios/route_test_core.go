@@ -165,6 +165,8 @@ func strs(v any) []string {
 	switch t := v.(type) {
 	case string:
 		return []string{t}
+	case float64: // "port": 443
+		return []string{strconv.FormatFloat(t, 'f', -1, 64)}
 	case []any:
 		out := make([]string, 0, len(t))
 		for _, x := range t {
@@ -246,13 +248,17 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 			}
 		}
 		for _, r := range ranges {
-			from, to, _ := strings.Cut(r, ":")
-			a, _ := strconv.Atoi(from)
-			b, err := strconv.Atoi(to)
-			if err != nil { // "1000:" has no upper end
-				b = 65535
+			// "1000:2000", "1000:" or ":2000"; sing-box refuses anything else.
+			from, to, isRange := strings.Cut(r, ":")
+			a, b := 0, 65535
+			var errA, errB error
+			if from != "" {
+				a, errA = strconv.Atoi(from)
 			}
-			if port >= a && port <= b {
+			if to != "" {
+				b, errB = strconv.Atoi(to)
+			}
+			if isRange && errA == nil && errB == nil && port >= a && port <= b {
 				hit = true
 			}
 		}

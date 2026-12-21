@@ -79,11 +79,16 @@ func SpeedTest(profilesJSON, settingsJSON string, upload bool, callback SpeedTes
 	if callback == nil {
 		return errors.New("nil callback")
 	}
+	generation := urlTestGeneration.Load()
 	request, stop, err := probeRequest(probeContext(), profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", "", -1, "", reason)
 	})
 	if err != nil {
 		return err
+	}
+	if request != nil && urlTestGeneration.Load() != generation { // stopped while it was being built
+		stop()
+		request = nil
 	}
 	if request == nil {
 		callback.OnDone()
@@ -130,11 +135,16 @@ func ServiceTest(profilesJSON, settingsJSON string, callback ServiceTestCallback
 	if callback == nil {
 		return errors.New("nil callback")
 	}
+	generation := urlTestGeneration.Load()
 	request, stop, err := probeRequest(probeContext(), profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", reason)
 	})
 	if err != nil {
 		return err
+	}
+	if request != nil && urlTestGeneration.Load() != generation { // stopped while it was being built
+		stop()
+		request = nil
 	}
 	if request == nil {
 		callback.OnDone()

@@ -20,7 +20,10 @@ enum DeployStore {
     /// Changes the saved list; the words for a failure, nil when it is saved.
     @discardableResult
     private static func change(_ edit: (inout [[String: String]]) -> Void) -> String? {
-        guard var list = read() else { return KeychainItem.failure(KeychainItem.read(account).1) }
+        guard var list = read() else {
+            let status = KeychainItem.read(account).1
+            return KeychainItem.failure(status == errSecSuccess ? errSecDecode : status)
+        }
         edit(&list)
         guard let data = try? JSONEncoder().encode(list) else { return KeychainItem.failure(errSecParam) }
         let status = KeychainItem.store(data, account: account)
@@ -348,7 +351,7 @@ final class DeployRunner: NSObject, ObservableObject, Identifiable, RliosDeployL
         let line = line ?? ""
         Task { @MainActor in
             self.logs += line + "\n"
-            if self.logs.utf8.count > 200_000 { self.logs = String(self.logs.suffix(100_000)) }
+            if self.logs.utf8.count > 200_000 { self.logs = String(self.logs.suffix(50_000)) }
         }
     }
 

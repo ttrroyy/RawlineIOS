@@ -131,7 +131,7 @@ extension ProfileStore {
             let version: Int?
         }
         let decoder = JSONDecoder()
-        guard let data = try? Data(contentsOf: url),
+        guard (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 <= 64 << 20, let data = try? Data(contentsOf: url),
               let header = try? decoder.decode(BackupHeader.self, from: data),
               header.format == "rawline-ios-backup" else { return false }
         // Every backup this app writes carries its version: one without it is not one of ours.

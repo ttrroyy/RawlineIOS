@@ -232,13 +232,19 @@ func (c *aivpnCarrier) Start(ctx context.Context, spec CarrierSpec, log func(str
 // serve starts the userspace stack once the session is up (the VPN address comes from the key or the
 // server), pumps packets between it and the socket pair, and answers the SOCKS5 bridge.
 func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struct{}, local *os.File, spec CarrierSpec, log func(string)) {
+	// The watchdog starts it over (transportHealth.exited): nothing would answer the bridge otherwise. The session
+	// ends here and not at that restart: a test in the app has no watchdog.
+	stopped := func(reason string) {
+		log("transport stopped: AIVPN: " + reason)
+		c.cancel()
+		C.aivpn_stop_tunnel()
+	}
 	select {
 	case <-run.Done():
 		return
 	case <-ready:
 	case <-time.After(60 * time.Second):
-		// The watchdog starts it over (transportHealth.exited): nothing would answer the bridge otherwise.
-		log("transport stopped: AIVPN: no handshake in 60 s")
+		stopped("no handshake in 60 s")
 		return
 	}
 	address, err := netip.ParseAddr(key.VPNIP)
@@ -248,7 +254,7 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 		address, err = netip.AddrFrom4(b), nil
 	}
 	if err != nil || !address.Is4() {
-		log("transport stopped: AIVPN: the server gave no VPN address")
+		stopped("the server gave no VPN address")
 		return
 	}
 	var dns []netip.Addr
@@ -264,7 +270,7 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 	}
 	device, network, err := netstack.CreateNetTUN([]netip.Addr{address}, dns, 1380)
 	if err != nil {
-		log("transport stopped: AIVPN: " + err.Error())
+		stopped(err.Error())
 		return
 	}
 	c.deviceMu.Lock()
@@ -288,7 +294,7 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 				var b [4]byte
 				binary.BigEndian.PutUint32(b[:], raw)
 				if netip.AddrFrom4(b) != address {
-					log("transport stopped: AIVPN: the server gave a new VPN address")
+					stopped("the server gave a new VPN address")
 					return
 				}
 			}

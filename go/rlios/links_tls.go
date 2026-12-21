@@ -178,10 +178,12 @@ func echOptions(q url.Values) map[string]any {
 	}
 	ech := map[string]any{"enabled": true}
 	if config != "" {
-		if _, ok := decodeBase64(config); !ok {
+		raw, ok := decodeBase64(config)
+		if !ok {
 			return nil
 		}
-		ech["config"] = []string{"-----BEGIN ECH CONFIGS-----", config, "-----END ECH CONFIGS-----"}
+		// PEM takes standard base64 only; links also carry the URL-safe one.
+		ech["config"] = []string{"-----BEGIN ECH CONFIGS-----", base64.StdEncoding.EncodeToString([]byte(raw)), "-----END ECH CONFIGS-----"}
 	}
 	if name != "" {
 		ech["query_server_name"] = name

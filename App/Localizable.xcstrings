@@ -1370,6 +1370,16 @@
           }
         }
       }
+    },
+    "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The accounts could not be read: the iOS Keychain did not answer. Unlock the device and try again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

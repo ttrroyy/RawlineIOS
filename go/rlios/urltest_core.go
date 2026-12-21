@@ -348,6 +348,7 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 	if callback == nil {
 		return errors.New("nil callback")
 	}
+	generation := urlTestGeneration.Load()
 	var profiles []Profile
 	if err := json.Unmarshal([]byte(profilesJSON), &profiles); err != nil {
 		return errors.New("profiles: " + err.Error())
@@ -387,6 +388,13 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 	stop, err := startProbeCarriers(probeContext(), run.Carriers)
 	if err != nil {
 		return err
+	}
+	if urlTestGeneration.Load() != generation { // stopped while it was being built
+		if stop != nil {
+			stop()
+		}
+		callback.OnDone()
+		return nil
 	}
 	if stop != nil {
 		request.TimeoutMs = 20000

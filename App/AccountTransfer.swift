@@ -57,6 +57,9 @@ enum AccountTransfer {
         guard (file.rawline_accounts ?? 1) == 1 else {
             throw VKError("Профиль аккаунтов сделан для более новой версии Rawline: обновите приложение")
         }
+        // A slot that only could not be read is not free: the import would replace its account unannounced.
+        for slot in VKAccountStore.available { try VKAccountStore.slot(slot).reload() }
+        try MAXAccountStore.shared.reload()
         var plan = Plan(file: file)
         var taken = Set<Int>()
         for entry in file.vk ?? [] {
