@@ -8,8 +8,8 @@ permissions:
 jobs:
   request-promotion:
     name: Request public TestFlight promotion
-    # A full release of a version tag only: no prerelease, no draft.
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') }}
+    # A published release of a version tag. A pre-release counts: beta builds are marked so on GitHub.
+    if: ${{ !github.event.release.draft && startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
