@@ -28,6 +28,38 @@ struct RouteRuleModel: Codable, Identifiable, Hashable {
 
     init() {}
 
+    init(name: String) { self.name = name }
+
+    /// Matches every connection: no condition set (RawlineMobile's "Без условий" question).
+    var hasNoConditions: Bool {
+        domain.isEmpty && domainSuffix.isEmpty && domainKeyword.isEmpty && domainRegex.isEmpty && ipCIDR.isEmpty &&
+            ruleSet.isEmpty && port.isEmpty && proto.isEmpty && network.isEmpty && !ipIsPrivate
+    }
+
+    /// RouteTexts.ruleConditions: "suffix: google.com +2 · ip: 10.0.0.0/8 · инвертировано".
+    var conditions: String {
+        var parts: [String] = []
+        func list(_ label: String, _ values: [String]) {
+            let items = values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard let first = items.first else { return }
+            parts.append(label + ": " + first + (items.count > 1 ? " +\(items.count - 1)" : ""))
+        }
+        list("suffix", domainSuffix)
+        list("domain", domain)
+        list("keyword", domainKeyword)
+        list("regex", domainRegex)
+        list("rule-set", ruleSet)
+        list("ip", ipCIDR)
+        if ipIsPrivate { parts.append(String(localized: "частный IP")) }
+        list("port", port.filter { !$0.contains(":") })
+        list("port range", port.filter { $0.contains(":") })
+        if !proto.isEmpty { parts.append("protocol: " + proto.joined(separator: ",")) }
+        if !network.isEmpty { parts.append("network: " + network) }
+        if parts.isEmpty { parts.append(String(localized: "все соединения")) }
+        if invert { parts.append(String(localized: "инвертировано")) }
+        return parts.joined(separator: " · ")
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
@@ -68,9 +100,20 @@ struct RouteProfileModel: Codable, Identifiable, Hashable {
     var name = ""
     /// The route's final: through the server (true) or direct.
     var proxyByDefault = true
+    /// The default outbound "block" (RawlineMobile's chip): what no rule matched is refused.
+    var defaultBlock: Bool?
     var rules: [RouteRuleModel] = []
 
-    enum CodingKeys: String, CodingKey { case id, name, rules, proxyByDefault = "global_proxy" }
+    enum CodingKeys: String, CodingKey { case id, name, rules, proxyByDefault = "global_proxy", defaultBlock = "default_block" }
+
+    /// RawlineMobile's default outbound chips: proxy, direct or block.
+    var defaultOutbound: String {
+        get { defaultBlock == true ? "block" : proxyByDefault ? "proxy" : "direct" }
+        set {
+            defaultBlock = newValue == "block" ? true : nil
+            proxyByDefault = newValue != "direct"
+        }
+    }
 
     /// rlios.ProviderRoute, what VPNSettings.route_profile takes.
     var coreObject: Any? {
@@ -111,6 +154,12 @@ final class RouteProfileStore: ObservableObject {
 
     func upsert(_ profile: RouteProfileModel) {
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) { profiles[i] = profile } else { profiles.append(profile) }
+    }
+
+    /// Holding one profile and passing another: it takes that one's place (RawlineMobile's RouteManager.saveOrder).
+    func move(_ id: UUID, to target: UUID) {
+        guard let from = profiles.firstIndex(where: { $0.id == id }), let to = profiles.firstIndex(where: { $0.id == target }) else { return }
+        profiles.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
     }
 
     func delete(_ profile: RouteProfileModel) {
@@ -208,7 +257,7 @@ struct RouteProfilesSection: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(profile.name.isEmpty ? String(localized: "Без названия") : profile.name)
-                            Text("Правил: \(profile.rules.count) · остальное \(profile.proxyByDefault ? String(localized: "через сервер") : String(localized: "напрямую"))")
+                            Text("Правила (\(profile.rules.count)) · по умолчанию \(profile.defaultOutbound)")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -253,60 +302,127 @@ struct RouteProfilesSection: View {
     }
 }
 
+/// RawlineMobile's RouteProfileActivity: the name and default outbound on top, then "Правила (N)" — each rule
+/// with its handle, name, effect in its colour, conditions and an on/off switch — and "Добавить правило" below.
+/// A rule is moved by holding it, removed by swiping it (with Отменить), opened by tapping it.
 struct RouteProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var profile: RouteProfileModel
+    @State private var original: RouteProfileModel?
     @State private var editingRule: RouteRuleModel?
+    @State private var removed: (index: Int, rule: RouteRuleModel)?
+    @State private var unsavedPrompt = false
+    @State private var emptyName = false
 
     var body: some View {
         Form {
             Section {
-                TextField("Название", text: $profile.name)
-                Picker("Остальной трафик", selection: $profile.proxyByDefault) {
-                    Text("Через сервер").tag(true)
-                    Text("Напрямую").tag(false)
-                }
-            }.mobileRow()
-            Section {
-                ForEach(profile.rules) { rule in
-                    Button { editingRule = rule } label: {
-                        HStack {
-                            Circle().fill(Self.color(rule.action)).frame(width: 10, height: 10)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(rule.name.isEmpty ? Self.actionTitle(rule.action) : rule.name)
-                                Text(rule.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            .opacity(rule.disabled ? 0.45 : 1)
+                TextField("Имя", text: $profile.name)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Исходящий по умолчанию").font(.footnote).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(["proxy", "direct", "block"], id: \.self) { tag in
+                            RouteChip(title: tag, selected: profile.defaultOutbound == tag) { profile.defaultOutbound = tag }
                         }
                     }
                 }
-                .onDelete { profile.rules.remove(atOffsets: $0) }
+                .padding(.vertical, 4)
+            }.mobileRow()
+            Section {
+                ForEach($profile.rules) { $rule in
+                    RouteRuleRow(rule: $rule) { editingRule = rule }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) { remove(rule) } label: { Label("Удалить", systemImage: "trash") }
+                        }
+                }
                 .onMove { profile.rules.move(fromOffsets: $0, toOffset: $1) }
-                Button { editingRule = RouteRuleModel() } label: { Label("Добавить правило", systemImage: "plus") }
+                Button { editingRule = RouteRuleModel(name: Self.nextRuleName(profile.rules)) } label: {
+                    Label("Добавить правило", systemImage: "plus")
+                }
             } header: {
-                Text("Правила (сверху вниз)")
+                Text("Правила (\(profile.rules.count))")
             } footer: {
-                Text("Срабатывает первое подходящее правило. Списки правил — теги sing-geosite/sing-geoip (geosite-youtube, geoip-ru); они скачиваются напрямую при подключении.")
+                Text("Срабатывает первое подходящее правило сверху. Удерживайте правило, чтобы перетащить его; смахните, чтобы удалить.")
             }.mobileRow()
         }
         .mobileForm()
-        .navigationTitle(profile.name.isEmpty ? String(localized: "Профиль") : profile.name)
+        .navigationTitle("Маршрутный профиль")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { undoBar }
+        .onAppear { if original == nil { original = profile } }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Сохранить") { RouteProfileStore.shared.upsert(profile); dismiss() }
+            ToolbarItem(placement: .cancellationAction) {
+                Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel("Закрыть")
             }
-            ToolbarItem(placement: .primaryAction) { EditButton() }
+            ToolbarItem(placement: .confirmationAction) { Button("Сохранить") { save() } }
         }
+        .confirmationDialog("Сохранить изменения?", isPresented: $unsavedPrompt, titleVisibility: .visible) {
+            Button("Сохранить") { save() }
+            Button("Не сохранять", role: .destructive) { dismiss() }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Нельзя создать маршрутный профиль с пустым именем", isPresented: $emptyName) { Button("OK", role: .cancel) {} }
+        .interactiveDismissDisabled(profile != original)
         .sheet(item: $editingRule) { rule in
             NavigationStack {
-                RouteRuleEditor(rule: rule) { saved in
+                RouteRuleEditor(rule: rule, isNew: !profile.rules.contains { $0.id == rule.id }) { saved in
                     if let i = profile.rules.firstIndex(where: { $0.id == saved.id }) { profile.rules[i] = saved } else { profile.rules.append(saved) }
+                } delete: { gone in
+                    remove(gone)
                 }
             }
             .mobileThemed()
         }
+    }
+
+    @ViewBuilder private var undoBar: some View {
+        if let removed {
+            HStack {
+                Text("Правило «\(removed.rule.name)» удалено").lineLimit(1)
+                Spacer()
+                Button("Отменить") {
+                    profile.rules.insert(removed.rule, at: min(removed.index, profile.rules.count))
+                    self.removed = nil
+                }.bold()
+            }
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func remove(_ rule: RouteRuleModel) {
+        guard let i = profile.rules.firstIndex(where: { $0.id == rule.id }) else { return }
+        withAnimation { removed = (i, profile.rules.remove(at: i)) }
+        let id = rule.id
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if removed?.rule.id == id { withAnimation { removed = nil } }
+        }
+    }
+
+    private func close() {
+        if profile != original { unsavedPrompt = true } else { dismiss() }
+    }
+
+    private func save() {
+        profile.name = profile.name.trimmingCharacters(in: .whitespaces)
+        guard !profile.name.isEmpty else { emptyName = true; return }
+        RouteProfileStore.shared.upsert(profile)
+        dismiss()
+    }
+
+    /// RouteProfileActivity.nextRuleName: rule_N after the highest N in use.
+    static func nextRuleName(_ rules: [RouteRuleModel]) -> String {
+        let used = Set(rules.map(\.name))
+        var n = rules.compactMap { r -> Int? in
+            guard r.name.hasPrefix("rule_") else { return nil }
+            return Int(r.name.dropFirst(5))
+        }.max() ?? 0
+        repeat { n += 1 } while used.contains("rule_\(n)")
+        return "rule_\(n)"
     }
 
     static func actionTitle(_ action: String) -> String {
@@ -317,103 +433,278 @@ struct RouteProfileEditor: View {
         }
     }
 
+    /// RawlineMobile's color_route_* (day / night).
     static func color(_ action: String) -> Color {
-        switch action {
-        case "proxy": return Color(red: 60 / 255, green: 132 / 255, blue: 190 / 255)
-        case "block": return Color(red: 220 / 255, green: 66 / 255, blue: 61 / 255)
-        default: return Color(red: 36 / 255, green: 171 / 255, blue: 85 / 255)
-        }
+        Color(UIColor { traits in
+            let night = traits.userInterfaceStyle == .dark
+            switch action {
+            case "proxy": return night ? UIColor(rgb: 0x42A5F5) : UIColor(rgb: 0x1E88E5)
+            case "block": return night ? UIColor(rgb: 0xEF5350) : UIColor(rgb: 0xE53935)
+            default: return night ? UIColor(rgb: 0x66BB6A) : UIColor(rgb: 0x43A047)
+            }
+        })
+    }
+
+    /// RouteTexts.ruleAction: "route → direct", "route → proxy", "reject".
+    static func effect(_ action: String) -> String {
+        action == "block" ? "reject" : "route → " + action
     }
 }
 
-/// One rule: each list is one value per line, as RawlineMobile's rule editor takes them.
+/// One choice chip (RawlineMobile's Widget.SagerNet.Chip.Choice).
+struct RouteChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Capsule().fill(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
+                .overlay(Capsule().stroke(selected ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// layout_route_rule_item: handle, name, effect, conditions, "Выключено: …" and the switch.
+struct RouteRuleRow: View {
+    @Binding var rule: RouteRuleModel
+    let open: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).accessibilityLabel("Перетащите для изменения порядка")
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(rule.name.isEmpty ? RouteProfileEditor.actionTitle(rule.action) : rule.name).bold().lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(RouteProfileEditor.effect(rule.action)).font(.footnote)
+                            .foregroundStyle(RouteProfileEditor.color(rule.action)).lineLimit(1)
+                    }
+                    Text(rule.conditions).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    if rule.disabled {
+                        Text("Выключено: остаётся в профиле, но не используется").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .opacity(rule.disabled ? 0.45 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Toggle("", isOn: Binding(get: { !rule.disabled }, set: { rule.disabled = !$0 })).labelsHidden()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// RawlineMobile's RouteRuleActivity: "Правило" (name, action, outbound), "Совпадение" (the usual conditions) and
+/// the rest folded under "Дополнительно (задано N)". iOS keeps what sing-box can do here: no processes, packages,
+/// Wi-Fi or network-type conditions (a VPN on iOS is told none of them).
 struct RouteRuleEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var rule: RouteRuleModel
+    var isNew = false
     let save: (RouteRuleModel) -> Void
+    var delete: ((RouteRuleModel) -> Void)?
+    @State private var original: RouteRuleModel?
+    @State private var advanced = false
+    @State private var catchAll = false
+    @State private var unsavedPrompt = false
+
+    private var verb: Binding<String> {
+        Binding(get: { rule.action == "block" ? "reject" : "route" },
+                set: { rule.action = $0 == "reject" ? "block" : (rule.action == "block" ? "proxy" : rule.action) })
+    }
 
     var body: some View {
         Form {
-            Section {
-                TextField("Название (необязательно)", text: $rule.name)
-                Picker("Действие", selection: $rule.action) {
-                    Text("Через сервер").tag("proxy")
-                    Text("Напрямую").tag("direct")
-                    Text("Блокировать").tag("block")
+            Section("Правило") {
+                TextField("Имя", text: $rule.name)
+                Picker("Действие", selection: verb) {
+                    Text("route").tag("route")
+                    Text("reject").tag("reject")
                 }
-                Toggle("Выключено", isOn: $rule.disabled)
-                Toggle("Инвертировать", isOn: $rule.invert)
+                if rule.action != "block" {
+                    Picker("Исходящий", selection: $rule.action) {
+                        Text("proxy").tag("proxy")
+                        Text("direct").tag("direct")
+                    }
+                }
             }.mobileRow()
-            lines("Домены целиком", "example.com", $rule.domain)
-            lines("Суффиксы доменов", "example.com (и все поддомены)", $rule.domainSuffix)
-            lines("Ключевые слова", "google", $rule.domainKeyword)
-            lines("Регулярные выражения", "^ads\\.", $rule.domainRegex)
-            lines("IP и подсети", "1.2.3.0/24", $rule.ipCIDR)
-            Section { Toggle("Частные адреса (LAN)", isOn: $rule.ipIsPrivate) }.mobileRow()
-            appsSection
-            lines("Списки правил", "geosite-youtube, geoip-ru", $rule.ruleSet)
-            lines("Порты", "443 или 1000:2000", $rule.port)
-            Section("Сеть и протокол") {
-                Picker("Сеть", selection: $rule.network) {
-                    Text("Любая").tag("")
-                    Text("TCP").tag("tcp")
-                    Text("UDP").tag("udp")
+            Section("Совпадение") {
+                lines("Суффикс домена", "По одному суффиксу в строке; google.com совпадает с google.com и его поддоменами", $rule.domainSuffix)
+                lines("Домен", "По одному полному доменному имени в строке", $rule.domain)
+                lines("IP CIDR", "По одному адресу или CIDR в строке, напр. 10.0.0.0/8", $rule.ipCIDR)
+                lines("Наборы правил", "geosite-youtube, geoip-ru — по одному в строке", $rule.ruleSet)
+                NavigationLink { appsList.mobileForm().navigationTitle("Приложения") } label: {
+                    LabeledContent("Приложения", value: appsValue)
                 }
+            }.mobileRow()
+            Section {
+                Button {
+                    withAnimation { advanced.toggle() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(advancedCount > 0 ? "Дополнительно (задано \(advancedCount))" : "Дополнительно").foregroundStyle(.primary)
+                        Text(advanced ? "Скрыть остальные условия и параметры" : "Показать остальные условия и параметры")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if advanced {
+                    lines("Ключевое слово домена", "По одной записи в строке", $rule.domainKeyword)
+                    lines("Регулярное выражение домена", "По одному регулярному выражению в строке (синтаксис Go RE2)", $rule.domainRegex)
+                    Toggle(isOn: $rule.ipIsPrivate) {
+                        VStack(alignment: .leading) {
+                            Text("IP частный")
+                            Text("Совпадать с частными и локальными адресами назначения").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    lines("Порт", "По одному порту в строке", ports)
+                    lines("Диапазон портов", "По одному диапазону в строке: 1000:2000, :2000 или 1000:", portRanges)
+                    Picker("Сеть", selection: $rule.network) {
+                        Text("Не задано").tag("")
+                        Text("tcp").tag("tcp")
+                        Text("udp").tag("udp")
+                    }
+                    NavigationLink { protocols.mobileForm().navigationTitle("Протокол") } label: {
+                        LabeledContent("Протокол", value: rule.proto.isEmpty ? String(localized: "Не задано") : rule.proto.joined(separator: ", "))
+                    }
+                    Toggle(isOn: $rule.invert) {
+                        VStack(alignment: .leading) {
+                            Text("Инвертировать")
+                            Text("Совпадать с соединениями, которым условия не соответствуют").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }.mobileRow()
+            if !isNew, delete != nil {
+                Section {
+                    Button("Удалить правило", role: .destructive) { delete?(rule); dismiss() }
+                }.mobileRow()
+            }
+        }
+        .mobileForm()
+        .navigationTitle("Маршрутное правило")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if original == nil { original = rule }
+        }
+        .interactiveDismissDisabled(rule != original)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button { if rule != original { unsavedPrompt = true } else { dismiss() } } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Закрыть")
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Сохранить") { trySave() } }
+        }
+        .confirmationDialog("Сохранить изменения?", isPresented: $unsavedPrompt, titleVisibility: .visible) {
+            Button("Сохранить") { trySave() }
+            Button("Не сохранять", role: .destructive) { dismiss() }
+            Button("Отмена", role: .cancel) {}
+        }
+        .alert("Без условий", isPresented: $catchAll) {
+            Button("Нет", role: .cancel) {}
+            Button("Да") { finish() }
+        } message: {
+            Text("У этого правила нет условий, поэтому оно совпадает с любым соединением. Всё равно сохранить?")
+        }
+    }
+
+    private func trySave() {
+        rule.name = rule.name.trimmingCharacters(in: .whitespaces)
+        for key in [\RouteRuleModel.domain, \.domainSuffix, \.domainKeyword, \.domainRegex, \.ipCIDR, \.ruleSet, \.port] {
+            rule[keyPath: key] = rule[keyPath: key].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        if rule.hasNoConditions { catchAll = true } else { finish() }
+    }
+
+    private func finish() {
+        save(rule)
+        dismiss()
+    }
+
+    /// What "Дополнительно" holds, set: its count in the title as RawlineMobile shows it.
+    private var advancedCount: Int {
+        [!rule.domainKeyword.isEmpty, !rule.domainRegex.isEmpty, rule.ipIsPrivate, !rule.port.filter { !$0.contains(":") }.isEmpty,
+         !rule.port.filter { $0.contains(":") }.isEmpty, !rule.network.isEmpty, !rule.proto.isEmpty, rule.invert].filter { $0 }.count
+    }
+
+    /// RawlineMobile keeps "port" and "port_range" apart; here both live in `port`, a range with its colon.
+    private var ports: Binding<[String]> {
+        Binding(get: { rule.port.filter { !$0.contains(":") } },
+                set: { rule.port = $0 + rule.port.filter { $0.contains(":") } })
+    }
+    private var portRanges: Binding<[String]> {
+        Binding(get: { rule.port.filter { $0.contains(":") } },
+                set: { rule.port = rule.port.filter { !$0.contains(":") } + $0 })
+    }
+
+    private var protocols: some View {
+        Form {
+            Section {
                 ForEach(["tls", "http", "quic", "dns", "stun", "bittorrent", "dtls", "ssh", "rdp", "ntp"], id: \.self) { p in
-                    Toggle(p.uppercased(), isOn: Binding(get: { rule.proto.contains(p) }, set: { on in
+                    Toggle(p, isOn: Binding(get: { rule.proto.contains(p) }, set: { on in
                         rule.proto.removeAll { $0 == p }
                         if on { rule.proto.append(p) }
                     }))
                 }
+            } footer: {
+                Text("Протокол, который определил sniff соединения.")
             }.mobileRow()
         }
-        .mobileForm()
-        .navigationTitle("Правило")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Готово") { save(rule); dismiss() } }
-        }
+    }
+
+    private var appsValue: String {
+        let on = AppSites.all.filter { app in app.tags.allSatisfy(rule.ruleSet.contains) }
+        return on.isEmpty ? String(localized: "Не задано") : on.map(\.name).joined(separator: ", ")
     }
 
     /// Apps by their sites: iOS gives a VPN no way to tell which app opened a connection (per-app VPN needs
-    /// MDM-managed apps), so an app is matched by the SagerNet geosite/geoip lists of its services, as
-    /// Shadowrocket and Stash users do.
-    private var appsSection: some View {
-        Section {
-            ForEach(AppSites.all, id: \.name) { app in
-                Toggle(app.name, isOn: Binding(get: { app.tags.allSatisfy(rule.ruleSet.contains) }, set: { on in
-                    rule.ruleSet.removeAll { app.tags.contains($0) }
-                    rule.ipCIDR.removeAll { app.cidrs.contains($0) }
-                    if on {
-                        rule.ruleSet += app.tags
-                        rule.ipCIDR += app.cidrs
-                    }
-                }))
-            }
-        } header: {
-            Text("Приложения")
-        } footer: {
-            Text("iOS не сообщает VPN, какое приложение открыло соединение (раздельный VPN по приложениям работает только на устройствах под управлением MDM). Поэтому приложение узнаётся по адресам его сервисов: списки скачиваются напрямую при подключении.")
+    /// MDM-managed apps), so an app is matched by the SagerNet geosite/geoip lists of its services.
+    private var appsList: some View {
+        Form {
+            Section {
+                ForEach(AppSites.all, id: \.name) { app in
+                    Toggle(app.name, isOn: Binding(get: { app.tags.allSatisfy(rule.ruleSet.contains) }, set: { on in
+                        rule.ruleSet.removeAll { app.tags.contains($0) }
+                        rule.ipCIDR.removeAll { app.cidrs.contains($0) }
+                        if on {
+                            rule.ruleSet += app.tags
+                            rule.ipCIDR += app.cidrs
+                        }
+                    }))
+                }
+            } footer: {
+                Text("iOS не сообщает VPN, какое приложение открыло соединение (раздельный VPN по приложениям работает только на устройствах под управлением MDM). Поэтому приложение узнаётся по адресам его сервисов: списки скачиваются напрямую при подключении.")
+            }.mobileRow()
         }
-        .mobileRow()
     }
 
     private func lines(_ title: LocalizedStringKey, _ hint: String, _ values: Binding<[String]>) -> some View {
-        Section(title) {
-            TextField(hint, text: Binding(get: { values.wrappedValue.joined(separator: "\n") }, set: { text in
-                values.wrappedValue = text.split(whereSeparator: { $0 == "\n" || $0 == "," }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            }), axis: .vertical)
-            .lineLimit(1...8)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .font(.system(.callout, design: .monospaced))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote).foregroundStyle(.secondary)
+            TextField(hint, text: Binding(get: { values.wrappedValue.joined(separator: "\n") },
+                                          set: { values.wrappedValue = $0.components(separatedBy: .newlines) }), axis: .vertical)
+                .lineLimit(1...8)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.callout.monospaced())
         }
-        .mobileRow()
+        .padding(.vertical, 2)
     }
 }
 
-/// RawlineMobile's route tester: which rule takes a made-up connection with the selected server's config.
+extension UIColor {
+    convenience init(rgb: UInt32) {
+        self.init(red: CGFloat(rgb >> 16 & 0xFF) / 255, green: CGFloat(rgb >> 8 & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+    }
+}
+
 struct RouteTesterView: View {
     @EnvironmentObject private var store: ProfileStore
     @State private var host = ""

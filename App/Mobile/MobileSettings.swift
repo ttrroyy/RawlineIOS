@@ -179,10 +179,6 @@ struct MobileRoutingView: View {
             RouteProfilesSection()
             Section {
                 Toggle("Российские сайты напрямую", isOn: $store.settings.directRU)
-                TextField("Домены напрямую (по одному на строку)", text: directList($store.settings.directDomains), axis: .vertical)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().lineLimit(1...5)
-                TextField("IP и подсети напрямую (по одному на строку)", text: directList($store.settings.directCIDRs), axis: .vertical)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().lineLimit(1...5)
                 NavigationLink { RuleSetsView().mobileForm() } label: {
                     LabeledContent("Списки правил", value: "\(store.settings.ruleSets.count)")
                 }
@@ -196,13 +192,6 @@ struct MobileRoutingView: View {
         .navigationTitle("Настройки маршрутизации")
         .toolbar(.visible, for: .navigationBar)
         .onChange(of: store.settings) { _ in store.saveSettings() }
-    }
-
-    private func directList(_ values: Binding<[String]>) -> Binding<String> {
-        Binding(get: { values.wrappedValue.joined(separator: "\n") }, set: { text in
-            // Preserve a trailing newline while editing, but drop blank entries in the Go config.
-            values.wrappedValue = text.components(separatedBy: .newlines)
-        })
     }
 }
 

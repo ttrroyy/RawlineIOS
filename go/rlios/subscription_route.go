@@ -21,6 +21,9 @@ import (
 type ProviderRoute struct {
 	Name        string      `json:"name,omitempty"`
 	GlobalProxy bool        `json:"global_proxy"`
+	// DefaultBlock refuses what no rule matched (a route profile's default outbound "block", RawlineMobile's
+	// OutboundIds.BLOCK); a provider's routing never sets it.
+	DefaultBlock bool `json:"default_block,omitempty"`
 	Rules       []RouteRule `json:"rules"`
 	Dropped     int         `json:"dropped,omitempty"`
 }

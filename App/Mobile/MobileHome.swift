@@ -39,6 +39,8 @@ struct MobileHomeView: View {
     @State private var importingFile = false
     @State private var sharing: ShareTarget?
     @State private var groupMenu = false
+    @State private var routeMenu = false
+    @State private var newRoute: RouteProfileModel?
     @State private var openGroupSwipe: UUID?
     @State private var draggingRow: UUID?
     @State private var groupQR: QRLink?
@@ -99,6 +101,8 @@ struct MobileHomeView: View {
             }
             .modifier(importSheets)
             .sheet(isPresented: $groupMenu) { groupSheet }
+            .sheet(isPresented: $routeMenu) { routeSheet }
+            .sheet(item: $newRoute) { profile in NavigationStack { RouteProfileEditor(profile: profile) }.mobileThemed() }
             .sheet(item: $openConnect) { challenge in
                 OpenConnectAuthView(challenge: challenge) { values, cancel in
                     dismissedOpenConnect = challenge.challenge.id
@@ -239,7 +243,7 @@ struct MobileHomeView: View {
             GlassIconButton(symbol: "gearshape", size: layout.tile, symbolSize: layout.compactTiles ? 20 : 24) { go(.settings) }
                 .frame(maxWidth: .infinity)
             if !layout.hiddenTiles.contains("route") {
-                Menu { routingMenu } label: { tileLabel("arrow.triangle.branch") }.frame(maxWidth: .infinity)
+                Button { routeMenu = true } label: { tileLabel("arrow.triangle.branch") }.frame(maxWidth: .infinity)
             }
             if !layout.hiddenTiles.contains("groups") {
                 Menu {
@@ -533,7 +537,7 @@ struct MobileHomeView: View {
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(palette.outline, lineWidth: 1))
                 }
             }
-            Menu { routingMenu } label: {
+            Button { routeMenu = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.triangle.branch").font(.system(size: 14))
                     Text(routingText).font(.geologica(14))
@@ -553,31 +557,84 @@ struct MobileHomeView: View {
         return String(localized: "Маршрутизация: \(routes.currentName)")
     }
 
-    /// RawlineMobile's routingMenu: the route profiles to switch to; while the provider's routing applies it is
-    /// shown chosen and the profiles only say why nothing changes.
-    @ViewBuilder private var routingMenu: some View {
-        if providerLocked {
-            Button { if let subscription { go(.subscription(subscription.id)) } } label: { Label("Маршрутизация провайдера", systemImage: "checkmark") }
-        }
-        Button { switchRoute(nil) } label: {
-            if !providerLocked && routes.currentID == nil { Label("По умолчанию", systemImage: "checkmark") } else { Text("По умолчанию") }
-        }
-        ForEach(routes.profiles) { profile in
-            Button { switchRoute(profile.id) } label: {
-                if !providerLocked && routes.currentID == profile.id { Label(profile.name, systemImage: "checkmark") } else { Text(profile.name) }
+    /// RawlineMobile's routePicker: what decides the routing of the subscription in use (when it is not the
+    /// client's), then the route profiles one line each, the current one lit — tap to switch, hold to move —
+    /// and "Добавить профиль" / "Управление профилями".
+    private var routeSheet: some View {
+        MobileScreen {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Маршрутизирующий профиль").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
+                    if providerLocked {
+                        Button { routeMenu = false; if let subscription { go(.subscription(subscription.id)) } } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Маршрутизация провайдера").font(.geologica(15, .bold))
+                                Text("Подписка работает по маршрутизации провайдера. Чтобы выбрать профиль Rawline, выключите её в настройках маршрутизации подписки.")
+                                    .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .glass(MobilePalette.row, tint: palette.accent)
+                        }
+                        .buttonStyle(PressScale())
+                        .foregroundStyle(palette.text)
+                        .padding(.bottom, 6)
+                    }
+                    routeChoice(nil, String(localized: "По умолчанию"))
+                    ForEach(routes.profiles) { profile in
+                        routeChoice(profile.id, profile.name)
+                            .reorderable(profile.id, dragging: $draggingRow) { routes.move($0, to: $1) }
+                    }
+                    HStack(spacing: 12) {
+                        Button { routeMenu = false; newRoute = RouteProfileModel(name: String(localized: "Новый профиль")) } label: {
+                            Text("Добавить профиль").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                        }
+                        Button { routeMenu = false; go(.routing) } label: {
+                            Text("Управление профилями").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
+                        }
+                    }
+                    .buttonStyle(PressScale())
+                    .foregroundStyle(palette.text)
+                    .padding(.top, 12)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
         }
-        Divider()
-        Button { go(.routing) } label: { Label("Управление маршрутизацией", systemImage: "slider.horizontal.3") }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func switchRoute(_ id: UUID?) {
-        if providerLocked {
-            store.message = String(localized: "Эта подписка задаёт свою маршрутизацию: выключите её в настройках подписки")
-            return
+    /// One line, bold, the current one lit; while the provider's routing decides, none is current and all are dimmed.
+    private func routeChoice(_ id: UUID?, _ name: String) -> some View {
+        let current = !providerLocked && routes.currentID == id
+        return Button {
+            if providerLocked {
+                store.message = String(localized: "Сейчас действует маршрутизация подписки")
+                return
+            }
+            routeMenu = false
+            switchRoute(id)
+        } label: {
+            Text(name).font(.geologica(15, .bold)).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).frame(minHeight: 52)
+                .glass(MobilePalette.row, tint: current ? palette.accent : nil)
         }
+        .buttonStyle(PressScale())
+        .foregroundStyle(palette.text)
+        .opacity(providerLocked ? 0.45 : 1)
+        .accessibilityValue(current ? Text("Текущий маршрутизирующий профиль") : Text(""))
+    }
+
+    /// RouteQuickSwitch.switchTo: the profile becomes current and a running tunnel reloads with it at once.
+    private func switchRoute(_ id: UUID?) {
+        guard routes.currentID != id else { return }
         routes.currentID = id
-        if vpn.isActive { store.message = String(localized: "Профиль «\(routes.currentName)» применится при переподключении") }
+        store.message = String(localized: "Маршрутизирующий профиль: \(routes.currentName)")
+        if vpn.isActive, let selected = store.selected, selected.supported {
+            Task { await vpn.switchTo(profile: selected, settings: store.settings) }
+        }
     }
 
     @ViewBuilder private func quota(_ info: SubscriptionInfo) -> some View {

@@ -6,59 +6,46 @@ import (
 	"strings"
 )
 
-// Apply hostname-only rules to DNS in profile order. An earlier rule with a hostname
-// condition plus connection-only predicates (ports, IPs, protocol) is ambiguous at
-// lookup time: keep its DNS on the remote resolver instead of widening it to direct
-// or reject. Pure IP/transport and arbitrary remote lists remain traffic rules only.
+// routeDNSRules is RawlineMobile's DNS routing (ConfigGenerator with enable_dns_routing, RouteProfile.directSites):
+// the sites of every direct rule resolve through dns-direct, so a site that goes past the proxy gets the address
+// its own network would give. As there, only unconditional rules count (not inverted; iOS has no app or network
+// conditions), their ports, addresses and protocols are not looked at, and the sites go in one rule in rule order.
+// Proxy sites need no rule while the DNS final is dns-remote (RawlineMobile adds them only for a direct final), and
+// a block rule resolves nothing: its route rule refuses the connection.
 func routeDNSRules(route *ProviderRoute) []any {
 	if route == nil {
 		return nil
 	}
-	var out []any
-	for _, r := range route.Rules {
-		if r.Disabled {
-			continue
-		}
-		m := map[string]any{}
-		for key, entries := range map[string][]string{
-			"domain": r.Domain, "domain_suffix": r.DomainSuffix,
-			"domain_keyword": r.DomainKeyword, "domain_regex": r.DomainRegex,
-		} {
-			if len(entries) != 0 {
-				m[key] = entries
+	m := map[string]any{}
+	add := func(key string, values []string) {
+		for _, v := range values {
+			if v = strings.TrimSpace(v); v != "" {
+				list, _ := m[key].([]string)
+				m[key] = append(list, v)
 			}
+		}
+	}
+	for _, r := range route.Rules {
+		if r.Disabled || r.Invert || r.Action != "direct" {
+			continue
 		}
 		var geosites []string
-		ambiguous := len(r.IPCIDR) != 0 || r.IPIsPrivate || len(r.Port) != 0 || r.Network != "" || len(r.Protocol) != 0
 		for _, tag := range r.RuleSet {
-			if strings.HasPrefix(tag, "geosite-") {
+			if tag = strings.TrimSpace(tag); strings.HasPrefix(tag, "geosite-") {
 				geosites = append(geosites, tag)
-			} else {
-				ambiguous = true
 			}
 		}
-		if len(geosites) > 0 {
-			m["rule_set"] = geosites
-		}
-		if len(m) == 0 || (ambiguous && r.Invert) {
-			continue
-		}
-		if r.Invert {
-			m["invert"] = true
-		}
-		switch {
-		case ambiguous:
-			m["server"] = tagDNSRemote
-		case r.Action == "block":
-			m["action"] = "reject"
-		case r.Action == "direct":
-			m["server"] = tagDNSDirect
-		default:
-			m["server"] = tagDNSRemote
-		}
-		out = append(out, m)
+		add("rule_set", geosites)
+		add("domain", r.Domain)
+		add("domain_suffix", r.DomainSuffix)
+		add("domain_keyword", r.DomainKeyword)
+		add("domain_regex", r.DomainRegex)
 	}
-	return out
+	if len(m) == 0 {
+		return nil
+	}
+	m["server"] = tagDNSDirect
+	return []any{m}
 }
 
 func directSuffixes(values []string) []string {

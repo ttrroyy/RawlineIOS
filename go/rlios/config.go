@@ -352,6 +352,10 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		if !route.GlobalProxy {
 			final = tagDirect
 		}
+		if route.DefaultBlock {
+			// Everything no rule took: a route final is an outbound, so the refusal is the last rule.
+			rules = append(rules, map[string]any{"network": []string{"tcp", "udp"}, "action": "reject"})
+		}
 	}
 
 	dnsRules := []any{}
