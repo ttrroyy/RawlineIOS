@@ -339,7 +339,12 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	final := tagProxy
 	route := settings.RouteProfile
 	if settings.ProviderRoute != nil {
-		route = splitCachedHappRoute(settings.ProviderRoute)
+		route = settings.ProviderRoute
+	}
+	if route != nil {
+		// Sites and addresses of one rule match either way (an app's geosite list and its IP ranges):
+		// sing-box merges them only for a one-rule rule-set, so they go as two rules.
+		route = splitCachedHappRoute(normalizedRoute(route))
 	}
 	if route != nil {
 		have := map[string]bool{"geoip-ru": settings.DirectRU}
@@ -353,8 +358,10 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 			final = tagDirect
 		}
 		if route.DefaultBlock {
-			// Everything no rule took: a route final is an outbound, so the refusal is the last rule.
-			rules = append(rules, map[string]any{"network": []string{"tcp", "udp"}, "action": "reject"})
+			// Everything no rule took, as RawlineMobile's BLOCK_FINAL: an unconditional refusal as the last
+			// rule (a route final is an outbound), the final itself direct.
+			rules = append(rules, map[string]any{"action": "reject"})
+			final = tagDirect
 		}
 	}
 

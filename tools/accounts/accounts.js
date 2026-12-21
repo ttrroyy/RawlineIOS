@@ -1,21 +1,26 @@
-// Rawline accounts bookmarklet: builds the accounts profile (docs/accounts-import.md) from the page the user is
-// signed in on, in their own browser. Nothing is sent anywhere: no request, no server, no third-party code. The
-// JSON leaves only through the user's own Copy or Share (AirDrop, Nearby Share, Files…), device to device.
+/* Rawline accounts bookmarklet: builds the accounts profile (docs/accounts-import.md) from the page the user is
+   signed in on, in their own browser. Nothing is sent anywhere: no request, no server, no third-party code. The
+   JSON leaves only through the user's own Copy or Share (AirDrop, Nearby Share, Files...), device to device.
+   Only block comments: a bookmark may lose its line breaks. */
 (function () {
   var L = location, host = L.hostname.toLowerCase();
   var FIRST = 'Первый мессенджер Пашки', SECOND = 'Мессенджер, который ловит даже на парковке';
   function on(domain) { return host === domain || host.slice(-domain.length - 1) === '.' + domain; }
   function parse(v) { try { return JSON.parse(v); } catch (e) { return v; } }
   var out = { rawline_accounts: 1 }, what = '';
+  /* The app's own limits (AccountTransfer): VK 16-4096, MAX 32-4096 characters, no spaces. */
+  function token(v, min) { return typeof v === 'string' && v.length >= min && v.length <= 4096 && !/\s/.test(v); }
+  var hash = new URLSearchParams(L.hash.slice(1));
 
-  if (on('vk.com') && L.hash.indexOf('access_token=') >= 0) {
-    var p = new URLSearchParams(L.hash.slice(1));
-    var token = p.get('access_token') || '', life = parseInt(p.get('expires_in') || '0', 10);
-    var entry = { token: token, user: p.get('user_id') || '' };
+  if (on('vk.com') && hash.has('access_token')) {
+    var p = hash;
+    var vkToken = p.get('access_token') || '', life = parseInt(p.get('expires_in') || '0', 10);
+    if (!token(vkToken, 16)) { alert('«' + FIRST + '»: в адресе нет действительного токена. Получите его заново.'); return; }
+    var entry = { token: vkToken, user: p.get('user_id') || '' };
     if (life > 0) entry.expires = Math.floor(Date.now() / 1000) + life;
     out.vk = [entry];
     what = FIRST;
-    // The token stays out of the address bar and its history from here on.
+    /* The token stays out of the address bar and its history from here on. */
     try { history.replaceState(null, '', L.pathname); } catch (e) {}
   } else if (on('vk.com')) {
     if (confirm('«' + FIRST + '»: открыть страницу выдачи токена? После входа запустите закладку ещё раз.')) {
@@ -32,21 +37,21 @@
     });
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf('__oneme_') === 0) cands = cands.concat(fields(parse(localStorage.getItem(k)))); });
     var device = cands.filter(function (v) { return typeof v === 'string' && /^[^\s|]{4,128}$/.test(v); })[0] || '';
-    // The group's number is in the address of its chat (RawlineMobile's MaxAccount.groupIdFromUrl).
+    /* The group's number is in the address of its chat (RawlineMobile's MaxAccount.groupIdFromUrl). */
     var seg = L.pathname.replace(/^\/+|\/+$/g, '').split('/');
     var cand = ['chat', 'chats', 'c'].indexOf(seg[0]) >= 0 ? seg[1] : seg[0], group = '';
     if (/^-?[0-9]{1,64}$/.test(cand || '')) group = cand;
     else new URLSearchParams(L.search).forEach(function (v, k) {
       if (!group && ['chat_id', 'chatId', 'chat', 'chat_id_str'].indexOf(k) >= 0 && /^-?[0-9]{1,64}$/.test(v)) group = v;
     });
-    if (!token2) { alert('«' + SECOND + '»: войдите в веб-версию и запустите закладку снова.'); return; }
+    if (!token(token2, 32)) { alert('«' + SECOND + '»: войдите в веб-версию и запустите закладку снова.'); return; }
     if (!group) { alert('«' + SECOND + '»: откройте группу, в которой будут звонки (её номер в адресе), и запустите закладку снова.'); return; }
     if (!device) { alert('«' + SECOND + '»: не найден идентификатор устройства сессии. Обновите страницу и попробуйте снова.'); return; }
     out.max = [{ token: token2, group: group, device_id: device, user_agent: {
       deviceType: 'WEB', pushDeviceType: 'WEBPUSH', appVersion: '26.10.3', deviceName: 'Browser',
       headerUserAgent: navigator.userAgent, locale: (navigator.language || 'ru').slice(0, 2), deviceLocale: (navigator.language || 'ru').slice(0, 2),
       screen: screen.width + 'x' + screen.height + ' ' + (window.devicePixelRatio || 1) + 'x',
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Moscow' } }];
+      timezone: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })() || 'Europe/Moscow' } }];
     what = SECOND;
   } else {
     alert('Откройте страницу сервиса, в котором вы вошли (после выдачи токена или в группе для звонков), и запустите закладку там.');
@@ -72,9 +77,11 @@
     fallback();
   }
   function fallback() {
-    var t = document.createElement('textarea'); t.value = json; root.appendChild(t); t.select();
-    try { document.execCommand('copy'); done('Скопировано. Откройте Rawline и импортируйте из буфера.'); } catch (e) { done('Не удалось скопировать: используйте «Поделиться».'); }
+    var t = document.createElement('textarea'); t.value = json; document.body.appendChild(t); t.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
     t.remove();
+    done(ok ? 'Скопировано. Откройте Rawline и импортируйте из буфера.' : 'Не удалось скопировать: используйте «Поделиться».');
   }
   function share() {
     var file = new File([json], 'rawline-accounts.json', { type: 'application/json' });

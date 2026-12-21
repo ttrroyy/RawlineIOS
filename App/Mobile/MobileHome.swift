@@ -550,7 +550,13 @@ struct MobileHomeView: View {
         .padding(.top, 18)
     }
 
-    private var providerLocked: Bool { subscription.map { $0.route != nil && $0.useRoute != false } ?? false }
+    /// The subscription whose route the tunnel takes: the selected server's (VPNController.routedSettings), not
+    /// the group on screen.
+    private var routeSubscription: Subscription? {
+        guard let group = store.selected?.group else { return nil }
+        return store.db.subscriptions.first { $0.id.uuidString == group }
+    }
+    private var providerLocked: Bool { routeSubscription.map { $0.route != nil && $0.useRoute != false } ?? false }
 
     private var routingText: String {
         if providerLocked { return String(localized: "Маршрутизация: провайдера") }
@@ -566,7 +572,7 @@ struct MobileHomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Маршрутизирующий профиль").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
                     if providerLocked {
-                        Button { routeMenu = false; if let subscription { go(.subscription(subscription.id)) } } label: {
+                        Button { routeMenu = false; if let routeSubscription { go(.subscription(routeSubscription.id)) } } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Маршрутизация провайдера").font(.geologica(15, .bold))
                                 Text("Подписка работает по маршрутизации провайдера. Чтобы выбрать профиль Rawline, выключите её в настройках маршрутизации подписки.")

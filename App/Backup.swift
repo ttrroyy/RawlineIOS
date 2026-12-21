@@ -134,8 +134,13 @@ extension ProfileStore {
         guard let data = try? Data(contentsOf: url),
               let header = try? decoder.decode(BackupHeader.self, from: data),
               header.format == "rawline-ios-backup" else { return false }
-        if let version = header.version, version != 1 {
-            message = String(localized: "Неподдерживаемая версия резервной копии")
+        // Every backup this app writes carries its version: one without it is not one of ours.
+        guard let version = header.version else {
+            message = String(localized: "Резервная копия повреждена")
+            return true
+        }
+        guard version == 1 else {
+            message = String(localized: "Неподдерживаемая версия резервной копии: \(version)")
             return true
         }
         decoder.dateDecodingStrategy = .iso8601

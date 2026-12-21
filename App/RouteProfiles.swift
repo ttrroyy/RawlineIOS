@@ -174,14 +174,45 @@ final class RouteProfileStore: ObservableObject {
         return (try? encoder.encode(profile)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
+    /// A shared profile whose every field means what it says: each key of the text is one the profile has, and
+    /// reads back the same after decoding (a wrong type or an unknown condition is refused, not dropped).
+    private static func strictProfile(_ data: Data, _ raw: [String: Any]) -> RouteProfileModel? {
+        let profileKeys: Set<String> = ["id", "name", "rules", "global_proxy", "default_block"]
+        guard raw.keys.allSatisfy(profileKeys.contains),
+              var profile = try? JSONDecoder().decode(RouteProfileModel.self, from: data),
+              let back = (try? JSONEncoder().encode(profile)).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any]
+        else { return nil }
+        func same(_ a: Any?, _ b: Any?) -> Bool {
+            guard let a, let b else { return false }
+            return (a as AnyObject).isEqual(b)
+        }
+        for key in ["name", "global_proxy", "default_block"] where raw[key] != nil {
+            guard same(raw[key], back[key]) else { return nil }
+        }
+        let rawRules = raw["rules"] as? [[String: Any]] ?? []
+        let backRules = back["rules"] as? [[String: Any]] ?? []
+        guard (raw["rules"] == nil || raw["rules"] is [[String: Any]]), rawRules.count == backRules.count else { return nil }
+        for (rule, decoded) in zip(rawRules, backRules) {
+            guard ["direct", "proxy", "block"].contains(rule["action"] as? String ?? "") else { return nil }
+            for (key, value) in rule where key != "id" {
+                guard same(value, decoded[key]) else { return nil }
+            }
+        }
+        guard !profile.rules.isEmpty || !profile.name.isEmpty else { return nil }
+        profile.id = UUID()
+        for i in profile.rules.indices { profile.rules[i].id = UUID() }
+        return profile
+    }
+
     /// A shared profile, or a sing-box "route" object / rules array: the rules sing-box can express here.
     static func parse(_ text: String) -> RouteProfileModel? {
         let data = Data(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
-        if var profile = try? JSONDecoder().decode(RouteProfileModel.self, from: data), !profile.rules.isEmpty || !profile.name.isEmpty {
-            profile.id = UUID()
-            return profile
-        }
         guard let object = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        if let dict = object as? [String: Any], dict["global_proxy"] != nil || dict["default_block"] != nil {
+            // A shared profile: taken only as it is. The decoder forgives what is stored on the device (an
+            // older version's profile keeps loading); an import must not quietly lose a condition or an action.
+            return strictProfile(data, dict)
+        }
         var rules: [[String: Any]] = []
         var final = "proxy"
         if let array = object as? [[String: Any]] { rules = array }
@@ -225,7 +256,7 @@ final class RouteProfileStore: ObservableObject {
             else if action == "route", ["direct", "bypass", "proxy"].contains(outbound) {
                 rule.action = outbound == "direct" || outbound == "bypass" ? "direct" : "proxy"
             } else { return nil }
-            guard rule.summary != String(localized: "без условий") else { return nil }
+            guard !rule.hasNoConditions else { return nil }
             profile.rules.append(rule)
         }
         return profile.rules.isEmpty ? nil : profile
@@ -307,6 +338,8 @@ struct RouteProfilesSection: View {
 /// A rule is moved by holding it, removed by swiping it (with Отменить), opened by tapping it.
 struct RouteProfileEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var vpn: VPNController
+    @EnvironmentObject private var store: ProfileStore
     @State var profile: RouteProfileModel
     @State private var original: RouteProfileModel?
     @State private var editingRule: RouteRuleModel?
@@ -410,7 +443,17 @@ struct RouteProfileEditor: View {
     private func save() {
         profile.name = profile.name.trimmingCharacters(in: .whitespaces)
         guard !profile.name.isEmpty else { emptyName = true; return }
+        let changed = profile != original
         RouteProfileStore.shared.upsert(profile)
+        // RawlineMobile's RouteFragment (D15): the profile in effect, edited, reloads a running tunnel.
+        if changed, RouteProfileStore.shared.currentID == profile.id, vpn.isActive, let selected = store.selected, selected.supported {
+            let providerRoute = store.db.subscriptions.first { $0.id.uuidString == selected.group }
+                .map { $0.route != nil && $0.useRoute != false } ?? false
+            if !providerRoute {
+                store.message = String(localized: "Маршрутизирующий профиль обновлён: переподключение")
+                Task { await vpn.switchTo(profile: selected, settings: store.settings) }
+            }
+        }
         dismiss()
     }
 
@@ -513,6 +556,9 @@ struct RouteRuleEditor: View {
     var delete: ((RouteRuleModel) -> Void)?
     @State private var original: RouteRuleModel?
     @State private var advanced = false
+    /// The ranges field as typed: a range is only one once its colon is in ("1", "10", "100" on the way to
+    /// "1000:2000" stay here instead of turning into ports).
+    @State private var rangeDraft: [String]?
     @State private var catchAll = false
     @State private var unsavedPrompt = false
 
@@ -566,6 +612,10 @@ struct RouteRuleEditor: View {
                     }
                     lines("Порт", "По одному порту в строке", ports)
                     lines("Диапазон портов", "По одному диапазону в строке: 1000:2000, :2000 или 1000:", portRanges)
+                    if unfinishedRanges {
+                        Text("Диапазон пишется через двоеточие, например 1000:2000; строка без него не сохранится")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     Picker("Сеть", selection: $rule.network) {
                         Text("Не задано").tag("")
                         Text("tcp").tag("tcp")
@@ -640,8 +690,20 @@ struct RouteRuleEditor: View {
                 set: { rule.port = $0 + rule.port.filter { $0.contains(":") } })
     }
     private var portRanges: Binding<[String]> {
-        Binding(get: { rule.port.filter { $0.contains(":") } },
-                set: { rule.port = rule.port.filter { !$0.contains(":") } + $0 })
+        Binding(get: { rangeDraft ?? rule.port.filter { $0.contains(":") } },
+                set: { typed in
+                    rangeDraft = typed
+                    let ranges = typed.map { $0.replacingOccurrences(of: "-", with: ":") }.filter { $0.contains(":") }
+                    rule.port = rule.port.filter { !$0.contains(":") } + ranges
+                })
+    }
+
+    /// Lines of the ranges field that are not a range yet (no colon): they are not saved.
+    private var unfinishedRanges: Bool {
+        (rangeDraft ?? []).contains { line in
+            let v = line.trimmingCharacters(in: .whitespaces)
+            return !v.isEmpty && !v.contains(":") && !v.contains("-")
+        }
     }
 
     private var protocols: some View {

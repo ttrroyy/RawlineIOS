@@ -73,7 +73,10 @@ final class MAXAccountStore: ObservableObject {
 
     @discardableResult
     private static func write(_ binding: Binding?, _ account: String) -> OSStatus {
-        KeychainItem.store(binding.flatMap { try? JSONEncoder().encode($0) }, account: account)
+        guard let binding else { return KeychainItem.store(nil, account: account) }
+        // A value that does not encode is a failed save, never a removal.
+        guard let data = try? JSONEncoder().encode(binding) else { return errSecParam }
+        return KeychainItem.store(data, account: account)
     }
 }
 

@@ -79,12 +79,13 @@ final class OrbCanvasView: UIView {
         surface.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
         layer.addSublayer(surface)
         let center = NotificationCenter.default
-        // In the background nothing is shown: no frames (RawlineMobile pauses without window focus).
+        // Out of focus (the app switcher, Control Center) and in the background: no frames (RawlineMobile
+        // pauses without window focus).
         observers = [
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.stop()
             },
-            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.startIfShown()
             },
         ]
@@ -93,7 +94,7 @@ final class OrbCanvasView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     deinit {
-        thread?.cancel()
+        thread?.finish()
         observers.forEach(NotificationCenter.default.removeObserver)
     }
 
@@ -118,7 +119,7 @@ final class OrbCanvasView: UIView {
     }
 
     private func startIfShown() {
-        guard window != nil, thread == nil, UIApplication.shared.applicationState != .background else { return }
+        guard window != nil, thread == nil, UIApplication.shared.applicationState == .active else { return }
         push()
         let thread = OrbThread(surface: surface, shared: shared)
         thread.qualityOfService = .userInteractive
@@ -128,7 +129,7 @@ final class OrbCanvasView: UIView {
     }
 
     private func stop() {
-        thread?.cancel()
+        thread?.finish()
         thread = nil
     }
 
@@ -155,8 +156,22 @@ private final class OrbThread: Thread {
     private let surface: CALayer
     private let shared: OrbShared
     private let model = OrbModel()
-    private var bitmap: CGContext?
+    /// Three bitmaps in turn: the one drawn into is never the one the layer still shows, so handing a frame
+    /// over copies nothing.
+    private var bitmaps: [CGContext] = []
+    private var next = 0
     private var bitmapSize: (Int, Int) = (0, 0)
+    private let space = CGColorSpaceCreateDeviceRGB()
+    private let loopLock = NSLock()
+    private var loop: CFRunLoop?
+
+    /// Stops at once: the run loop is woken rather than left to its next timeout.
+    func finish() {
+        cancel()
+        loopLock.lock()
+        if let loop { CFRunLoopStop(loop); CFRunLoopWakeUp(loop) }
+        loopLock.unlock()
+    }
 
     init(surface: CALayer, shared: OrbShared) {
         self.surface = surface
@@ -168,10 +183,17 @@ private final class OrbThread: Thread {
         let link = CADisplayLink(target: Proxy(self), selector: #selector(Proxy.tick))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .current, forMode: .default)
+        loopLock.lock()
+        loop = CFRunLoopGetCurrent()
+        loopLock.unlock()
         while !isCancelled {
             _ = autoreleasepool { RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.25)) }
         }
+        loopLock.lock()
+        loop = nil
+        loopLock.unlock()
         link.invalidate()
+        bitmaps = []
     }
 
     /// The link holds its target strongly; the proxy lets the thread go.
@@ -186,13 +208,16 @@ private final class OrbThread: Thread {
         let s = shared.get()
         let w = Int((s.size.width * s.scale).rounded()), h = Int((s.size.height * s.scale).rounded())
         guard w > 0, h > 0 else { return }
-        if bitmap == nil || bitmapSize != (w, h) {
-            bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                                   | CGBitmapInfo.byteOrder32Little.rawValue)
+        if bitmaps.isEmpty || bitmapSize != (w, h) {
+            bitmaps = (0..<3).compactMap { _ in
+                CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            }
             bitmapSize = (w, h)
         }
-        guard let g = bitmap else { return }
+        guard !bitmaps.isEmpty else { return }
+        next = (next + 1) % bitmaps.count
+        let g = bitmaps[next]
         g.saveGState()
         g.clear(CGRect(x: 0, y: 0, width: w, height: h))
         // UIKit's coordinates: top left, in points.
@@ -200,7 +225,7 @@ private final class OrbThread: Thread {
         g.scaleBy(x: s.scale, y: -s.scale)
         draw(g, s.size, s)
         g.restoreGState()
-        guard let image = g.makeImage() else { return }
+        guard let image = g.makeImage(), !isCancelled else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         surface.contents = image
@@ -217,7 +242,7 @@ private final class OrbThread: Thread {
     private func white(_ a: CGFloat) -> CGColor { UIColor(white: 1, alpha: max(0, min(1, a))).cgColor }
 
     private func radial(_ g: CGContext, _ colors: [CGColor], center: CGPoint, radius: CGFloat, clamp: Bool) {
-        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 1]) else { return }
+        guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: [0, 1]) else { return }
         g.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius,
                              options: clamp ? [.drawsAfterEndLocation] : [])
     }
@@ -279,7 +304,7 @@ private final class OrbThread: Thread {
         g.replacePathWithStrokedPath()
         g.clip()
         let rimInk: UIColor = day ? .black : .white
-        if let rim = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        if let rim = CGGradient(colorsSpace: space,
                                 colors: [alpha(rimInk, (day ? 34 : 190) / 255), alpha(rimInk, (day ? 16 : 46) / 255)] as CFArray, locations: [0, 1]) {
             g.drawLinearGradient(rim, start: CGPoint(x: cx, y: cy - base), end: CGPoint(x: cx, y: cy + base),
                                  options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])

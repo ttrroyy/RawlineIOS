@@ -81,7 +81,10 @@ final class VKAccountStore: ObservableObject {
 
     @discardableResult
     private static func write(_ session: Session?, _ account: String) -> OSStatus {
-        KeychainItem.store(session.flatMap { try? JSONEncoder().encode($0) }, account: account)
+        guard let session else { return KeychainItem.store(nil, account: account) }
+        // A value that does not encode is a failed save, never a removal.
+        guard let data = try? JSONEncoder().encode(session) else { return errSecParam }
+        return KeychainItem.store(data, account: account)
     }
 }
 

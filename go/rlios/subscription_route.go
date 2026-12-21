@@ -379,12 +379,20 @@ func routePorts(values []string) (ports []int, ranges []string, err error) {
 			continue
 		}
 		if from, to, ok := strings.Cut(strings.ReplaceAll(v, "-", ":"), ":"); ok {
-			a, errA := strconv.Atoi(strings.TrimSpace(from))
-			b, errB := strconv.Atoi(strings.TrimSpace(to))
-			if errA != nil || errB != nil || a < 1 || b > 65535 || a > b {
+			// sing-box's port_range takes an open end too: ":2000" (up to) and "1000:" (from).
+			from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+			a, errA := strconv.Atoi(from)
+			b, errB := strconv.Atoi(to)
+			switch {
+			case from == "" && to != "" && errB == nil && b >= 1 && b <= 65535:
+				ranges = append(ranges, fmt.Sprintf(":%d", b))
+			case to == "" && from != "" && errA == nil && a >= 1 && a <= 65535:
+				ranges = append(ranges, fmt.Sprintf("%d:", a))
+			case errA == nil && errB == nil && a >= 1 && b <= 65535 && a <= b:
+				ranges = append(ranges, fmt.Sprintf("%d:%d", a, b))
+			default:
 				return nil, nil, fmt.Errorf("bad port range %q", v)
 			}
-			ranges = append(ranges, fmt.Sprintf("%d:%d", a, b))
 			continue
 		}
 		n, err := strconv.Atoi(v)

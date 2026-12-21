@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Rawline — профиль аккаунтов</title>
 <style>
@@ -61,17 +61,24 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(done, function () { legacy(t, done); });
     legacy(t, done);
   }
-  function legacy(t, done) { var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); done(); } catch (e) {} a.remove(); }
+  function legacy(t, done) {
+    var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    a.remove();
+    if (ok) done(); else $('err').textContent = 'Не удалось скопировать: выделите текст и скопируйте вручную или используйте «Поделиться».';
+  }
   $('copybm').onclick = function () { copyText(code, function () { $('copybm').textContent = 'Код скопирован'; }); };
   var GROUP = /^-?[0-9]{1,64}$/, DEVICE = /^[^\s|]{4,128}$/;
   $('make').onclick = function () {
-    var err = '', out = { rawline_accounts: 1 }, slot = parseInt($('slot').value, 10);
+    var errs = [], out = { rawline_accounts: 1 }, slotText = $('slot').value.trim(), slot = parseInt(slotText, 10);
     var has = function (n) { return n >= 1 && n <= 9; };
+    var token = function (v, min) { return v.length >= min && v.length <= 4096 && !/\s/.test(v); };
+    if (slotText && (!/^[0-9]+$/.test(slotText) || !has(slot))) errs.push('Слот — число от 1 до 9 (или пусто).');
     var u = $('vkurl').value.trim();
     if (u) {
       var i = u.indexOf('#'), p = new URLSearchParams(i >= 0 ? u.slice(i + 1) : u);
       var t = p.get('access_token') || '';
-      if (t.length < 32 || /\s/.test(t)) err = 'В адресе нет access_token.';
+      if (!token(t, 16)) errs.push('«Первый мессенджер Пашки»: в адресе нет действительного access_token.');
       else {
         var e = { token: t, user: p.get('user_id') || '' }, life = parseInt(p.get('expires_in') || '0', 10);
         if (life > 0) e.expires = Math.floor(Date.now() / 1000) + life;
@@ -81,12 +88,13 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
     }
     var mt = $('mtoken').value.trim(), mg = $('mgroup').value.trim(), md = $('mdevice').value.trim();
     if (mt || mg || md) {
-      if (mt.length < 32 || /\s/.test(mt)) err = 'Неверный token.';
-      else if (!GROUP.test(mg)) err = 'Группа — число, например -1234567.';
-      else if (!DEVICE.test(md)) err = 'Неверный device_id.';
+      if (!token(mt, 32)) errs.push('«Мессенджер, который ловит даже на парковке»: неверный token.');
+      else if (!GROUP.test(mg)) errs.push('Группа — число, например -1234567.');
+      else if (!DEVICE.test(md)) errs.push('Неверный device_id.');
       else { var m = { token: mt, group: mg, device_id: md }; if (has(slot)) m.slot = slot; out.max = [m]; }
     }
-    if (!err && !out.vk && !out.max) err = 'Заполните хотя бы один аккаунт.';
+    if (!errs.length && !out.vk && !out.max) errs.push('Заполните хотя бы один аккаунт.');
+    var err = errs.join(' ');
     $('err').textContent = err;
     $('out').hidden = $('acts').hidden = !!err;
     $('out').value = err ? '' : JSON.stringify(out, null, 2);
@@ -98,7 +106,7 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
     var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
-  $('clear').onclick = function () { ['vkurl', 'mtoken', 'mgroup', 'mdevice', 'slot', 'out'].forEach(function (id) { $(id).value = ''; }); $('out').hidden = $('acts').hidden = true; $('err').textContent = ''; };
+  $('clear').onclick = function () { ['vkurl', 'mtoken', 'mgroup', 'mdevice', 'slot', 'out'].forEach(function (id) { $(id).value = ''; }); $('out').hidden = $('acts').hidden = true; $('err').textContent = ''; $('copybm').textContent = 'Скопировать код закладки'; };
 })();
 </script>
 </body>

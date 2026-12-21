@@ -2,6 +2,7 @@ package rlios
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,67 @@ func TestRouteProfileDefaultBlock(t *testing.T) {
 		if verdict.Outbound != want {
 			t.Fatalf("%s: %s, want %s", host, v, want)
 		}
+	}
+}
+
+// An app's sites and IP ranges in one profile rule (AppSites: Telegram) go as two rules, so either matches.
+func TestRouteProfileAppSitesSplit(t *testing.T) {
+	s := DefaultSettings()
+	s.RouteProfile = &ProviderRoute{GlobalProxy: true, Rules: []RouteRule{
+		{Action: "direct", RuleSet: []string{"geosite-telegram"}, IPCIDR: []string{"91.108.4.0/22"}},
+	}}
+	run, err := BuildConfig(mustParse(t, "trojan://pw@vpn.example:443"), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := json.Marshal(run.Core)
+	var parsed struct {
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(cfg, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var sites, ips bool
+	for _, r := range parsed.Route.Rules {
+		_, set := r["rule_set"]
+		_, cidr := r["ip_cidr"]
+		if set && cidr {
+			t.Fatalf("one rule with both: %v", r)
+		}
+		sites = sites || set && r["outbound"] == tagDirect
+		ips = ips || cidr && r["outbound"] == tagDirect
+	}
+	if !sites || !ips {
+		t.Fatalf("rules: %v", parsed.Route.Rules)
+	}
+	v, err := RouteTest(string(cfg), "91.108.4.5", 443, "tcp", "")
+	var verdict RouteVerdict
+	if err != nil || json.Unmarshal([]byte(v), &verdict) != nil || verdict.Outbound != tagDirect {
+		t.Fatalf("91.108.4.5: %s %v", v, err)
+	}
+}
+
+// Open port ranges as the rule editor offers them.
+func TestRoutePortsOpenRanges(t *testing.T) {
+	ports, ranges, err := routePorts([]string{"443", "1000:2000", ":2000", "1000:", "10-20"})
+	if err != nil || len(ports) != 1 || strings.Join(ranges, ",") != "1000:2000,:2000,1000:,10:20" {
+		t.Fatal(ports, ranges, err)
+	}
+	for _, bad := range []string{":", "2000:1000", ":0", "70000:"} {
+		if _, _, err := routePorts([]string{bad}); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestNormalizedRoute(t *testing.T) {
+	r := normalizedRoute(&ProviderRoute{Rules: []RouteRule{{Action: "direct",
+		Domain: []string{" A.Example. ", "a.example"}, DomainSuffix: []string{"*.Example.COM", ".b.test"}, RuleSet: []string{"Geosite-YouTube", "my-Set"}}}})
+	got := r.Rules[0]
+	if strings.Join(got.Domain, ",") != "a.example" || strings.Join(got.DomainSuffix, ",") != "example.com,b.test" ||
+		strings.Join(got.RuleSet, ",") != "geosite-youtube,my-Set" {
+		t.Fatalf("%+v", got)
 	}
 }

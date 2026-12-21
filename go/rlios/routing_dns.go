@@ -79,3 +79,42 @@ func directIPRanges(values []string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// normalizedRoute writes the route's sites as sing-box matches them: domains in lower case without a trailing
+// dot, suffixes also without "*." or a leading dot, geosite-/geoip- tags in lower case; repeats go.
+func normalizedRoute(route *ProviderRoute) *ProviderRoute {
+	out := *route
+	out.Rules = make([]RouteRule, len(route.Rules))
+	clean := func(values []string, suffix bool) []string {
+		var list []string
+		seen := map[string]bool{}
+		for _, v := range values {
+			v = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(v)), ".")
+			if suffix {
+				v = strings.TrimLeft(strings.TrimPrefix(v, "*."), ".")
+			}
+			if v != "" && !seen[v] {
+				seen[v] = true
+				list = append(list, v)
+			}
+		}
+		return list
+	}
+	for i, r := range route.Rules {
+		r.Domain = clean(r.Domain, false)
+		r.DomainSuffix = clean(r.DomainSuffix, true)
+		sets := make([]string, 0, len(r.RuleSet))
+		for _, tag := range r.RuleSet {
+			tag = strings.TrimSpace(tag)
+			if lower := strings.ToLower(tag); strings.HasPrefix(lower, "geosite-") || strings.HasPrefix(lower, "geoip-") {
+				tag = lower
+			}
+			if tag != "" {
+				sets = append(sets, tag)
+			}
+		}
+		r.RuleSet = sets
+		out.Rules[i] = r
+	}
+	return &out
+}
