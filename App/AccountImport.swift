@@ -124,6 +124,13 @@ struct ImportAccountsIntent: AppIntent {
             let dialog: IntentDialog = "\(text)"
             return .result(dialog: dialog)
         }
+        // Run without a web page (the ▶ button in Shortcuts, a widget): the script had nothing to read.
+        if !profile.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") {
+            let text = String(localized: "Команду запускают со страницы сервиса: откройте её в Safari и нажмите «Поделиться» → команду.")
+            AccountImportInbox.shared.tell(text, delay: 0.3)
+            let dialog: IntentDialog = "\(text)"
+            return .result(dialog: dialog)
+        }
         // A broken profile is said in Shortcuts at once.
         do { _ = try AccountTransfer.plan(profile) } catch {
             let dialog: IntentDialog = "\(error.localizedDescription)"

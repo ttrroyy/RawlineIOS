@@ -52,7 +52,7 @@ enum AccountTransfer {
     static func plan(_ text: String) throws -> Plan {
         guard let data = text.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
               let file = try? JSONDecoder().decode(File.self, from: data) else {
-            throw VKError("Это не профиль аккаунтов Rawline: нужен JSON с полем \"rawline_accounts\" и списками \"vk\" и/или \"max\"")
+            throw VKError("Это не профиль аккаунтов Rawline. Соберите его заново: командой на странице сервиса в Safari или на офлайн-странице.")
         }
         var plan = Plan(file: file)
         var taken = Set<Int>()
