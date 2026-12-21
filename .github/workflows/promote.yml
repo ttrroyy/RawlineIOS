@@ -1,0 +1,24 @@
+name: Promote
+run-name: Promote ${{ github.event.release.tag_name }}
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  request-promotion:
+    name: Request public TestFlight promotion
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app-token
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: strangerxxx
+          repositories: rawline-ios-release
+      - name: Dispatch promote.yml in strangerxxx/rawline-ios-release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh workflow run promote.yml -R strangerxxx/rawline-ios-release -f tag="$TAG"
