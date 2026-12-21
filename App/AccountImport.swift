@@ -66,6 +66,12 @@ final class AccountImportInbox: ObservableObject {
         }
     }
 
+    /// After an account was removed, or was not.
+    func removed(_ done: Bool) {
+        revision += 1
+        if !done { tell(String(localized: "Не удалось удалить аккаунт: хранилище ключей iOS не ответило. Попробуйте ещё раз.")) }
+    }
+
     /// A message about the accounts on the topmost screen.
     func tell(_ message: String, delay: Double = 0) {
         enqueue { [weak self] in
@@ -134,6 +140,7 @@ struct ImportAccountsIntent: AppIntent {
         // The "rawline_account" shortcut passes what its script found as it is, so the shortcut is two
         // actions with no branches: the profile, or ERROR:<what to do>, or AUTHORIZE:<url> (the script has
         // already sent Safari to that page).
+        let profile = self.profile.trimmingCharacters(in: .whitespacesAndNewlines)
         if profile.hasPrefix("ERROR:") {
             let text = String(profile.dropFirst(6))
             AccountImportInbox.shared.tell(text, delay: 0.3)
@@ -147,7 +154,7 @@ struct ImportAccountsIntent: AppIntent {
             return .result(dialog: dialog)
         }
         // Run without a web page (the ▶ button in Shortcuts, a widget): the script had nothing to read.
-        if !profile.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") {
+        if !profile.hasPrefix("{") {
             let text = String(localized: "Команду запускают со страницы сервиса: откройте её в Safari и нажмите «Поделиться» → команду.")
             AccountImportInbox.shared.tell(text, delay: 0.3)
             let dialog: IntentDialog = "\(text)"

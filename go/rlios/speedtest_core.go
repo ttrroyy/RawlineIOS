@@ -17,7 +17,7 @@ import (
 
 // probeRequest builds the probe box of profilesJSON and starts its native transports; skipped indexes get
 // their reason through skip.
-func probeRequest(profilesJSON, settingsJSON string, skip func(int, string)) (*mobile.TestRequest, func(), error) {
+func probeRequest(ctx context.Context, profilesJSON, settingsJSON string, skip func(int, string)) (*mobile.TestRequest, func(), error) {
 	var profiles []Profile
 	if err := json.Unmarshal([]byte(profilesJSON), &profiles); err != nil {
 		return nil, nil, errors.New("profiles: " + err.Error())
@@ -53,7 +53,7 @@ func probeRequest(profilesJSON, settingsJSON string, skip func(int, string)) (*m
 			request.AddOutboundTag(ProbeTag(i))
 		}
 	}
-	stop, err := startProbeCarriers(context.Background(), run.Carriers)
+	stop, err := startProbeCarriers(ctx, run.Carriers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -79,7 +79,7 @@ func SpeedTest(profilesJSON, settingsJSON string, upload bool, callback SpeedTes
 	if callback == nil {
 		return errors.New("nil callback")
 	}
-	request, stop, err := probeRequest(profilesJSON, settingsJSON, func(i int, reason string) {
+	request, stop, err := probeRequest(probeContext(), profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", "", -1, "", reason)
 	})
 	if err != nil {
@@ -130,7 +130,7 @@ func ServiceTest(profilesJSON, settingsJSON string, callback ServiceTestCallback
 	if callback == nil {
 		return errors.New("nil callback")
 	}
-	request, stop, err := probeRequest(profilesJSON, settingsJSON, func(i int, reason string) {
+	request, stop, err := probeRequest(probeContext(), profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", reason)
 	})
 	if err != nil {

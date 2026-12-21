@@ -54,6 +54,9 @@ enum AccountTransfer {
               let file = try? JSONDecoder().decode(File.self, from: data) else {
             throw VKError("Это не профиль аккаунтов Rawline. Соберите его заново: командой на странице сервиса в Safari или на офлайн-странице.")
         }
+        guard (file.rawline_accounts ?? 1) == 1 else {
+            throw VKError("Профиль аккаунтов сделан для более новой версии Rawline: обновите приложение")
+        }
         var plan = Plan(file: file)
         var taken = Set<Int>()
         for entry in file.vk ?? [] {
@@ -80,7 +83,9 @@ enum AccountTransfer {
         }
         taken = []
         let max = MAXAccountStore.shared
-        for entry in file.max ?? [] {
+        for index in (plan.file.max ?? []).indices {
+            plan.file.max![index].token = plan.file.max![index].token.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entry = plan.file.max![index]
             guard MAXAccountStore.validToken(entry.token) else { throw VKError("\(second): неверный токен") }
             guard MAXAccountStore.validGroup(entry.group) else { throw VKError("\(second): группа - число, например -1234567") }
             guard MAXAccountStore.validDevice(entry.device_id) else { throw VKError("\(second): неверный device_id") }
@@ -105,9 +110,25 @@ enum AccountTransfer {
         return plan
     }
 
-    /// Imports what the text holds, all or nothing as far as checks go; the summary says what went where.
+    /// Imports what the text holds, all or nothing: when the Keychain refuses an account, the ones written
+    /// before it are put back as they were. The summary says what went where.
     static func importText(_ text: String) throws -> String {
         let plan = try plan(text)
+        let oldVK = plan.vkSlots.map { ($0, VKAccountStore.slot($0).session) }
+        let oldMAX = plan.maxSlots.map { ($0, MAXAccountStore.shared.bindings[$0]) }
+        do {
+            try write(plan)
+        } catch {
+            for (slot, session) in oldVK { VKAccountStore.slot(slot).restore(session) }
+            for (slot, binding) in oldMAX {
+                if let binding { try? MAXAccountStore.shared.save(binding, slot: slot) } else { MAXAccountStore.shared.unlink(slot: slot) }
+            }
+            throw error
+        }
+        return plan.lines.joined(separator: ", ")
+    }
+
+    private static func write(_ plan: Plan) throws {
         for (entry, slot) in zip(plan.file.vk ?? [], plan.vkSlots) {
             try VKAccountStore.slot(slot).importSession(token: entry.token.trimmingCharacters(in: .whitespacesAndNewlines),
                                                         user: entry.user ?? "", deviceID: entry.device_id,
@@ -123,7 +144,6 @@ enum AccountTransfer {
             }
             try max.save(MAXAccountStore.Binding(token: entry.token, group: entry.group, device: entry.device_id, userAgent: agent), slot: slot)
         }
-        return plan.lines.joined(separator: ", ")
     }
 
     /// Every bound account in the import format (tokens included: the file is a key).
@@ -174,7 +194,7 @@ struct AccountTransferSection: View {
             Button {
                 guard let text = AccountTransfer.exportText() else { result = "Нет привязанных аккаунтов"; return }
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.rwlaccounts")
-                do { try text.write(to: url, atomically: true, encoding: .utf8); sharing = ShareTarget(url: url) }
+                do { try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection]); sharing = ShareTarget(url: url) }
                 catch { result = error.localizedDescription }
             } label: {
                 MobileMenuRow(symbol: "square.and.arrow.up", title: "Экспорт профиля аккаунтов", subtitle: "файл с токенами: храните как пароль")
@@ -184,7 +204,7 @@ struct AccountTransferSection: View {
             guard case .success(let url) = picked else { return }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do { inbox.offer(try String(contentsOf: url, encoding: .utf8), delay: 0.4) }
+            do { inbox.offer(try TransferFile.text(url, limit: 1 << 20), delay: 0.4) }
             catch { result = error.localizedDescription }
         }
         .sheet(isPresented: $scanning) {

@@ -226,6 +226,7 @@ func (c *csqttCommand) Start() error {
 		if syscall.Dup2(int(c.stdinR.Fd()), 0) != nil || syscall.Dup2(int(outW.Fd()), 1) != nil || syscall.Dup2(int(outW.Fd()), 2) != nil {
 			restore()
 			_ = outW.Close()
+			_ = c.stdinR.Close()
 			started <- errors.New("cannot connect the CSQTT client's pipes")
 			return
 		}

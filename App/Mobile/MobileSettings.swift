@@ -109,6 +109,9 @@ struct TunSettingsView: View {
                         TextField("2080", value: $store.settings.lanPort, format: .number.grouping(.never))
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
+                    if !(1024...65535).contains(store.settings.lanPort) {
+                        Text("Порт должен быть от 1024 до 65535, иначе подключение не запустится").font(.footnote).foregroundStyle(.red)
+                    }
                     TextField("Логин (необязательно)", text: $store.settings.lanUser)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Пароль", text: $store.settings.lanPass)
@@ -220,6 +223,8 @@ struct SubscriptionSettingsView: View {
 struct AccountLabView: View {
     @Environment(\.palette) private var palette
     @State private var refresh = 0
+    /// Changes with every import and removal: the counts below follow it.
+    @ObservedObject private var inbox = AccountImportInbox.shared
 
     var body: some View {
         MobileScreen {
@@ -237,7 +242,6 @@ struct AccountLabView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
                     AccountTransferSection(refresh: $refresh)
                 }
-                .id(refresh)
                 .buttonStyle(PressScale())
                 .padding(16)
             }

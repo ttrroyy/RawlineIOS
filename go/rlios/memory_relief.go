@@ -22,6 +22,8 @@ const (
 	reliefCalm     = 28 << 20 // below it the GC goes back to its usual pace
 	reliefEvery    = 2 * time.Second
 	reliefMinGap   = 5 * time.Second // FreeOSMemory is a full collection: not more often than this
+	reliefMaxGap   = time.Minute     // nor more often than this while the memory is in real use
+	reliefWorth    = 1 << 20         // a pass that returned less was for nothing
 )
 
 type memoryRelief struct {
@@ -29,12 +31,13 @@ type memoryRelief struct {
 	stop  chan struct{}
 	kick  chan struct{}
 	last  time.Time
+	gap   time.Duration // between two collections: grows while they give nothing back
 	tight bool
 	log   func(level int32, message string)
 }
 
 func newMemoryRelief(log func(int32, string)) *memoryRelief {
-	r := &memoryRelief{stop: make(chan struct{}), kick: make(chan struct{}, 1), log: log}
+	r := &memoryRelief{stop: make(chan struct{}), kick: make(chan struct{}, 1), gap: reliefMinGap, log: log}
 	go r.run()
 	return r
 }
@@ -90,9 +93,9 @@ func (r *memoryRelief) run() {
 
 func (r *memoryRelief) check(asked bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	select {
 	case <-r.stop:
+		r.mu.Unlock()
 		return
 	default:
 	}
@@ -107,11 +110,30 @@ func (r *memoryRelief) check(asked bool) {
 		debug.SetGCPercent(50)
 		r.tight = false
 	}
-	if (footprint >= reliefHigh || asked && footprint >= reliefCalm) && time.Since(r.last) >= reliefMinGap {
+	gap := r.gap
+	if asked || footprint >= reliefCritical {
+		gap = min(gap, 2*reliefMinGap)
+	}
+	due := (footprint >= reliefHigh || asked && footprint >= reliefCalm) && time.Since(r.last) >= gap
+	if due {
 		r.last = time.Now()
-		debug.FreeOSMemory()
-		if after := memory.Total(); footprint >= reliefCritical {
-			r.log(2, fmt.Sprintf("memory: %d → %d MB returned to the system", footprint>>20, after>>20))
-		}
+	}
+	// The collection itself outside the lock: the tunnel's stop (close) must not wait for it.
+	r.mu.Unlock()
+	if !due {
+		return
+	}
+	debug.FreeOSMemory()
+	after := memory.Total()
+	r.mu.Lock()
+	if after+reliefWorth > footprint {
+		// The memory is in use: collecting every few seconds would only cost battery.
+		r.gap = min(2*r.gap, reliefMaxGap)
+	} else {
+		r.gap = reliefMinGap
+	}
+	r.mu.Unlock()
+	if footprint >= reliefCritical {
+		r.log(2, fmt.Sprintf("memory: %d → %d MB after a collection", footprint>>20, after>>20))
 	}
 }

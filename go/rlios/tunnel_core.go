@@ -359,14 +359,21 @@ func (t *Tunnel) stopCarriers() {
 		close(t.watchdog)
 		t.watchdog = nil
 	}
+	// Together: each may take its 5 s, and the provider gives the whole stop 3.
+	var closing sync.WaitGroup
 	for _, r := range t.carriers {
 		if r.carrier == nil {
 			continue
 		}
-		if err := r.carrier.Close(); err != nil {
-			t.host.WriteLog(3, err.Error())
-		}
+		closing.Add(1)
+		go func(c Carrier) {
+			defer closing.Done()
+			if err := c.Close(); err != nil {
+				t.host.WriteLog(3, err.Error())
+			}
+		}(r.carrier)
 	}
+	closing.Wait()
 	t.carriers = nil
 	t.ifaceAccess.Lock()
 	t.captcha = ""
@@ -398,21 +405,23 @@ func (t *Tunnel) SubmitCaptcha(result string) error {
 	if strings.ContainsAny(result, "\r\n") {
 		return errors.New("invalid captcha result")
 	}
-	t.access.Lock()
-	defer t.access.Unlock()
 	t.ifaceAccess.Lock()
 	t.captcha = ""
 	t.ifaceAccess.Unlock()
-	var err error
+	var carriers []Carrier
+	t.access.Lock()
 	for _, r := range t.carriers {
-		if r.carrier == nil {
-			continue
-		}
-		if e := r.carrier.Send("CAPTCHA_RESULT|" + result); e != nil {
-			err = e
+		if r.carrier != nil {
+			carriers = append(carriers, r.carrier)
 		}
 	}
-	return err
+	t.access.Unlock()
+	// Outside the lock, each on its own: a transport that does not read its control lines would hold the
+	// others' answer and the tunnel's stop.
+	for _, c := range carriers {
+		go func(c Carrier) { _ = c.Send("CAPTCHA_RESULT|" + result) }(c)
+	}
+	return nil
 }
 
 // freeLoopbackPort is a loopback port free for TCP and for UDP both: the bridges (Xray's socks inbound,

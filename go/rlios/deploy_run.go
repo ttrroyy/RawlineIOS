@@ -81,8 +81,10 @@ func (r *deployRun) redact(text string) string {
 			text = strings.ReplaceAll(text, v, "[скрыто]")
 		}
 	}
-	return regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]").ReplaceAllString(text, "")
+	return strings.ToValidUTF8(ansiCodes.ReplaceAllString(text, ""), "\uFFFD")
 }
+
+var ansiCodes = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]")
 
 func (r *deployRun) log(line string) { r.l.Log(r.redact(line)) }
 
@@ -170,21 +172,30 @@ func (r *deployRun) connect() error {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	r.client = ssh.NewClient(c, chans, reqs)
-	go func(client *ssh.Client) { // ServerAliveInterval 15 s, CountMax 4
-		misses := 0
+	go func(client *ssh.Client) { // as ServerAliveInterval 15 s, CountMax 4: a minute of silence ends it
 		for {
 			select {
 			case <-r.ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
 			}
-			if _, _, err := client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
-				if misses++; misses >= 4 {
+			// On a dead link SendRequest itself waits for ever: Close ends it, and the command with it.
+			answered := make(chan error, 1)
+			go func() {
+				_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+				answered <- err
+			}()
+			select {
+			case <-r.ctx.Done():
+				return
+			case err := <-answered:
+				if err != nil {
 					client.Close()
 					return
 				}
-			} else {
-				misses = 0
+			case <-time.After(45 * time.Second):
+				client.Close()
+				return
 			}
 		}
 	}(r.client)
@@ -640,8 +651,12 @@ func (r *deployRun) mrtt(uninstall bool) (string, error) {
 	env := mrttEnvironment(s, dir)
 	if uninstall {
 		r.update(30, "Удаление через deploy.sh")
-		if _, _, err := r.exec(rootCommand(env+" bash "+shellQuote(dir+"/deploy.sh")+" uninstall"), 10*time.Minute, false, nil); err != nil {
+		code, _, err := r.exec(rootCommand(env+" bash "+shellQuote(dir+"/deploy.sh")+" uninstall"), 10*time.Minute, false, nil)
+		if err != nil {
 			return "", err
+		}
+		if code != 0 {
+			r.log(fmt.Sprintf("deploy.sh завершился с кодом %d: проверьте, что службы mrtt и mdtt на VPS удалены", code))
 		}
 		s["installed"], s["config"] = "false", ""
 		r.update(100, "Удаление завершено")
@@ -754,7 +769,8 @@ func (r *deployRun) olcrtc(uninstall bool) (string, error) {
 		return "", err
 	}
 	if code != 0 {
-		return "", fmt.Errorf("Установка или удаление olcRTC завершилось с кодом %d", code)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		return "", fmt.Errorf("Установка или удаление olcRTC завершилось с кодом %d. %s", code, clip(strings.TrimSpace(lines[len(lines)-1]), 300))
 	}
 	if uninstall {
 		s["installed"], s["config"] = "false", ""

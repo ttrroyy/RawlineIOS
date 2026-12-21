@@ -237,21 +237,21 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 	if hasDomain || hasIP {
 		ok = domainHit || ipHit
 	}
-	if ports := strs(rule["port"]); ok && len(ports) > 0 {
+	// Ports and port ranges are one group too.
+	if ports, ranges := strs(rule["port"]), strs(rule["port_range"]); ok && len(ports)+len(ranges) > 0 {
 		hit := false
 		for _, p := range ports {
 			if n, err := strconv.ParseFloat(p, 64); err == nil && int(n) == port {
 				hit = true
 			}
 		}
-		ok = hit
-	}
-	if ranges := strs(rule["port_range"]); ok && len(ranges) > 0 {
-		hit := false
 		for _, r := range ranges {
 			from, to, _ := strings.Cut(r, ":")
 			a, _ := strconv.Atoi(from)
-			b, _ := strconv.Atoi(to)
+			b, err := strconv.Atoi(to)
+			if err != nil { // "1000:" has no upper end
+				b = 65535
+			}
 			if port >= a && port <= b {
 				hit = true
 			}

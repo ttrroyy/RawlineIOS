@@ -150,7 +150,7 @@ func parseQwdtt(link string) (Profile, error) {
 
 // parseSstp reads sstp://user:pass@host[:port]?sni=&insecure=1&use_server_dns=1#name (Sstp.kt).
 func parseSstp(link string) (Profile, error) {
-	u, err := url.Parse(strings.TrimSpace(link))
+	u, err := parseURL(strings.TrimSpace(link))
 	if err != nil || u.Hostname() == "" || u.User == nil {
 		return Profile{}, errors.New("sstp link needs user:password@host")
 	}
@@ -236,7 +236,7 @@ func parseFreeturn(link string) (Profile, error) {
 		(mode != "udp" && mode != "tcp") || !freeturnObf[obf] || (dnsMode != "auto" && dnsMode != "plain" && dnsMode != "doh") {
 		return Profile{}, errors.New("unsupported freeturn options")
 	}
-	if obf != "none" && len(key) != 64 {
+	if obf != "none" && !hex64.MatchString(key) {
 		return Profile{}, errors.New("obfuscation key must be 64 hex digits")
 	}
 	threads, spc := 12, 12

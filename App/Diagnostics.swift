@@ -60,12 +60,14 @@ enum Diagnostics {
         return lines.joined(separator: "\n")
     }
 
-    /// Hides IPv4 addresses (but keeps loopback), share links and long base64 or hex keys.
+    /// Hides IP addresses (but keeps loopback), share links and long base64 or hex keys.
     static func mask(_ text: String, destinations: Bool = false) -> String {
         var out = text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
         var rules: [(String, String)] = [
             (#"[a-zA-Z][a-zA-Z0-9+.-]{1,15}://[^\s"']+"#, "[link]"),
             (#"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b"#, "[ip]"),
+            // IPv6: five groups or more, or a "::"; a clock's 12:34:56 stays.
+            (#"(?<![\w:.])(?!::1\b)(?:(?:[0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6})(?![\w:])"#, "[ip]"),
             (#"\b[A-Za-z0-9+/_-]{32,}={0,2}"#, "[key]"),
         ]
         // "Hide destinations": the domains connections went to as well.

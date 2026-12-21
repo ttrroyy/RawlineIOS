@@ -257,13 +257,20 @@ func parseURL(link string) (*url.URL, error) {
 	if end < 0 {
 		end = len(rest)
 	}
-	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
-		userinfo := strings.NewReplacer("/", "%2F", "%", "%25").Replace(rest[:at])
+	if at := userinfoEnd(rest[:end]); at >= 0 {
 		// Keep already percent-encoded user info intact.
-		if _, err := url.PathUnescape(rest[:at]); err == nil && strings.Contains(rest[:at], "%") {
-			userinfo = strings.ReplaceAll(rest[:at], "/", "%2F")
+		_, err := url.PathUnescape(rest[:at])
+		var userinfo strings.Builder
+		for i := 0; i < at; i++ {
+			c := rest[i]
+			switch {
+			case c == '%' && err != nil, c != '%' && !userinfoByte(c):
+				fmt.Fprintf(&userinfo, "%%%02X", c)
+			default:
+				userinfo.WriteByte(c)
+			}
 		}
-		rest = userinfo + rest[at:]
+		rest = userinfo.String() + rest[at:]
 	}
 	u, err := url.Parse(scheme + "://" + rest)
 	if err != nil {
@@ -273,6 +280,26 @@ func parseURL(link string) (*url.URL, error) {
 	// not the form-encoding space url.Query() would make of it.
 	u.RawQuery = strings.ReplaceAll(u.RawQuery, "+", "%2B")
 	return u, nil
+}
+
+// userinfoByte is what url.Parse takes in user info as it is; the rest (a '/', a quote, a letter outside
+// ASCII) goes percent-encoded.
+func userinfoByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._:~!$&'()*+,;=@", c) >= 0
+}
+
+var hostWithPort = regexp.MustCompile(`^(?:\[[^\]]+\]|[^:@]+):\d+$`)
+
+// userinfoEnd is the '@' that ends the user info: the last one, as passwords come with a raw '@' and '/' in
+// them, but not one in the path behind a complete host:port.
+func userinfoEnd(authority string) int {
+	last := strings.LastIndexByte(authority, '@')
+	if slash := strings.IndexByte(authority, '/'); slash >= 0 && slash < last {
+		if at := strings.LastIndexByte(authority[:slash], '@'); at >= 0 && hostWithPort.MatchString(authority[at+1:slash]) {
+			return at
+		}
+	}
+	return last
 }
 
 // userSecret is the whole user part of a link as one password: a ':' inside it belongs to the password
@@ -335,55 +362,19 @@ func first(q url.Values, keys ...string) string {
 	return ""
 }
 
-// tlsOptions maps the common v2rayN/Xray share-link TLS keys onto sing-box outbound TLS.
-func tlsOptions(q url.Values, server string, forceEnabled bool) map[string]any {
-	security := strings.ToLower(q.Get("security"))
-	if !forceEnabled && security != "tls" && security != "reality" && security != "xtls" {
-		return nil
-	}
-	tls := map[string]any{"enabled": true}
-	sni := first(q, "sni", "peer", "serverName")
-	if sni == "" && net.ParseIP(server) == nil {
-		sni = server
-	}
-	if sni != "" {
-		tls["server_name"] = sni
-	}
-	if truthy(first(q, "allowInsecure", "insecure", "allow_insecure", "skip-cert-verify")) {
-		tls["insecure"] = true
-	}
-	if alpn := splitList(q.Get("alpn")); len(alpn) > 0 {
-		tls["alpn"] = alpn
-	}
-	fp := q.Get("fp")
-	if security == "reality" {
-		reality := map[string]any{"enabled": true, "public_key": first(q, "pbk", "publicKey")}
-		if sid := first(q, "sid", "shortId"); sid != "" {
-			reality["short_id"] = sid
-		}
-		tls["reality"] = reality
-		if fp == "" {
-			fp = "chrome"
-		}
-	}
-	if fp != "" && fp != "none" {
-		tls["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
-	}
-	return tls
-}
-
 // transportOptions maps type/net + host/path/serviceName onto a sing-box V2Ray transport.
 // ok=false means the transport needs Xray (xhttp/splithttp/kcp/quic), which is a later stage.
 func transportOptions(network, host, path, serviceName, headerType string) (map[string]any, bool) {
 	switch strings.ToLower(network) {
 	case "", "tcp", "raw":
 		if strings.EqualFold(headerType, "http") {
-			t := map[string]any{"type": "http"}
+			t := map[string]any{"type": "http", "method": "GET"}
 			if host != "" {
 				t["host"] = splitList(host)
 			}
-			if path != "" {
-				t["path"] = path
+			// The server takes any of its comma-listed paths; sing-box sends exactly one.
+			if paths := splitList(path); len(paths) > 0 {
+				t["path"] = paths[0]
 			}
 			return t, true
 		}
@@ -413,6 +404,9 @@ func transportOptions(network, host, path, serviceName, headerType string) (map[
 		return t, true
 	case "h2", "http":
 		t := map[string]any{"type": "http"}
+		if strings.EqualFold(network, "h2") {
+			t["method"] = "GET"
+		}
 		if host != "" {
 			t["host"] = splitList(host)
 		}
@@ -460,6 +454,12 @@ func parseVLESSWith(link string, realityToXray bool) (Profile, error) {
 		return Profile{}, err
 	}
 	q := u.Query()
+	if u.User.Username() == "" {
+		return Profile{}, errors.New("missing uuid")
+	}
+	if err := linkTLSError(q); err != nil {
+		return Profile{}, err
+	}
 	if vlessEngineXray(q, realityToXray) {
 		x, err := xrayVLESSOutbound(u, q, server, port)
 		if err != nil {
@@ -469,21 +469,21 @@ func parseVLESSWith(link string, realityToXray bool) (Profile, error) {
 			Note: "Xray: " + normalizeXrayNetwork(firstNonEmpty(first(q, "type", "net"), "raw"))}, nil
 	}
 	out := map[string]any{"type": "vless", "server": server, "server_port": port, "uuid": u.User.Username()}
-	if flow := q.Get("flow"); flow != "" {
-		out["flow"] = flow
-	}
+	out["packet_encoding"] = "xudp"
 	if pe := q.Get("packetEncoding"); pe != "" {
-		out["packet_encoding"] = pe
-	} else {
-		out["packet_encoding"] = "xudp"
+		out["packet_encoding"] = packetEncoding(pe)
 	}
 	if tls := tlsOptions(q, server, false); tls != nil {
 		out["tls"] = tls
 	}
-	transport, ok := transportOptions(first(q, "type", "net"), q.Get("host"), q.Get("path"), q.Get("serviceName"), q.Get("headerType"))
+	transport, ok := linkTransport(q)
+	// Vision works only on TLS directly over TCP; anywhere else it fails every connection.
+	if flow := vlessFlow(q.Get("flow")); flow != "" && out["tls"] != nil && transport == nil {
+		out["flow"] = flow
+	}
 	p := Profile{Name: fragmentName(link, ""), Type: "vless", Outbound: out}
 	if !ok {
-		return Profile{}, fmt.Errorf("transport %q is not supported", q.Get("type"))
+		return Profile{}, fmt.Errorf("transport %q is not supported", first(q, "type", "net"))
 	}
 	if transport != nil {
 		out["transport"] = transport
@@ -508,12 +508,35 @@ func parseVMess(link string) (Profile, error) {
 			return Profile{}, err
 		}
 		q := u.Query()
-		out := map[string]any{"type": "vmess", "server": server, "server_port": port, "uuid": u.User.Username(), "security": "auto"}
+		out := map[string]any{"type": "vmess", "server": server, "server_port": port, "uuid": u.User.Username(),
+			"security": vmessSecurity(q.Get("encryption"))}
+		if u.User.Username() == "" {
+			return Profile{}, errors.New("missing uuid")
+		}
+		if err := linkTLSError(q); err != nil {
+			return Profile{}, err
+		}
 		if tls := tlsOptions(q, server, false); tls != nil {
 			out["tls"] = tls
 		}
-		if t, ok := transportOptions(q.Get("type"), q.Get("host"), q.Get("path"), q.Get("serviceName"), q.Get("headerType")); ok && t != nil {
+		t, ok := linkTransport(q)
+		if !ok {
+			return Profile{}, fmt.Errorf("transport %q is not supported for VMess", first(q, "type", "net"))
+		}
+		if t != nil {
 			out["transport"] = t
+		}
+		if aid, _ := strconv.Atoi(q.Get("alterId")); aid > 0 {
+			out["alter_id"] = aid
+		}
+		if q.Get("globalPadding") == "true" {
+			out["global_padding"] = true
+		}
+		if q.Get("authenticatedLength") == "true" {
+			out["authenticated_length"] = true
+		}
+		if pe := packetEncoding(q.Get("packetEncoding")); pe != "" {
+			out["packet_encoding"] = pe
 		}
 		return Profile{Name: fragmentName(link, ""), Type: "vmess", Outbound: out}, nil
 	}
@@ -527,38 +550,50 @@ func parseVMess(link string) (Profile, error) {
 			return x
 		case float64:
 			return strconv.Itoa(int(x))
+		case bool:
+			return strconv.FormatBool(x)
 		}
 		return ""
 	}
-	server := str("add")
+	server := strings.Trim(str("add"), "[]")
 	port, _ := strconv.Atoi(str("port"))
-	if server == "" || port <= 0 {
+	if server == "" || port <= 0 || port > 65535 {
 		return Profile{}, errors.New("missing server")
 	}
-	security := str("scy")
-	if security == "" {
-		security = "auto"
+	if str("id") == "" {
+		return Profile{}, errors.New("missing uuid")
 	}
-	out := map[string]any{"type": "vmess", "server": server, "server_port": port, "uuid": str("id"), "security": security}
+	out := map[string]any{"type": "vmess", "server": server, "server_port": port, "uuid": str("id"), "security": vmessSecurity(str("scy"))}
 	if aid, _ := strconv.Atoi(str("aid")); aid > 0 {
 		out["alter_id"] = aid
 	}
 	q := url.Values{}
-	q.Set("security", str("tls"))
+	q.Set("security", "tls")
 	q.Set("sni", str("sni"))
 	q.Set("alpn", str("alpn"))
 	q.Set("fp", str("fp"))
-	if tls := tlsOptions(q, server, false); tls != nil {
-		out["tls"] = tls
+	q.Set("cs", str("cs"))
+	q.Set("allowInsecure", firstNonEmpty(str("insecure"), str("allowInsecure")))
+	// Only "tls" turns it on here: an sni with an empty tls is a plain server in v2rayN's format.
+	if strings.EqualFold(strings.TrimSpace(str("tls")), "tls") {
+		out["tls"] = tlsOptions(q, server, true)
 	}
-	t, ok := transportOptions(str("net"), str("host"), str("path"), str("path"), str("type"))
+	t, ok := transportOptions(strings.TrimSpace(str("net")), str("host"), str("path"), str("path"), str("type"))
 	if !ok {
-		return Profile{}, fmt.Errorf("transport %q needs the Xray core (later stage)", str("net"))
+		return Profile{}, fmt.Errorf("transport %q is not supported for VMess", str("net"))
 	}
 	if t != nil {
 		out["transport"] = t
 	}
 	return Profile{Name: str("ps"), Type: "vmess", Outbound: out}, nil
+}
+
+func vmessSecurity(raw string) string {
+	switch v := strings.ToLower(strings.TrimSpace(raw)); v {
+	case "none", "zero", "aes-128-gcm", "chacha20-poly1305", "aes-128-cfb":
+		return v
+	}
+	return "auto"
 }
 
 func parseTrojan(link string) (Profile, error) {
@@ -572,15 +607,18 @@ func parseTrojan(link string) (Profile, error) {
 	}
 	q := u.Query()
 	out := map[string]any{"type": "trojan", "server": server, "server_port": port, "password": userSecret(u)}
-	if !strings.EqualFold(q.Get("security"), "none") {
-		if q.Get("security") == "" {
-			q.Set("security", "tls")
-		}
+	if userSecret(u) == "" {
+		return Profile{}, errors.New("missing password")
+	}
+	if err := linkTLSError(q); err != nil {
+		return Profile{}, err
+	}
+	if linkSecurity(q) != "none" {
 		out["tls"] = tlsOptions(q, server, true)
 	}
-	t, ok := transportOptions(q.Get("type"), q.Get("host"), q.Get("path"), q.Get("serviceName"), q.Get("headerType"))
+	t, ok := linkTransport(q)
 	if !ok {
-		return Profile{}, fmt.Errorf("transport %q needs the Xray core (later stage)", q.Get("type"))
+		return Profile{}, fmt.Errorf("transport %q is not supported for Trojan", first(q, "type", "net"))
 	}
 	if t != nil {
 		out["transport"] = t
@@ -604,7 +642,13 @@ func parseShadowsocks(link string) (Profile, error) {
 		if !ok {
 			return Profile{}, errors.New("bad base64")
 		}
-		body = decoded + query
+		// The method and password go in escaped: in this form they come raw, with any '?', '#' or '%' in them.
+		at := strings.LastIndexByte(decoded, '@')
+		if at < 0 {
+			return Profile{}, errors.New("bad server info")
+		}
+		m, pw, _ := strings.Cut(decoded[:at], ":")
+		body = url.UserPassword(m, pw).String() + decoded[at:] + query
 	}
 	u, err := parseURL("ss://" + body)
 	if err != nil {
@@ -619,19 +663,27 @@ func parseShadowsocks(link string) (Profile, error) {
 		method, password = u.User.Username(), pw
 	} else {
 		decoded, ok := decodeBase64(u.User.Username())
-		if !ok {
-			return Profile{}, errors.New("bad user info")
+		if !ok || !strings.Contains(decoded, ":") {
+			decoded = u.User.Username() // "method%3Apassword" of SIP002's plain form
+			if !strings.Contains(decoded, ":") {
+				return Profile{}, errors.New("bad user info")
+			}
 		}
 		method, password, _ = strings.Cut(decoded, ":")
 	}
+	method = strings.ToLower(strings.TrimSpace(method))
 	if method == "" {
 		return Profile{}, errors.New("missing method")
 	}
 	out := map[string]any{"type": "shadowsocks", "server": server, "server_port": port, "method": method, "password": password}
-	if plugin := u.Query().Get("plugin"); plugin != "" {
+	if uot := strings.TrimSpace(u.Query().Get("uot")); uot == "true" || uot != "" && uot[0] >= '1' && uot[0] <= '9' {
+		out["udp_over_tcp"] = true
+	}
+	if plugin := u.Query().Get("plugin"); plugin != "" && plugin != "none" {
 		name, opts, _ := strings.Cut(plugin, ";")
+		opts = firstNonEmpty(u.Query().Get("plugin-opts"), opts)
 		switch name {
-		case "simple-obfs", "obfs-local":
+		case "simple-obfs", "obfs-local", "obfs":
 			name = "obfs-local"
 		case "v2ray-plugin":
 		default:
@@ -643,17 +695,32 @@ func parseShadowsocks(link string) (Profile, error) {
 	return Profile{Name: name, Type: "shadowsocks", Outbound: out}, nil
 }
 
-var portRange = regexp.MustCompile(`^([^?#]*@)?(\[[^\]]+\]|[^:/?#\[]+):(\d+)-(\d+)`)
+var portList = regexp.MustCompile(`^(?:[^?#]*@)?(?:\[[^\]]+\]|[^:/?#\[]+):(\d+)([,\-][\d,\-]*)`)
+
+// cutPortList takes a port list out of the authority (hy2://auth@host:443,20000-30000), which net/url rejects:
+// the link keeps its first port.
+func cutPortList(link string) (string, string) {
+	scheme, rest, _ := strings.Cut(link, "://")
+	m := portList.FindStringSubmatchIndex(rest)
+	if m == nil {
+		return link, ""
+	}
+	return scheme + "://" + rest[:m[3]] + rest[m[5]:], rest[m[2]:m[5]]
+}
+
+// hopOptions sets a Hysteria outbound's port hopping: mport= wins over the authority's own list.
+func hopOptions(out map[string]any, q url.Values, authority string) {
+	if ports := hopPorts(firstNonEmpty(q.Get("mport"), authority)); len(ports) > 0 {
+		out["server_ports"] = ports
+		if d := linkDuration(q.Get("hop_interval")); d != "" {
+			out["hop_interval"] = d
+		}
+	}
+}
 
 func parseHysteria2(link string) (Profile, error) {
-	// Port hopping: hy2://auth@host:1000-2000 (net/url rejects the range) or mport=.
-	var hop string
-	scheme, rest, _ := strings.Cut(link, "://")
-	if m := portRange.FindStringSubmatchIndex(rest); m != nil {
-		hop = rest[m[6]:m[7]] + ":" + rest[m[8]:m[9]]
-		rest = rest[:m[6]] + rest[m[6]:m[7]] + rest[m[9]:]
-		link = scheme + "://" + rest
-	}
+	name := fragmentName(link, "")
+	link, hop := cutPortList(link)
 	u, err := parseURL(link)
 	if err != nil {
 		return Profile{}, err
@@ -665,26 +732,48 @@ func parseHysteria2(link string) (Profile, error) {
 	}
 	password := userSecret(u)
 	out := map[string]any{"type": "hysteria2", "server": server, "server_port": port, "password": password}
-	if m := q.Get("mport"); m != "" {
-		hop = strings.ReplaceAll(m, "-", ":")
+	hopOptions(out, q, hop)
+	if most := linkDuration(q.Get("hop_interval_max")); most != "" && out["hop_interval"] != nil {
+		out["hop_interval_max"] = most
 	}
-	if hop != "" {
-		out["server_ports"] = splitList(hop)
+	if pw := first(q, "obfs-password", "obfsParam"); pw != "" {
+		sizes := q.Has("min_packet_size") || q.Has("max_packet_size")
+		typ := strings.ToLower(strings.TrimSpace(q.Get("obfs")))
+		switch {
+		case typ == "none" || typ == "plain":
+		case typ == "gecko" || typ == "" && sizes:
+			obfs := map[string]any{"type": "gecko", "password": pw}
+			for _, k := range []string{"min_packet_size", "max_packet_size"} {
+				if n, err := strconv.Atoi(q.Get(k)); err == nil && n > 0 && n <= 2048 {
+					obfs[k] = n
+				}
+			}
+			out["obfs"] = obfs
+		default:
+			// A password alone, or an unknown name, is salamander: the only one there was.
+			out["obfs"] = map[string]any{"type": "salamander", "password": pw}
+		}
 	}
-	if obfs := q.Get("obfs"); obfs != "" && obfs != "none" {
-		out["obfs"] = map[string]any{"type": obfs, "password": q.Get("obfs-password")}
+	if up := bandwidthMbps(q.Get("upmbps")); up > 0 {
+		out["up_mbps"] = up
 	}
-	if up := q.Get("upmbps"); up != "" {
-		out["up_mbps"], _ = strconv.Atoi(up)
+	if down := bandwidthMbps(q.Get("downmbps")); down > 0 {
+		out["down_mbps"] = down
 	}
-	if down := q.Get("downmbps"); down != "" {
-		out["down_mbps"], _ = strconv.Atoi(down)
+	switch v := strings.TrimSpace(q.Get("bbr_profile")); v {
+	case "standard", "conservative", "aggressive":
+		out["bbr_profile"] = v
 	}
-	out["tls"] = tlsOptions(q, server, true)
-	return Profile{Name: fragmentName(link, ""), Type: "hysteria2", Outbound: out}, nil
+	if q.Get("disable_chrome_parrot") == "true" {
+		out["disable_chrome_parrot"] = true
+	}
+	out["tls"] = quicTLSOptions(q, server)
+	return Profile{Name: name, Type: "hysteria2", Outbound: out}, nil
 }
 
 func parseHysteria(link string) (Profile, error) {
+	name := fragmentName(link, "")
+	link, hop := cutPortList(link)
 	u, err := parseURL(link)
 	if err != nil {
 		return Profile{}, err
@@ -695,8 +784,14 @@ func parseHysteria(link string) (Profile, error) {
 	}
 	q := u.Query()
 	out := map[string]any{"type": "hysteria", "server": server, "server_port": port}
-	up, _ := strconv.Atoi(first(q, "upmbps", "up"))
-	down, _ := strconv.Atoi(first(q, "downmbps", "down"))
+	switch p := strings.ToLower(strings.TrimSpace(q.Get("protocol"))); p {
+	case "", "udp":
+	default:
+		return Profile{}, fmt.Errorf("protocol %q is not supported", p)
+	}
+	hopOptions(out, q, hop)
+	up := bandwidthMbps(first(q, "upmbps", "up"))
+	down := bandwidthMbps(first(q, "downmbps", "down"))
 	if up <= 0 {
 		up = 10
 	}
@@ -710,12 +805,16 @@ func parseHysteria(link string) (Profile, error) {
 	if obfs := first(q, "obfsParam", "obfs-password"); obfs != "" {
 		out["obfs"] = obfs
 	}
-	tls := tlsOptions(q, server, true)
-	if peer := q.Get("peer"); peer != "" {
-		tls["server_name"] = peer
+	for _, k := range []string{"recv_window_conn", "recv_window"} {
+		if n, err := strconv.Atoi(q.Get(k)); err == nil && n > 0 {
+			out[k] = n
+		}
 	}
-	out["tls"] = tls
-	return Profile{Name: fragmentName(link, ""), Type: "hysteria", Outbound: out}, nil
+	if q.Get("disable_mtu_discovery") == "true" {
+		out["disable_mtu_discovery"] = true
+	}
+	out["tls"] = quicTLSOptions(q, server)
+	return Profile{Name: name, Type: "hysteria", Outbound: out}, nil
 }
 
 func parseTUIC(link string) (Profile, error) {
@@ -730,20 +829,28 @@ func parseTUIC(link string) (Profile, error) {
 	q := u.Query()
 	password, _ := u.User.Password()
 	out := map[string]any{"type": "tuic", "server": server, "server_port": port, "uuid": u.User.Username(), "password": password}
-	if cc := first(q, "congestion_control", "congestion"); cc != "" {
+	if u.User.Username() == "" {
+		return Profile{}, errors.New("missing uuid")
+	}
+	switch cc := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(first(q, "congestion_control", "congestion"))), " ", "_"); cc {
+	case "cubic", "new_reno", "bbr":
 		out["congestion_control"] = cc
 	}
-	if mode := q.Get("udp_relay_mode"); mode != "" {
+	switch mode := strings.ToLower(strings.TrimSpace(q.Get("udp_relay_mode"))); mode {
+	case "native", "quic":
 		out["udp_relay_mode"] = mode
 	}
-	if truthy(q.Get("reduce_rtt")) {
+	if truthy(first(q, "zero_rtt_handshake", "reduce_rtt")) {
 		out["zero_rtt_handshake"] = true
 	}
-	tls := tlsOptions(q, server, true)
-	if truthy(q.Get("disable_sni")) {
-		tls["disable_sni"] = true
+	if q.Get("udp_over_stream") == "true" {
+		out["udp_over_stream"] = true
+		delete(out, "udp_relay_mode") // the core refuses the two together
 	}
-	out["tls"] = tls
+	if hb := linkDuration(q.Get("heartbeat")); hb != "" {
+		out["heartbeat"] = hb
+	}
+	out["tls"] = quicTLSOptions(q, server)
 	return Profile{Name: fragmentName(link, ""), Type: "tuic", Outbound: out}, nil
 }
 
@@ -804,8 +911,15 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Port() == "" {
+	if (u.Path != "" && u.Path != "/") || u.Port() == "" {
 		return Profile{}, ErrSubscriptionURL
+	}
+	for k := range u.Query() {
+		switch k {
+		case "security", "sni", "peer", "alpn", "fp", "insecure", "allowInsecure", "allow_insecure", "pcs", "ech":
+		default:
+			return Profile{}, ErrSubscriptionURL
+		}
 	}
 	server, port, err := hostPort(u, 0)
 	if err != nil {
@@ -813,12 +927,23 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	}
 	out := map[string]any{"type": "http", "server": server, "server_port": port}
 	if u.User != nil {
-		out["username"] = u.User.Username()
-		if pw, ok := u.User.Password(); ok {
+		user := u.User.Username()
+		pw, _ := u.User.Password()
+		if pw == "" {
+			// v2rayN's base64("user:password").
+			if decoded, ok := decodeBase64(user); ok && strings.Contains(decoded, ":") {
+				user, pw, _ = strings.Cut(decoded, ":")
+			}
+		}
+		if user == "" {
+			user = pw // http://:token@host
+		}
+		out["username"] = user
+		if pw != "" {
 			out["password"] = pw
 		}
 	}
-	if scheme == "https" {
+	if scheme == "https" || linkSecurity(u.Query()) == "tls" {
 		out["tls"] = tlsOptions(u.Query(), server, true)
 	}
 	return Profile{Name: fragmentName(link, ""), Type: "http", Outbound: out}, nil
@@ -842,6 +967,9 @@ func parseWireGuard(link string) (Profile, error) {
 		return Profile{}, errors.New("missing private key")
 	}
 	addresses := splitList(first(q, "address", "ip"))
+	if local := q.Get("local_address"); local != "" {
+		addresses = splitList(strings.ReplaceAll(local, "-", ","))
+	}
 	if len(addresses) == 0 {
 		return Profile{}, errors.New("missing address")
 	}
@@ -857,10 +985,13 @@ func parseWireGuard(link string) (Profile, error) {
 	peer := map[string]any{
 		"address":     server,
 		"port":        port,
-		"public_key":  first(q, "publickey", "public_key", "publicKey"),
+		"public_key":  first(q, "publickey", "public_key", "publicKey", "peer_public_key"),
 		"allowed_ips": []string{"0.0.0.0/0", "::/0"},
 	}
-	if psk := first(q, "presharedkey", "pre_shared_key", "psk"); psk != "" {
+	if peer["public_key"] == "" {
+		return Profile{}, errors.New("missing public key")
+	}
+	if psk := first(q, "presharedkey", "pre_shared_key", "preshared_key", "psk"); psk != "" {
 		peer["pre_shared_key"] = psk
 	}
 	if reserved := splitList(q.Get("reserved")); len(reserved) == 3 {
@@ -876,6 +1007,8 @@ func parseWireGuard(link string) (Profile, error) {
 		if r != nil {
 			peer["reserved"] = r
 		}
+	} else if raw, ok := decodeBase64(q.Get("reserved")); ok && len(raw) == 3 {
+		peer["reserved"] = []int{int(raw[0]), int(raw[1]), int(raw[2])}
 	}
 	if ka, _ := strconv.Atoi(first(q, "keepalive", "persistent_keepalive_interval")); ka > 0 {
 		peer["persistent_keepalive_interval"] = ka
@@ -891,9 +1024,14 @@ func parseWireGuard(link string) (Profile, error) {
 			awg[k] = n
 		}
 	}
-	for _, k := range []string{"h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5"} {
-		if v := q.Get(k); v != "" {
-			awg[k] = v
+	for k, field := range awgTextKeys {
+		if v := strings.TrimSpace(q.Get(k)); v != "" {
+			awg[field] = v
+		}
+	}
+	for _, k := range []string{"random_trailers", "disable_cookies"} {
+		if truthy(q.Get(k)) {
+			awg[k] = true
 		}
 	}
 	typ := "wireguard"
@@ -914,7 +1052,22 @@ func parseAnyTLS(link string) (Profile, error) {
 		return Profile{}, err
 	}
 	out := map[string]any{"type": "anytls", "server": server, "server_port": port, "password": userSecret(u)}
-	out["tls"] = tlsOptions(u.Query(), server, true)
+	q := u.Query()
+	if userSecret(u) == "" {
+		return Profile{}, errors.New("missing password")
+	}
+	if err := linkTLSError(q); err != nil {
+		return Profile{}, err
+	}
+	for _, k := range []string{"idle_session_check_interval", "idle_session_timeout"} {
+		if d := linkDuration(q.Get(k)); d != "" {
+			out[k] = d
+		}
+	}
+	if n, err := strconv.Atoi(q.Get("min_idle_session")); err == nil && n > 0 {
+		out["min_idle_session"] = n
+	}
+	out["tls"] = tlsOptions(q, server, true)
 	return Profile{Name: fragmentName(link, ""), Type: "anytls", Outbound: out}, nil
 }
 

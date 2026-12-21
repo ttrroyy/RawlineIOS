@@ -32,6 +32,7 @@ struct RawlineApp: App {
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     store.reloadIfUnread()
+                    TransferFile.sweep()
                     Task { await store.autoUpdateSubscriptions() }
                 }
                 if phase == .background, !store.db.subscriptions.isEmpty { SubscriptionRefresh.schedule() }
@@ -42,7 +43,9 @@ struct RawlineApp: App {
                 if url.isFileURL {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+                    // A copy iOS made for this app (Documents/Inbox) is the app's to remove; it may hold tokens.
+                    defer { if url.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: url) } }
+                    guard let text = try? TransferFile.text(url) else {
                         store.message = String(localized: "Не удалось прочитать файл")
                         return
                     }

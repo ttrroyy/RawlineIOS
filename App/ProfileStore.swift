@@ -404,10 +404,16 @@ final class ProfileStore: ObservableObject {
                 if self?.exitInfo[id] == "…" { self?.exitInfo[id] = nil }
             })
         ipCallbacks[id] = callback
-        var error: NSError?
-        if !RliosIPTest("[" + profile.json + "]", settings.json, callback, &error) {
-            ipCallbacks[id] = nil
-            exitInfo[id] = error.map { "✕ \($0.localizedDescription)" }
+        let (server, options) = ("[" + profile.json + "]", settings.json)
+        // Off the main thread: a native transport takes a while to start, and the screen would stand still.
+        Task.detached { [weak self] in
+            var error: NSError?
+            guard !RliosIPTest(server, options, callback, &error) else { return }
+            let text = error?.localizedDescription ?? ""
+            await MainActor.run {
+                self?.ipCallbacks[id] = nil
+                self?.exitInfo[id] = "✕ \(text)"
+            }
         }
     }
 

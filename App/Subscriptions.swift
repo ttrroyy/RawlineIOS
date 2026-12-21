@@ -154,7 +154,7 @@ enum SubscriptionRefresh {
                 let store = ProfileStore.shared
                 store.reloadIfUnread()
                 if !ProfileDatabase.unreadable { await store.autoUpdateSubscriptions() }
-                task.setTaskCompleted(success: true)
+                task.setTaskCompleted(success: !Task.isCancelled)
             }
             task.expirationHandler = { work.cancel() }
         }

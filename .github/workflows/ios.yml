@@ -17,6 +17,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Workflow files are valid YAML
+        run: |
+          python3 - <<'PY'
+          import glob, yaml
+          for name in sorted(glob.glob(".github/workflows/*.yml")):
+              assert yaml.safe_load(open(name, encoding="utf-8"))["jobs"], name
+              print("ok", name)
+          PY
       - name: Read core.properties
         run: grep -v '^#' core.properties >> "$GITHUB_ENV"
       - uses: actions/setup-go@v7

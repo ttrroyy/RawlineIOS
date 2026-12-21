@@ -1320,6 +1320,56 @@
           }
         }
       }
+    },
+    "Не удалось удалить аккаунт: хранилище ключей iOS не ответило. Попробуйте ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account was not removed: the iOS Keychain did not answer. Try again."
+          }
+        }
+      }
+    },
+    "Файл слишком большой": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is too big"
+          }
+        }
+      }
+    },
+    "Порт должен быть от 1024 до 65535, иначе подключение не запустится": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The port must be between 1024 and 65535, or the connection will not start"
+          }
+        }
+      }
+    },
+    "Прежнее подключение не завершилось вовремя. Подключитесь ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous connection did not stop in time. Connect again."
+          }
+        }
+      }
+    },
+    "После установки конфиги создаются на сервере — в разделе «Доступы» этого сервера.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After the installation, configs are made on the server, in this server's \"Доступы\" section."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

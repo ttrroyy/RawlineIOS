@@ -28,5 +28,7 @@ enum AppGroup {
     static var settingsFile: URL { container.appendingPathComponent("settings.json") }
     /// The sing-box config the app built for the selected profile; the extension runs it.
     static var activeConfigFile: URL { container.appendingPathComponent("active-config.json") }
+    /// Why the extension's last start failed, for the app to show (removed at the next start).
+    static var startErrorFile: URL { container.appendingPathComponent("start-error.txt") }
     static var tunnelLogFile: URL { container.appendingPathComponent("tunnel.log") }
 }

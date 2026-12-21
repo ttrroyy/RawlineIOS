@@ -23,20 +23,11 @@ struct WebDAVConfig: Codable, Equatable {
     /// The password stays in the Keychain.
     static var password: String {
         get {
-            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "webdav",
-                                        kSecReturnData as String: true]
-            var item: CFTypeRef?
-            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return "" }
-            return String(decoding: data, as: UTF8.self)
+            KeychainItem.read("webdav").0.map { String(decoding: $0, as: UTF8.self) } ?? ""
         }
         set {
-            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "webdav"]
-            SecItemDelete(query as CFDictionary)
-            guard !newValue.isEmpty else { return }
-            var add = query
-            add[kSecValueData as String] = Data(newValue.utf8)
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            SecItemAdd(add as CFDictionary, nil)
+            // Updated in place: a refused write leaves the old password, not none.
+            KeychainItem.store(newValue.isEmpty ? nil : Data(newValue.utf8), account: "webdav")
         }
     }
 

@@ -607,6 +607,8 @@ struct MobileHomeView: View {
                 .padding(.bottom, 16)
             }
         }
+        // The home screen's own message shows under this sheet.
+        .overlay(alignment: .bottom) { toast }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }

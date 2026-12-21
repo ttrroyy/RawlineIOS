@@ -178,7 +178,20 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 		}
 		done := make(chan struct{})
 		var once sync.Once
-		adapter := &urlTestAdapter{emit: emit, done: func() {
+		var seenMu sync.Mutex
+		seen := map[int]bool{}
+		first := func(j int) bool {
+			seenMu.Lock()
+			defer seenMu.Unlock()
+			was := seen[j]
+			seen[j] = true
+			return !was
+		}
+		adapter := &urlTestAdapter{emit: func(j int, latency int32, err string) {
+			if first(j) {
+				emit(j, latency, err)
+			}
+		}, done: func() {
 			once.Do(func() {
 				if stop != nil {
 					stop()
@@ -193,7 +206,24 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 			fail(err)
 			return
 		}
-		<-done
+		// Every batch with its timeout (a dial and a request may each take one) and time to start and close: a
+		// core that never says it is done must not leave the spinners turning.
+		batches := time.Duration(len(indices)/int(max(concurrency, 1)) + 1)
+		select {
+		case <-done:
+		case <-time.After(batches*3*time.Duration(timeoutMs)*time.Millisecond + 30*time.Second):
+			mobile.StopTests()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				adapter.done()
+			}
+			for j := range indices {
+				if _, skip := skipped[j]; !skip && first(j) {
+					emit(j, -1, "test timed out")
+				}
+			}
+		}
 	}
 	emit := func(j int, latency int32, err string) { report(indices[j], latency, err) }
 	if native || len(indices) != 1 {

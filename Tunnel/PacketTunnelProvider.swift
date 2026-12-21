@@ -32,6 +32,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(nil)
             } catch {
                 self.log.write("start failed: \(error.localizedDescription)")
+                // iOS shows the app only its own general text for it: the reason goes over in a file.
+                try? Data(error.localizedDescription.utf8).write(to: AppGroup.startErrorFile, options: .atomic)
                 completionHandler(error)
             }
         }
@@ -39,6 +41,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func start() throws {
         log.reset()
+        try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
         let config = try String(contentsOf: AppGroup.activeConfigFile, encoding: .utf8)
         var error: NSError?
         guard let tunnel = RliosNewTunnel(TunnelHost(provider: self, log: log),
@@ -209,7 +212,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             guard let iface = path.availableInterfaces.first(where: { $0.type != .other && $0.type != .loopback }) else { return }
             let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
-            let identity = "\(iface.name)#\(iface.index) gw=\(gateways)"
+            // A network that gained or lost IPv4 or IPv6 (Wi-Fi to an IPv6-only hotspot on the same interface)
+            // is another network to the connections made on it.
+            let families = (path.supportsIPv4 ? "4" : "") + (path.supportsIPv6 ? "6" : "")
+            let identity = "\(iface.name)#\(iface.index) gw=\(gateways) ip=\(families)"
             guard identity != self.lastPathIdentity else { return }
             let first = self.lastPathIdentity == nil
             self.lastPathIdentity = identity
@@ -260,14 +266,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             if let match = proxy.match, !match.isEmpty { p.matchDomains = match }
             network.proxySettings = p
         }
-        let done = DispatchSemaphore(value: 0)
-        var failure: Error?
-        setTunnelNetworkSettings(network) { error in
-            failure = error
-            done.signal()
-        }
-        done.wait()
-        if let failure { throw failure }
+        let result = SettingsResult()
+        setTunnelNetworkSettings(network) { result.finish($0) }
+        // The core holds its lock meanwhile: a completion iOS never delivers must not hold the stop too.
+        try result.wait(seconds: 30)
     }
 
     private func route4(_ p: TunnelNetworkSettings.Prefix) -> NEIPv4Route {
@@ -387,6 +389,8 @@ final class TunnelLog {
         let skipped = dropped
         dropped = 0
         pendingLock.unlock()
+        // One line of a transport may be a whole answer of a server.
+        let line = line.utf8.count > 4096 ? String(line.prefix(2000)) + "…" : line
         var text = "\(formatter.string(from: Date())) \(line)\n"
         if skipped > 0 { text = "… \(skipped) lines skipped\n" + text }
         queue.async {
@@ -407,6 +411,29 @@ final class TunnelLog {
             }
             try? handle.write(contentsOf: Data(text.utf8))
         }
+    }
+}
+
+/// The answer of setTunnelNetworkSettings, waited for with a deadline.
+private final class SettingsResult: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var error: Error?
+
+    func finish(_ error: Error?) {
+        lock.lock()
+        self.error = error
+        lock.unlock()
+        done.signal()
+    }
+
+    func wait(seconds: Int) throws {
+        guard done.wait(timeout: .now() + .seconds(seconds)) == .success else {
+            throw TunnelError("iOS не применила сетевые настройки туннеля за \(seconds) с")
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if let error { throw error }
     }
 }
 

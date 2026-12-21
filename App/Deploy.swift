@@ -7,27 +7,36 @@ import UIKit
 enum DeployStore {
     private static let account = "deploy-servers"
 
-    static func all() -> [[String: String]] {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
-                                    kSecReturnData as String: true]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
-              let list = try? JSONDecoder().decode([[String: String]].self, from: data) else { return [] }
-        return list
+    static func all() -> [[String: String]] { read() ?? [] }
+
+    /// nil when the Keychain would not give the list: it may well hold servers, so nothing is written over it.
+    private static func read() -> [[String: String]]? {
+        let (data, status) = KeychainItem.read(account)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let data else { return nil }
+        return try? JSONDecoder().decode([[String: String]].self, from: data)
     }
 
-    static func write(_ list: [[String: String]]) {
-        guard let data = try? JSONEncoder().encode(list) else { return }
-        KeychainItem.store(data, account: account)
+    /// Changes the saved list; the words for a failure, nil when it is saved.
+    @discardableResult
+    private static func change(_ edit: (inout [[String: String]]) -> Void) -> String? {
+        guard var list = read() else { return KeychainItem.failure(KeychainItem.read(account).1) }
+        edit(&list)
+        guard let data = try? JSONEncoder().encode(list) else { return KeychainItem.failure(errSecParam) }
+        let status = KeychainItem.store(data, account: account)
+        return status == errSecSuccess ? nil : KeychainItem.failure(status)
     }
 
-    static func save(_ server: [String: String]) {
-        var list = all().filter { $0["id"] != server["id"] }
-        list.append(server)
-        write(list)
+    @discardableResult
+    static func save(_ server: [String: String]) -> String? {
+        change { list in
+            list.removeAll { $0["id"] == server["id"] }
+            list.append(server)
+        }
     }
 
-    static func remove(_ id: String) { write(all().filter { $0["id"] != id }) }
+    @discardableResult
+    static func remove(_ id: String) -> String? { change { $0.removeAll { $0["id"] == id } } }
 
     static func json(_ server: [String: String]) -> String {
         (try? String(decoding: JSONEncoder().encode(server), as: UTF8.self)) ?? "{}"
@@ -239,7 +248,7 @@ struct DeployEditorView: View {
                 TextField("DNS 2", text: field("dns2")).keyboardType(.decimalPad)
                 Toggle("Docker", isOn: toggle("docker"))
             } header: { Text("MRTT") } footer: {
-                Text("После установки конфиги создаются на сервере (управление сервером MRTT пока есть в Rawline на Android и компьютере).")
+                Text("После установки конфиги создаются на сервере — в разделе «Доступы» этого сервера.")
             }
         case "freeturn":
             Section("FreeTurn") {
@@ -275,8 +284,7 @@ struct DeployEditorView: View {
             message = error?.localizedDescription
             return
         }
-        message = nil
-        DeployStore.save(server)
+        message = DeployStore.save(server)
         onChange()
     }
 
@@ -286,15 +294,16 @@ struct DeployEditorView: View {
             message = error?.localizedDescription
             return
         }
-        message = nil
-        DeployStore.save(server)
+        // Without a place for the host key, tokens and link the install would be lost to the app.
+        message = DeployStore.save(server)
+        if message != nil { return }
         let runner = DeployRunner()
         let saved = "[" + DeployStore.all().map(DeployStore.json).joined(separator: ",") + "]"
         if !RliosDeployStart(DeployStore.json(server), saved, uninstall, runner, &error) {
             message = error?.localizedDescription
             return
         }
-        DeployRunner.active = true
+        runner.begin()
         run = runner
     }
 }
@@ -313,6 +322,22 @@ final class DeployRunner: NSObject, ObservableObject, Identifiable, RliosDeployL
     @Published var error: String?
     @Published var config = ""
     @Published var server: [String: String]?
+    private var background = UIBackgroundTaskIdentifier.invalid
+
+    /// The screen stays on while the installer runs, and a short trip to another app does not cut the SSH session.
+    func begin() {
+        DeployRunner.active = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        background = UIApplication.shared.beginBackgroundTask(withName: "deploy") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackground() }
+        }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
+    }
 
     nonisolated func progress(_ percent: Int, step: String?) {
         let step = step ?? ""
@@ -323,7 +348,7 @@ final class DeployRunner: NSObject, ObservableObject, Identifiable, RliosDeployL
         let line = line ?? ""
         Task { @MainActor in
             self.logs += line + "\n"
-            if self.logs.count > 200_000 { self.logs = String(self.logs.suffix(200_000)) }
+            if self.logs.utf8.count > 200_000 { self.logs = String(self.logs.suffix(100_000)) }
         }
     }
 
@@ -343,15 +368,17 @@ final class DeployRunner: NSObject, ObservableObject, Identifiable, RliosDeployL
         let config = config ?? "", errorText = errorText ?? ""
         Task { @MainActor in
             // The run's server holds what it learnt: the host key, the ports it chose, the link.
-            if let server { DeployStore.save(server) }
+            let unsaved = server.flatMap { DeployStore.save($0) }
             self.server = server
             self.config = config
-            self.error = errorText.isEmpty ? nil : errorText
+            self.error = errorText.isEmpty ? unsaved : errorText
             if errorText.isEmpty { self.percent = 100 }
             self.finished = true
             self.trust = nil
             self.question = nil
             DeployRunner.active = false
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.endBackground()
         }
     }
 }
@@ -558,8 +585,8 @@ struct AdminAccessView: View {
                         let out = RliosAdminCreate(json, l, h, d, n, &error)
                         if let error { throw error }
                         if let link = Self.decode(out)?["link"] as? String, !link.isEmpty { await MainActor.run { UIPasteboard.general.string = link } }
+                        await MainActor.run { label = "" }
                     }
-                    label = ""
                 }.disabled(loading || (!isMRTT && hashes.isEmpty))
             }
         }

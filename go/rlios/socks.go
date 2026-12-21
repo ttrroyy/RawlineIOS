@@ -27,7 +27,13 @@ func serveSOCKS(ctx context.Context, listener net.Listener, user, pass string, d
 		if err != nil {
 			return
 		}
+		if socksTCPLive.Add(1) > socksTCPAll {
+			socksTCPLive.Add(-1)
+			_ = conn.Close()
+			continue
+		}
 		go func() {
+			defer socksTCPLive.Add(-1)
 			defer conn.Close()
 			_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 			target, udp, err := socksHandshake(conn, user, pass)
@@ -52,8 +58,8 @@ func serveSOCKS(ctx context.Context, listener net.Listener, user, pass string, d
 			}
 			_ = conn.SetDeadline(time.Time{})
 			done := make(chan struct{}, 2)
-			go func() { _, _ = io.Copy(remote, conn); closeWrite(remote); done <- struct{}{} }()
-			go func() { _, _ = io.Copy(conn, remote); closeWrite(conn); done <- struct{}{} }()
+			go func() { socksCopy(remote, conn); closeWrite(remote); done <- struct{}{} }()
+			go func() { socksCopy(conn, remote); closeWrite(conn); done <- struct{}{} }()
 			select {
 			case <-done:
 				// One side closed its writing half: the other gets a while to finish, not forever.
@@ -69,6 +75,21 @@ func serveSOCKS(ctx context.Context, listener net.Listener, user, pass string, d
 }
 
 const socksHalfCloseWait = 2 * time.Minute
+
+// socksTCPAll bounds the bridge's TCP connections; each holds two copy buffers and its goroutines.
+const socksTCPAll = 512
+
+var socksTCPLive atomic.Int32
+
+var socksBuffers = sync.Pool{New: func() any { b := make([]byte, 16<<10); return &b }}
+
+// socksCopy is io.Copy with a pooled buffer half io.Copy's size (it lives in the extension's 50 MB).
+func socksCopy(dst io.Writer, src io.Reader) {
+	b := socksBuffers.Get().(*[]byte)
+	defer socksBuffers.Put(b)
+	// The wrappers hide ReadFrom and WriteTo, which would take a buffer of their own.
+	_, _ = io.CopyBuffer(struct{ io.Writer }{dst}, struct{ io.Reader }{src}, *b)
+}
 
 // socksUDP relays an UDP ASSOCIATE while its TCP connection lives: datagrams from the client's loopback
 // address go out through dial("udp", target), one socket per target, and replies come back with the
@@ -116,9 +137,19 @@ func socksUDP(ctx context.Context, control net.Conn, dial func(context.Context, 
 		client  *net.UDPAddr
 		targets = map[string]*udpTarget{}
 	)
+	// unqueue gives up a target's waiting datagrams (under mu).
+	unqueue := func(t *udpTarget) [][]byte {
+		pending := t.pending
+		t.pending = nil
+		for _, p := range pending {
+			socksUDPQueued.Add(-int64(len(p)))
+		}
+		return pending
+	}
 	defer func() {
 		mu.Lock()
 		for _, t := range targets {
+			unqueue(t)
 			if t.conn != nil {
 				_ = t.conn.Close()
 			}
@@ -137,6 +168,7 @@ func socksUDP(ctx context.Context, control net.Conn, dial func(context.Context, 
 				delete(targets, target)
 				socksUDPLive.Add(-1)
 			}
+			unqueue(t)
 			mu.Unlock()
 			if remote != nil {
 				_ = remote.Close()
@@ -144,8 +176,7 @@ func socksUDP(ctx context.Context, control net.Conn, dial func(context.Context, 
 			return
 		}
 		t.conn = remote
-		pending := t.pending
-		t.pending = nil
+		pending := unqueue(t)
 		mu.Unlock()
 		for _, p := range pending {
 			_, _ = remote.Write(p)
@@ -210,7 +241,11 @@ func socksUDP(ctx context.Context, control net.Conn, dial func(context.Context, 
 		t.last = time.Now()
 		conn := t.conn
 		if conn == nil && len(t.pending) < 8 {
-			t.pending = append(t.pending, append([]byte(nil), payload...))
+			if socksUDPQueued.Add(int64(len(payload))) <= socksUDPAllQueued {
+				t.pending = append(t.pending, append([]byte(nil), payload...))
+			} else {
+				socksUDPQueued.Add(-int64(len(payload)))
+			}
 		}
 		mu.Unlock()
 		if conn != nil {
@@ -230,7 +265,10 @@ const (
 	socksUDPDatagram   = 16 << 10
 	socksUDPAllTargets = 192
 	socksUDPAllAssocs  = 128
+	socksUDPAllQueued  = 1 << 20 // bytes waiting for their targets' dials, all associations together
 )
+
+var socksUDPQueued atomic.Int64
 
 var socksUDPLive, socksUDPAssocLive atomic.Int32
 

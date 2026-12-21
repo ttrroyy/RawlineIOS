@@ -265,6 +265,28 @@ extension View {
     }
 }
 
+/// Files that come in or go out through the temporary folder: backups, account profiles, logs.
+enum TransferFile {
+    /// Exports hold keys and tokens. Sharing may still read the file after the sheet closes, so it goes an hour
+    /// later, the next time the app comes forward.
+    static func sweep() {
+        let manager = FileManager.default
+        let files = (try? manager.contentsOfDirectory(at: manager.temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.lowercased().contains("rawline") {
+            let written = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if written < Date().addingTimeInterval(-3600) { try? manager.removeItem(at: file) }
+        }
+    }
+
+    /// The text of a picked or opened file, refused before it is read when it is too big to be one.
+    static func text(_ url: URL, limit: Int = 16 << 20) throws -> String {
+        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit {
+            throw VKError(String(localized: "Файл слишком большой"))
+        }
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+}
+
 struct ShareTarget: Identifiable {
     let url: URL
     var id: String { url.path }

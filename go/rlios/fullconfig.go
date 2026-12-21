@@ -129,6 +129,9 @@ func fullConfigRun(p Profile, settings Settings) (RunConfig, error) {
 	if log, ok := core["log"].(map[string]any); ok {
 		delete(log, "output")
 	}
+	if _, ok := core["experimental"].(map[string]any); !ok && settings.Stats && settings.APISecret != "" {
+		core["experimental"] = map[string]any{} // the statistics screen's API goes in it below
+	}
 	if exp, ok := core["experimental"].(map[string]any); ok {
 		delete(exp, "clash_api")
 		if api, ok := exp["v2ray_api"].(map[string]any); ok && str(api["listen"]) != "" {

@@ -55,6 +55,11 @@ final class VKAccountStore: ObservableObject {
         session = next
     }
 
+    /// Puts back what an import that failed half way had replaced.
+    func restore(_ previous: Session?) {
+        if Self.write(previous, account) == errSecSuccess { session = previous }
+    }
+
     /// Removes the account; false (and the account stays shown) when the Keychain refused, so it does not
     /// come back after a restart unannounced.
     @discardableResult
@@ -117,7 +122,7 @@ struct VKAccountsView: View {
                                 .font(.footnote).foregroundStyle(session.expires > Date() ? Color.secondary : Color.red)
                         }
                         .swipeActions {
-                            Button("Удалить", role: .destructive) { store.unlink(); refresh += 1 }
+                            Button("Удалить", role: .destructive) { AccountImportInbox.shared.removed(store.unlink()); refresh += 1 }
                         }
                     }
                 }

@@ -2,12 +2,14 @@ package rlios
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -42,7 +44,7 @@ func vlessEngineXray(q url.Values, realityToXray bool) bool {
 	security := strings.ToLower(strings.TrimSpace(q.Get("security")))
 	xrayOnly := q.Has("fm") || q.Has("finalmask") || q.Has("vcn") || q.Has("cs") ||
 		strings.EqualFold(strings.TrimSpace(q.Get("flow")), "xtls-rprx-vision-udp443") ||
-		(encryption != "" && encryption != "none") ||
+		(encryption != "" && !strings.EqualFold(encryption, "none")) ||
 		q.Get("extra") != "" ||
 		(security == "reality" && strings.TrimSpace(q.Get("pqv")) != "")
 	if transport != "" && !xrayNetworks[transport] {
@@ -98,11 +100,11 @@ func withEngineOfLink(p Profile) Profile {
 // xrayVLESSOutbound builds the Xray outbound for a VLESS share link (Xray's own link format).
 func xrayVLESSOutbound(u *url.URL, q url.Values, server string, port int) (map[string]any, error) {
 	encryption := q.Get("encryption")
-	if encryption == "" {
+	if encryption = strings.TrimSpace(encryption); encryption == "" || strings.EqualFold(encryption, "none") {
 		encryption = "none"
 	}
 	settings := map[string]any{"address": server, "port": port, "id": u.User.Username(), "encryption": encryption}
-	if flow := q.Get("flow"); flow != "" && flow != "none" {
+	if flow := vlessFlow(q.Get("flow")); flow != "" {
 		settings["flow"] = flow
 	}
 	stream, err := xrayStreamSettings(q, server)
@@ -159,6 +161,14 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		stream["xhttpSettings"] = x
 	case "ws":
 		w := map[string]any{}
+		if ed := q.Get("ed"); ed != "" && ed != "0" && !strings.Contains(path, "ed=") {
+			// Xray reads the early data's size from the path.
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&"
+			}
+			path = firstNonEmpty(path, "/") + sep + "ed=" + url.QueryEscape(ed)
+		}
 		if path != "" {
 			w["path"] = path
 		}
@@ -186,23 +196,29 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		stream["grpcSettings"] = g
 	case "kcp":
 		k := map[string]any{}
-		if seed := q.Get("seed"); seed != "" {
-			k["seed"] = seed
-		}
-		if ht := q.Get("headerType"); ht != "" && ht != "none" {
-			k["header"] = map[string]any{"type": ht}
+		for _, name := range []string{"mtu", "tti"} {
+			n, err := strconv.Atoi(strings.TrimSpace(q.Get(name)))
+			if err == nil && (name == "mtu" && n >= 576 && n <= 1460 || name == "tti" && n >= 10 && n <= 1000) {
+				k[name] = n
+			}
 		}
 		stream["kcpSettings"] = k
 	case "xdrive":
-		return nil, errors.New("XDRIVE links need the profile editor (stage 2b)")
+		return nil, errors.New("XDRIVE has no share link: use the profile editor")
+	default:
+		return nil, fmt.Errorf("transport %q is not supported by Xray", network)
 	}
 
-	security := strings.ToLower(q.Get("security"))
+	security := linkSecurity(q)
+	switch security {
+	case "true", "1", "xtls":
+		security = "tls"
+	}
 	sni := first(q, "sni", "peer", "serverName")
 	if sni == "" && net.ParseIP(server) == nil && security != "" && security != "none" {
 		sni = server
 	}
-	fp := q.Get("fp")
+	fp := xrayFingerprint(q.Get("fp"))
 	switch security {
 	case "tls":
 		t := map[string]any{}
@@ -221,16 +237,27 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		if vcn := q.Get("vcn"); vcn != "" {
 			t["verifyPeerCertByName"] = vcn
 		}
-		if ech := q.Get("ech"); ech != "" {
+		if ech := strings.TrimSpace(q.Get("ech")); ech != "" && ech != "0" && !strings.EqualFold(ech, "false") {
 			t["echConfigList"] = ech
+		}
+		if cs := strings.ReplaceAll(q.Get("cs"), ",", ":"); cs != "" {
+			t["cipherSuites"] = cs
+		}
+		var pins []string
+		for _, pin := range certificatePins(first(q, "pcs", "pinSHA256")) {
+			raw, _ := base64.StdEncoding.DecodeString(pin)
+			pins = append(pins, hex.EncodeToString(raw))
+		}
+		if len(pins) > 0 {
+			t["pinnedPeerCertSha256"] = strings.Join(pins, ",")
 		}
 		stream["security"] = "tls"
 		stream["tlsSettings"] = t
 	case "reality":
-		if fp == "" {
+		if fp == "" || fp == "unsafe" || fp == "hellogolang" {
 			fp = "chrome"
 		}
-		r := map[string]any{"publicKey": first(q, "pbk", "publicKey"), "fingerprint": fp}
+		r := map[string]any{"publicKey": realityKey(q), "fingerprint": fp}
 		if sni != "" {
 			r["serverName"] = sni
 		}
@@ -253,7 +280,64 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		}
 		stream["finalmask"] = m
 	}
+	if network == "kcp" {
+		if err := kcpLegacyMasks(stream, q.Get("headerType"), q.Get("seed")); err != nil {
+			return nil, err
+		}
+	}
 	return stream, nil
+}
+
+// xrayFingerprint is fp for Xray; "none" (not one of its names) is no fingerprint.
+func xrayFingerprint(raw string) string {
+	fp := strings.ToLower(strings.TrimSpace(raw))
+	if singBoxFingerprints[fp] || strings.HasPrefix(fp, "hello") || fp == "unsafe" || fp == "randomizednoalpn" {
+		return fp
+	}
+	return ""
+}
+
+// kcpLegacyMasks carries an mKCP link's seed and header type into finalmask, where Xray has them now: its
+// kcpSettings still parse both and use neither (RawlineMobile's xrayKcpLegacyMasks).
+func kcpLegacyMasks(stream map[string]any, header, seed string) error {
+	header = strings.ToLower(strings.TrimSpace(header))
+	switch header {
+	case "", "none":
+		header = ""
+	case "wechat-video":
+		header = "wechat"
+	case "dns", "dtls", "srtp", "utp", "wireguard":
+	default:
+		return fmt.Errorf("mKCP header %q is not supported", header)
+	}
+	if header == "" && seed == "" {
+		return nil
+	}
+	mask, _ := stream["finalmask"].(map[string]any)
+	if mask == nil {
+		mask = map[string]any{}
+	}
+	udp, _ := mask["udp"].([]any)
+	at := len(udp)
+	for i, m := range udp {
+		switch entry, _ := m.(map[string]any); entry["type"] {
+		case "mkcp-legacy":
+			return nil
+		case "xdns": // stays the last one
+			at = min(at, i)
+		}
+	}
+	cipher := map[string]any{"type": "mkcp-legacy"}
+	if seed != "" {
+		cipher["settings"] = map[string]any{"value": seed}
+	}
+	masks := append(append([]any{}, udp[:at]...), cipher)
+	if header != "" {
+		masks = append(masks, map[string]any{"type": "mkcp-legacy", "settings": map[string]any{"header": header}})
+	}
+	mask["udp"] = append(masks, udp[at:]...)
+	stream["finalmask"] = mask
+	return nil
 }
 
 func randomAuth() string {

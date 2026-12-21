@@ -467,6 +467,15 @@ func qwdttInstallFailure(exit int, output string) string {
 }
 
 // safeQwdttServer: a qWDTT server built for wdtt0 and /etc/wdtt, not the old wg0 one.
+// clip cuts text to at most n bytes without splitting a letter: gomobile hands Swift nothing at all for a
+// string that is not valid UTF-8, and the error would vanish.
+func clip(text string, n int) string {
+	if len(text) > n {
+		text = text[:n]
+	}
+	return strings.ToValidUTF8(text, "")
+}
+
 func safeQwdttServer(b []byte) bool {
 	s := string(b)
 	return !strings.Contains(s, "/etc/wireguard") && (!strings.Contains(s, "wg0") || strings.Contains(s, "wdtt0"))
@@ -486,9 +495,7 @@ func csqttDeployFailure(exit int, output string) string {
 		if l = strings.TrimSpace(l); strings.HasPrefix(l, "CSQTT_DEPLOY_ERROR|") {
 			if p := strings.SplitN(l, "|", 3); len(p) == 3 {
 				detail = p[2]
-				if len(detail) > 360 {
-					detail = detail[:360]
-				}
+				detail = clip(detail, 360)
 			}
 		}
 	}
@@ -640,9 +647,7 @@ func mrttFailure(output string) string {
 	if reason == "" {
 		reason = "Установщик не подтвердил запуск MRTT"
 	}
-	if len(reason) > 360 {
-		reason = reason[:360]
-	}
+	reason = clip(reason, 360)
 	if hasLine(output, "MRTT_DEPLOY_CLEANUP_FAILED") {
 		reason += ". Частичную установку убрать не удалось: проверьте службы mrtt и mdtt на VPS"
 	}

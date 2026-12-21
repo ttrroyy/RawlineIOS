@@ -131,13 +131,15 @@ struct MRTTSubscriptionCreateView: View {
         nodes = all.filter { $0["id"] == main["id"] } + all.filter { $0["id"] != main["id"] }
         for node in nodes {
             let json = DeployStore.json(node)
-            let list: [String] = await Task.detached {
+            let (list, failure): ([String], String?) = await Task.detached {
                 var error: NSError?
                 let raw = RliosAdminList(json, &error)
+                if let error { return ([], error.localizedDescription) }
                 let rows = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [[String: Any]] ?? []
-                return rows.compactMap { $0["password"] as? String }
+                return (rows.compactMap { $0["password"] as? String }, nil)
             }.value
             accesses[node["id"] ?? ""] = list
+            if let failure { error = "\(node["host"] ?? ""): \(failure)" }
         }
     }
 

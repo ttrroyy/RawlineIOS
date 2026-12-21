@@ -96,11 +96,17 @@ final class ServerTestsModel: ObservableObject {
                 self?.poll?.cancel()
             })
         speedCallback = callback
-        var error: NSError?
-        if !RliosSpeedTest("[" + profile.json + "]", settings, upload, callback, &error) {
-            speedRunning = false
-            speedResult = Speed(error: error?.localizedDescription ?? "")
-            return
+        let (server, upload) = ("[" + profile.json + "]", self.upload)
+        // Off the main thread: a native transport takes a while to start.
+        Task.detached { [weak self] in
+            var error: NSError?
+            guard !RliosSpeedTest(server, settings, upload, callback, &error) else { return }
+            let text = error?.localizedDescription ?? ""
+            await MainActor.run {
+                self?.speedRunning = false
+                self?.speedCallback = nil
+                self?.speedResult = Speed(error: text)
+            }
         }
         poll = Task { [weak self] in
             while !Task.isCancelled {
@@ -143,10 +149,16 @@ final class ServerTestsModel: ObservableObject {
                 self?.serviceCallback = nil
             })
         serviceCallback = callback
-        var error: NSError?
-        if !RliosServiceTest("[" + profile.json + "]", settings, callback, &error) {
-            serviceRunning = false
-            serviceError = error?.localizedDescription
+        let server = "[" + profile.json + "]"
+        Task.detached { [weak self] in
+            var error: NSError?
+            guard !RliosServiceTest(server, settings, callback, &error) else { return }
+            let text = error?.localizedDescription
+            await MainActor.run {
+                self?.serviceRunning = false
+                self?.serviceCallback = nil
+                self?.serviceError = text
+            }
         }
     }
 }

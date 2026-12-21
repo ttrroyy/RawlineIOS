@@ -129,6 +129,12 @@ func clashList(m map[string]any, key string) []string {
 func clashLink(p map[string]any) (string, error) {
 	typ := strings.ToLower(clashString(p, "type"))
 	server, port := clashString(p, "server"), clashString(p, "port")
+	ports := strings.Join(clashList(p, "ports"), ",")
+	if port == "" { // a port-hopping server may name its ranges only
+		if hop := hopPorts(firstNonEmpty(ports, clashString(p, "port-range"))); len(hop) > 0 {
+			port, _, _ = strings.Cut(hop[0], ":")
+		}
+	}
 	if server == "" || port == "" {
 		return "", fmt.Errorf("clash %s: no server", typ)
 	}
@@ -148,6 +154,15 @@ func clashLink(p map[string]any) (string, error) {
 	}
 	if alpn := clashList(p, "alpn"); len(alpn) > 0 {
 		q.Set("alpn", strings.Join(alpn, ","))
+	}
+	if pin := clashString(p, "fingerprint"); pin != "" {
+		q.Set("pcs", pin)
+	}
+	if clashBool(p, "disable-sni") {
+		q.Set("disable_sni", "1")
+	}
+	if ech := clashObj(p, "ech-opts"); clashBool(ech, "enable") {
+		q.Set("ech", firstNonEmpty(clashString(ech, "config"), "1"))
 	}
 	reality := clashObj(p, "reality-opts")
 	if pbk := clashString(reality, "public-key"); pbk != "" {
@@ -200,7 +215,11 @@ func clashLink(p map[string]any) (string, error) {
 		v := map[string]any{"v": "2", "ps": clashString(p, "name"), "add": strings.Trim(server, "[]"), "port": port,
 			"id": clashString(p, "uuid"), "aid": clashString(p, "alterId"), "scy": firstNonEmpty(clashString(p, "cipher"), "auto"),
 			"net": firstNonEmpty(q.Get("type"), "tcp"), "path": q.Get("path"), "host": q.Get("host"),
-			"sni": q.Get("sni"), "alpn": q.Get("alpn"), "fp": q.Get("fp")}
+			"sni": q.Get("sni"), "alpn": q.Get("alpn"), "fp": q.Get("fp"), "allowInsecure": q.Get("allowInsecure"),
+			"type": q.Get("headerType")}
+		if ed := q.Get("ed"); ed != "" {
+			v["path"] = firstNonEmpty(q.Get("path"), "/") + "?ed=" + ed
+		}
 		if q.Get("type") == "grpc" {
 			v["path"] = q.Get("serviceName")
 		}
@@ -214,6 +233,9 @@ func clashLink(p map[string]any) (string, error) {
 		if flow := clashString(p, "flow"); flow != "" {
 			q.Set("flow", flow)
 		}
+		if pe := clashString(p, "packet-encoding"); pe != "" {
+			q.Set("packetEncoding", pe)
+		}
 		return "vless://" + user(clashString(p, "uuid")) + "@" + host + "?" + queryString(q) + frag, nil
 	case "trojan":
 		if q.Get("security") == "" {
@@ -225,11 +247,36 @@ func clashLink(p map[string]any) (string, error) {
 			q.Set("obfs", obfs)
 			q.Set("obfs-password", clashString(p, "obfs-password"))
 		}
-		if ports := clashString(p, "ports"); ports != "" && !strings.Contains(ports, ",") {
-			host = net.JoinHostPort(strings.Trim(server, "[]"), ports)
-		}
+		clashHysteria(p, q, ports)
 		return "hysteria2://" + user(clashString(p, "password", "auth")) + "@" + host + "/?" + queryString(q) + frag, nil
+	case "hysteria":
+		clashHysteria(p, q, ports)
+		q.Set("protocol", clashString(p, "protocol"))
+		q.Set("auth", clashString(p, "auth-str", "auth_str"))
+		q.Set("obfsParam", clashString(p, "obfs"))
+		return "hysteria://" + host + "?" + queryString(q) + frag, nil
+	case "mieru":
+		mq := url.Values{"protocol": {firstNonEmpty(clashString(p, "transport"), "TCP")}}
+		if r := clashString(p, "port-range"); r != "" {
+			mq.Set("port", r)
+		} else {
+			mq.Set("port", port)
+		}
+		if m := clashString(p, "multiplexing"); m != "" {
+			mq.Set("multiplexing", m)
+		}
+		return "mierus://" + url.UserPassword(clashString(p, "username"), clashString(p, "password")).String() + "@" +
+			strings.TrimSuffix(net.JoinHostPort(strings.Trim(server, "[]"), ""), ":") + "?" + queryString(mq) + frag, nil
 	case "tuic":
+		if clashBool(p, "reduce-rtt") {
+			q.Set("reduce_rtt", "1")
+		}
+		if clashBool(p, "udp-over-stream") {
+			q.Set("udp_over_stream", "true")
+		}
+		if ms := clashString(p, "heartbeat-interval"); ms != "" {
+			q.Set("heartbeat", ms+"ms")
+		}
 		q.Set("congestion_control", firstNonEmpty(clashString(p, "congestion-controller"), "bbr"))
 		if m := clashString(p, "udp-relay-mode"); m != "" {
 			q.Set("udp_relay_mode", m)
@@ -244,8 +291,17 @@ func clashLink(p map[string]any) (string, error) {
 		if u := clashString(p, "username"); u != "" {
 			auth = url.UserPassword(u, clashString(p, "password")).String() + "@"
 		}
+		if scheme == "https" {
+			return scheme + "://" + auth + host + "?" + queryString(q) + frag, nil
+		}
 		return scheme + "://" + auth + host + frag, nil
 	case "anytls":
+		for from, to := range map[string]string{"idle-session-check-interval": "idle_session_check_interval",
+			"idle-session-timeout": "idle_session_timeout", "min-idle-session": "min_idle_session"} {
+			if v := clashString(p, from); v != "" {
+				q.Set(to, v)
+			}
+		}
 		return "anytls://" + user(clashString(p, "password")) + "@" + host + "?" + queryString(q) + frag, nil
 	case "wireguard":
 		wq := url.Values{}
@@ -296,6 +352,21 @@ func clashLink(p map[string]any) (string, error) {
 	return "", fmt.Errorf("clash type %q is not supported", typ)
 }
 
+// clashHysteria is what both Hysteria versions share: port hopping and the rates ("100 Mbps").
+func clashHysteria(p map[string]any, q url.Values, ports string) {
+	if ports != "" {
+		q.Set("mport", ports)
+	}
+	if hop := clashString(p, "hop-interval"); hop != "" {
+		q.Set("hop_interval", hop)
+	}
+	for from, to := range map[string]string{"up": "upmbps", "down": "downmbps"} {
+		if v := clashString(p, from); v != "" {
+			q.Set(to, v)
+		}
+	}
+}
+
 // clashTransport maps network + ws/grpc/h2/http/xhttp opts to share-link parameters.
 func clashTransport(p map[string]any, q url.Values) {
 	network := strings.ToLower(clashString(p, "network"))
@@ -311,6 +382,9 @@ func clashTransport(p map[string]any, q url.Values) {
 		}
 		if ed := clashString(ws, "max-early-data"); ed != "" && ed != "0" {
 			q.Set("ed", ed)
+			if h := clashString(ws, "early-data-header-name"); h != "" {
+				q.Set("early_data_header_name", h)
+			}
 		}
 		if clashBool(ws, "v2ray-http-upgrade") {
 			q.Set("type", "httpupgrade")

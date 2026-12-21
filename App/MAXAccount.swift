@@ -97,7 +97,7 @@ struct MAXAccountView: View {
                     if let binding = account.bindings[slot] {
                         Text("«Мессенджер, который ловит даже на парковке» \(slot): группа \(binding.group)")
                             .swipeActions {
-                                Button("Удалить", role: .destructive) { account.unlink(slot: slot) }
+                                Button("Удалить", role: .destructive) { AccountImportInbox.shared.removed(account.unlink(slot: slot)) }
                             }
                     }
                 }

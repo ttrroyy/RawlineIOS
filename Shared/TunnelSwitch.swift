@@ -25,6 +25,8 @@ enum TunnelSwitch {
             if !manager.isEnabled {
                 manager.isEnabled = true
                 try await manager.saveToPreferences()
+                // Starting right after a save without reading it back fails with "configuration is stale".
+                try await manager.loadFromPreferences()
             }
             try manager.connection.startVPNTunnel()
         } else {

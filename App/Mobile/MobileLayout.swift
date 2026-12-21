@@ -240,7 +240,9 @@ struct LayoutMiniature: View {
     }
 
     private var screen: CGSize {
-        let bounds = UIScreen.main.bounds.size
+        // The app's own window: in Split View it is narrower than the screen.
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+        let bounds = (window?.bounds ?? UIScreen.main.bounds).size
         return CGSize(width: bounds.width, height: max(bounds.height, wide ? 440 : 620))
     }
 

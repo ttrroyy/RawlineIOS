@@ -379,6 +379,8 @@ struct OrbButton: View {
     @State private var pressed = false
     @State private var inside = false
     @State private var moved = false
+    /// True only while a finger is down: a touch the system takes away (an alert, a call) ends without onEnded.
+    @GestureState private var touching = false
 
     var body: some View {
         GeometryReader { box in
@@ -386,6 +388,7 @@ struct OrbButton: View {
                 .contentShape(Circle())
                 // Alongside the scroll view's own pan: a finger that moves off is a scroll, not a press.
                 .simultaneousGesture(DragGesture(minimumDistance: 0)
+                    .updating($touching) { _, state, _ in state = true }
                     .onChanged { value in
                         guard enabled else { return }
                         // Only a touch on the disc presses it (RawlineMobile: 1.35 of its radius).
@@ -402,6 +405,9 @@ struct OrbButton: View {
                         moved = false
                         if act { action() }
                     })
+                .onChange(of: touching) { down in
+                    if !down { pressed = false; moved = false }
+                }
         }
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)

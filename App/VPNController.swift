@@ -12,6 +12,12 @@ final class VPNController: ObservableObject {
     @MainActor static var tunnelProfileJSON: String?
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
+    /// A start asked for here that has neither come up nor failed yet, and whether iOS has taken it: a
+    /// "disconnected" seen before that belongs to the tunnel that ran earlier.
+    private var launching = false
+    private var launched = false
+    /// The server the running tunnel was started with, for an app opened again while it runs.
+    private static let runningKey = "running-profile"
 
     init() {
         Task { await load() }
@@ -23,6 +29,9 @@ final class VPNController: ObservableObject {
             manager = managers.first
             observe()
             status = manager?.connection.status ?? .invalid
+            if isActive, Self.tunnelProfileJSON == nil, let id = UserDefaults.standard.string(forKey: Self.runningKey) {
+                Self.tunnelProfileJSON = ProfileStore.shared.db.profiles.first { $0.id.uuidString == id }?.json
+            }
         } catch {
             lastError = error.localizedDescription
         }
@@ -33,9 +42,40 @@ final class VPNController: ObservableObject {
         guard let connection = manager?.connection else { return }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: connection, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.status = connection.status
+                self?.statusChanged(connection)
                 WidgetCenter.shared.reloadAllTimelines()
             }
+        }
+    }
+
+    private func statusChanged(_ connection: NEVPNConnection) {
+        status = connection.status
+        switch status {
+        case .connected:
+            launching = false
+        case .disconnected, .invalid:
+            guard !launching || launched else { return }
+            // Down for whatever reason (the start failed, iOS or the user in Settings stopped it): no server's
+            // session is held any more, and a reason, if there is one, goes on the home screen.
+            let byApp = Self.tunnelProfileJSON == nil
+            launching = false
+            Self.tunnelProfileJSON = nil
+            guard !byApp else { return }
+            if let text = try? String(contentsOf: AppGroup.startErrorFile, encoding: .utf8), !text.isEmpty {
+                try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
+                lastError = text
+                return
+            }
+            let mine = switchGeneration
+            connection.fetchLastDisconnectError { [weak self] error in
+                guard let text = error?.localizedDescription else { return }
+                Task { @MainActor in
+                    guard let self, self.switchGeneration == mine, !self.isActive, self.lastError == nil else { return }
+                    self.lastError = text
+                }
+            }
+        default:
+            break
         }
     }
 
@@ -62,7 +102,10 @@ final class VPNController: ObservableObject {
         switchGeneration += 1
         let mine = switchGeneration
         Self.tunnelProfileJSON = profile.json
+        launching = true
+        launched = false
         lastError = nil
+        try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
         do {
             var settings = settings
             if settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
@@ -106,23 +149,21 @@ final class VPNController: ObservableObject {
             let manager = try await prepareManager()
             guard mine == switchGeneration else { return }
             try manager.connection.startVPNTunnel()
+            launched = true
+            UserDefaults.standard.set(profile.id.uuidString, forKey: Self.runningKey)
         } catch {
+            // One that a newer connect or a disconnect superseded has nothing to say.
+            guard mine == switchGeneration else { return }
+            launching = false
+            Self.tunnelProfileJSON = nil
             lastError = error.localizedDescription
         }
     }
 
     /// Footprint of the extension against its ~50 MB jetsam budget, for the home screen.
     func memoryStatus() async -> TunnelMemory? {
-        guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else { return nil }
-        return await withCheckedContinuation { continuation in
-            do {
-                try session.sendProviderMessage(Data("memory".utf8)) { data in
-                    continuation.resume(returning: data.flatMap { try? JSONDecoder().decode(TunnelMemory.self, from: $0) })
-                }
-            } catch {
-                continuation.resume(returning: nil)
-            }
-        }
+        guard status == .connected, let data = await message("memory") else { return nil }
+        return try? JSONDecoder().decode(TunnelMemory.self, from: data)
     }
 
     /// The native transports' state (RawlineMobile's NativeTransportHealth stages) for the home screen.
@@ -165,10 +206,13 @@ final class VPNController: ObservableObject {
         guard status == .connected || status == .connecting || status == .reasserting,
               let session = manager?.connection as? NETunnelProviderSession else { return nil }
         return await withCheckedContinuation { continuation in
+            // An extension that iOS ends meanwhile never answers: the caller gets nil after a while.
+            let reply = OneReply(continuation)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { reply.send(nil) }
             do {
-                try session.sendProviderMessage(Data(text.utf8)) { continuation.resume(returning: $0) }
+                try session.sendProviderMessage(Data(text.utf8)) { reply.send($0) }
             } catch {
-                continuation.resume(returning: nil)
+                reply.send(nil)
             }
         }
     }
@@ -186,7 +230,11 @@ final class VPNController: ObservableObject {
             try? await Task.sleep(nanoseconds: 100_000_000)
             if mine != switchGeneration { return }
         }
-        guard mine == switchGeneration, status == .disconnected || status == .invalid else { return }
+        guard mine == switchGeneration else { return }
+        guard status == .disconnected || status == .invalid else {
+            lastError = String(localized: "Прежнее подключение не завершилось вовремя. Подключитесь ещё раз.")
+            return
+        }
         await connect(profile: profile, settings: settings)
     }
 
@@ -252,6 +300,22 @@ final class VPNController: ObservableObject {
 
     var isActive: Bool {
         [.connected, .connecting, .reasserting].contains(status)
+    }
+}
+
+/// A continuation answered once: by the extension or by the deadline, whichever is first.
+private final class OneReply: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data?, Never>?
+
+    init(_ continuation: CheckedContinuation<Data?, Never>) { self.continuation = continuation }
+
+    func send(_ data: Data?) {
+        lock.lock()
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(returning: data)
     }
 }
 

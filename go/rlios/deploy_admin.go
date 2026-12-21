@@ -95,7 +95,7 @@ func newAdminClient(serverJSON string) (*adminClient, error) {
 		},
 	}
 	transport := &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: false, ResponseHeaderTimeout: 15 * time.Second}
-	c := &adminClient{s: s, closer: func() {}}
+	c := &adminClient{s: s, closer: transport.CloseIdleConnections}
 	host := strings.Trim(s["host"], "[]")
 	if s["kind"] == "mrtt" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -111,7 +111,7 @@ func newAdminClient(serverJSON string) (*adminClient, error) {
 		transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 			return r.client.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		}
-		c.closer = func() { _ = r.client.Close(); cancel() }
+		c.closer = func() { transport.CloseIdleConnections(); _ = r.client.Close(); cancel() }
 	}
 	c.base = "https://" + net.JoinHostPort(host, strconv.Itoa(port))
 	c.http = &http.Client{Transport: transport, Timeout: 30 * time.Second,
@@ -139,16 +139,30 @@ func (c *adminClient) call(path string, form url.Values) (map[string]any, error)
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	var out map[string]any
-	_ = json.Unmarshal(body, &out)
-	if resp.StatusCode/100 != 2 {
-		if msg, _ := out["error"].(string); msg != "" {
-			return nil, errors.New(msg)
-		}
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	return adminAnswer(resp)
+}
+
+// adminAnswer reads an admin reply: an object, or nothing at all, which is a plain "done". Anything else (a
+// proxy's page, a cut reply) is an error, or the app would report a change the server never made.
+func adminAnswer(resp *http.Response) (map[string]any, error) {
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	out := map[string]any{}
+	var parseErr error
+	if len(bytes.TrimSpace(body)) > 0 {
+		parseErr = json.Unmarshal(body, &out)
 	}
-	if out == nil {
+	if msg, _ := out["error"].(string); msg != "" {
+		return nil, errors.New(strings.ToValidUTF8(msg, ""))
+	}
+	switch {
+	case resp.StatusCode/100 != 2:
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	case readErr != nil:
+		return nil, readErr
+	case parseErr != nil:
+		return nil, errors.New("сервер ответил не в том формате")
+	}
+	if out == nil { // the body was "null"
 		out = map[string]any{}
 	}
 	return out, nil
@@ -171,19 +185,7 @@ func (c *adminClient) callJSON(path string, body map[string]any) (map[string]any
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	if resp.StatusCode/100 != 2 {
-		if msg, _ := out["error"].(string); msg != "" {
-			return nil, errors.New(msg)
-		}
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	if out == nil {
-		out = map[string]any{}
-	}
-	return out, nil
+	return adminAnswer(resp)
 }
 
 // nodeAddress is the server's admin endpoint as other nodes of a subscription reach it (QwdttAdmin.nodeAddress).

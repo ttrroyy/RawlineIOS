@@ -99,7 +99,7 @@ func parseJuicity(link string) (Profile, error) {
 	if pin := strings.TrimSpace(q.Get("pinned_certchain_sha256")); pin != "" {
 		out["pinned_certchain_sha256"] = pin
 	}
-	out["tls"] = tlsOptions(q, server, true)
+	out["tls"] = quicTLSOptions(q, server)
 	return Profile{Name: fragmentName(link, ""), Type: "juicity", Outbound: out}, nil
 }
 
@@ -281,6 +281,10 @@ func parseTrustTunnel(link string) (Profile, error) {
 			out[k] = v
 		}
 	}
-	out["tls"] = tlsOptions(q, server, true)
+	if out["quic"] == true {
+		out["tls"] = quicTLSOptions(q, server)
+	} else {
+		out["tls"] = tlsOptions(q, server, true)
+	}
 	return Profile{Name: fragmentName(link, ""), Type: "trusttunnel", Outbound: out}, nil
 }

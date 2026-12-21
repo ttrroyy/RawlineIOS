@@ -137,6 +137,9 @@ func (c *aivpnCarrier) Start(ctx context.Context, spec CarrierSpec, log func(str
 		_ = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_SNDBUF, 1<<20)
 		_ = syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_RCVBUF, 1<<20)
 	}
+	// Non-blocking, so that os.File polls it: closing it then ends the reader, which would otherwise stay in
+	// read(2) with its thread for the life of the process.
+	_ = syscall.SetNonblock(fds[1], true)
 	rust, local := os.NewFile(uintptr(fds[0]), "aivpn-rust"), os.NewFile(uintptr(fds[1]), "aivpn-local")
 	c.files = []*os.File{rust, local}
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", spec.SOCKSPort))
@@ -234,7 +237,8 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 		return
 	case <-ready:
 	case <-time.After(60 * time.Second):
-		log("AIVPN: no handshake in 60 s")
+		// The watchdog starts it over (transportHealth.exited): nothing would answer the bridge otherwise.
+		log("transport stopped: AIVPN: no handshake in 60 s")
 		return
 	}
 	address, err := netip.ParseAddr(key.VPNIP)
@@ -244,7 +248,7 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 		address, err = netip.AddrFrom4(b), nil
 	}
 	if err != nil || !address.Is4() {
-		log("AIVPN: the server gave no VPN address")
+		log("transport stopped: AIVPN: the server gave no VPN address")
 		return
 	}
 	var dns []netip.Addr
@@ -260,7 +264,7 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 	}
 	device, network, err := netstack.CreateNetTUN([]netip.Addr{address}, dns, 1380)
 	if err != nil {
-		log("AIVPN: " + err.Error())
+		log("transport stopped: AIVPN: " + err.Error())
 		return
 	}
 	c.deviceMu.Lock()
@@ -271,6 +275,25 @@ func (c *aivpnCarrier) serve(run context.Context, key aivpnKey, ready chan struc
 	}
 	c.device = device
 	c.deviceMu.Unlock()
+	go func() {
+		// Each new session calls ready again. The stack keeps the address it was made with: another one from
+		// the server means its replies no longer reach it, so the transport starts over.
+		for {
+			select {
+			case <-run.Done():
+				return
+			case <-ready:
+			}
+			if raw := uint32(C.aivpn_get_assigned_vpn_ip()); raw != 0 {
+				var b [4]byte
+				binary.BigEndian.PutUint32(b[:], raw)
+				if netip.AddrFrom4(b) != address {
+					log("transport stopped: AIVPN: the server gave a new VPN address")
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		buf := make([]byte, 1600)
 		for run.Err() == nil {

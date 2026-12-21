@@ -27,6 +27,15 @@ enum KeychainItem {
         return status
     }
 
+    /// The item's data (nil when there is none) and the status: errSecSuccess or errSecItemNotFound when it was read.
+    static func read(_ account: String) -> (Data?, OSStatus) {
+        var search = query(account)
+        search[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(search as CFDictionary, &item)
+        return (item as? Data, status)
+    }
+
     /// The words for a failed save, with its code.
     static func failure(_ status: OSStatus) -> String {
         let reason = SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)"

@@ -26,10 +26,7 @@ func wdttPlusFriendly(raw string) string {
 	}
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
-	if len(last) > 300 {
-		last = last[:300]
-	}
-	return last
+	return clip(last, 300)
 }
 
 // wdttPlusAnswer finds the admin's JSON answer: the last line that is one JSON object.
