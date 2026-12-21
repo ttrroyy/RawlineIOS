@@ -204,7 +204,8 @@ jobs:
           # RawlineMobile's .github/actions/sing-box-dashboard: the dashboard the tunnel's api service serves.
           set -euo pipefail
           mkdir -p Resources/sb-dashboard
-          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages \
+          # One fixed commit of gh-pages, not whatever is there on the day of a signed build.
+          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/b914f8933c8ed311c4fb6a0618921ebc43bc1155 \
             | tar -xz --strip-components=1 -C Resources/sb-dashboard
           find Resources/sb-dashboard -type f -name '.*' -delete
           test -s Resources/sb-dashboard/index.html
@@ -226,6 +227,9 @@ jobs:
           grep -E 'warning: .*\.swift' "$RUNNER_TEMP/xcodebuild.log" | sort -u | head -40 || true
           test -d build/Build/Products/Release-iphoneos/Rawline.app
           test -f build/Build/Products/Release-iphoneos/Rawline.app/PlugIns/RawlineTunnel.appex/RawlineTunnel
+          for d in . PlugIns/RawlineTunnel.appex PlugIns/RawlineWidget.appex; do
+            test -f "build/Build/Products/Release-iphoneos/Rawline.app/$d/PrivacyInfo.xcprivacy"
+          done
           for f in RlCsqtt RlCsqttCompat RlCsqttr RlSlipstream AivpnCore; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
           done

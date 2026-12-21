@@ -39,6 +39,9 @@ targets:
       - path: Resources/Flags
         type: folder
         buildPhase: resources
+      # Apple's privacy manifest: no tracking, no collected data, the "required reason" APIs in use.
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - target: RawlineTunnel
       - target: RawlineWidget
@@ -114,9 +117,11 @@ targets:
               public.mime-type: [application/x-rawline-accounts]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Профиль аккаунтов Rawline
+            CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: [app.rawline.ios.accounts]
           - CFBundleTypeName: JSON
+            CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.json]
         LSSupportsOpeningDocumentsInPlace: false
@@ -138,6 +143,9 @@ targets:
       - Tunnel
       - path: Shared
         excludes: [TunnelSwitch.swift]
+      # Apple's privacy manifest: no tracking, no collected data, the "required reason" APIs in use.
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - framework: Frameworks/RawlineCore.xcframework
         embed: false
@@ -187,6 +195,9 @@ targets:
       - path: Shared/AppGroup.swift
       - path: Shared/Models.swift
       - path: Shared/TunnelSwitch.swift
+      # Apple's privacy manifest: no tracking, no collected data, the "required reason" APIs in use.
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - sdk: NetworkExtension.framework
       - sdk: WidgetKit.framework
