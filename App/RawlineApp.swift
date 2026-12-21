@@ -46,7 +46,8 @@ struct RawlineApp: App {
                         store.message = String(localized: "Не удалось прочитать файл")
                         return
                     }
-                    if AccountImportInbox.isAccountsProfile(text) {
+                    // A .rwlaccounts file is an accounts profile even when broken: the inbox says what is wrong.
+                    if url.pathExtension.lowercased() == "rwlaccounts" || AccountImportInbox.isAccountsProfile(text) {
                         AccountImportInbox.shared.offer(text, delay: 0.3)
                     } else {
                         Task { await store.importText(text) }

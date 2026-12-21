@@ -499,7 +499,8 @@ struct FreeturnClientsView: View {
         let json = self.json
         Task.detached {
             var text: String?
-            var list: [[String: Any]] = []
+            // nil when the request failed: the list on screen stays as it was.
+            var list: [[String: Any]]?
             do {
                 try action()
                 var error: NSError?
@@ -511,7 +512,7 @@ struct FreeturnClientsView: View {
             }
             let result = list, note = text
             await MainActor.run {
-                clients = result
+                if let result { clients = result }
                 message = note
                 loading = false
             }
@@ -631,7 +632,8 @@ struct AdminAccessView: View {
         let json = self.json
         Task.detached {
             var text: String?
-            var list: [[String: Any]] = []
+            // nil when the request failed: the list on screen stays as it was.
+            var list: [[String: Any]]?
             do {
                 try await action()
                 var error: NSError?
@@ -643,7 +645,7 @@ struct AdminAccessView: View {
             }
             let result = list, note = text
             await MainActor.run {
-                accesses = result
+                if let result { accesses = result }
                 message = note
                 loading = false
             }

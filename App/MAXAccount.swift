@@ -39,9 +39,12 @@ final class MAXAccountStore: ObservableObject {
         bindings[slot] = binding
     }
 
-    func unlink(slot: Int) {
-        Self.write(nil, Self.account(slot))
+    /// Removes the slot's account; false (and it stays shown) when the Keychain refused.
+    @discardableResult
+    func unlink(slot: Int) -> Bool {
+        guard Self.write(nil, Self.account(slot)) == errSecSuccess else { return false }
         bindings[slot] = nil
+        return true
     }
 
     /// The settings' "max_account" (rlios.MAXAccount) of a slot, or of the first bound one.

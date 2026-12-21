@@ -2,7 +2,8 @@
    phone across the room: Rawline → Лаборатория аккаунтов → Сканировать QR). Built with DOM calls, not
    innerHTML, so pages with Trusted Types let it draw. Nothing leaves the device but by the user's hand. */
 (function () {
-  var r = rawlineExtract();
+  var r;
+  try { r = rawlineExtract(); } catch (e) { r = { ok: false, error: 'Не удалось прочитать страницу: ' + (e && e.message || e) }; }
   if (!r.ok) {
     if (r.authorize) { if (confirm(r.error + '\n\nОткрыть страницу выдачи доступа?')) location.href = r.authorize; }
     else alert(r.error);
@@ -46,7 +47,9 @@
   };
   bQR.onclick = function () {
     /* The profile without spaces, error correction L: the smallest code a camera reads off a screen. */
-    var m = rawlineQR.encode(compact), n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
+    var m;
+    try { m = rawlineQR.encode(compact); } catch (e) { done('Профиль слишком большой для QR-кода: используйте «Поделиться» или «Скопировать».'); return; }
+    var n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), bg = document.createElementNS(NS, 'rect'), d = '';
     for (var y = 0; y < m.length; y++) for (var x = 0; x < m.length; x++) if (m[y][x]) d += 'M' + (x + 4) + ',' + (y + 4) + 'h1v1h-1z';
     svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n); svg.setAttribute('shape-rendering', 'crispEdges');

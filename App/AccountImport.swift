@@ -19,66 +19,88 @@ final class AccountImportInbox: ObservableObject {
     /// Bumped after each import, for screens that list the accounts.
     @Published private(set) var revision = 0
 
-    /// Offers text for import. fromClipboard: the clipboard is emptied after the import if it still holds it.
+    /// One question at a time: each job waits for the one before it to be answered, so two quick imports
+    /// never stack their alerts, and each plan is made after the import before it has been written.
+    private var last: Task<Void, Never>?
+
+    private func enqueue(_ job: @escaping @MainActor () async -> Void) {
+        let previous = last
+        last = Task { @MainActor in
+            _ = await previous?.value
+            await job()
+        }
+    }
+
+    /// Offers text for import. fromClipboard: the clipboard is emptied after the import if nothing was
+    /// copied since (its change count; reading the clipboard again would ask for paste permission again).
     func offer(_ text: String, fromClipboard: Bool = false, delay: Double = 0) {
-        Task { @MainActor in
+        let clipboard = fromClipboard ? UIPasteboard.general.changeCount : nil
+        enqueue { [weak self] in
+            guard let self else { return }
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             let plan: AccountTransfer.Plan
             do { plan = try AccountTransfer.plan(text) } catch {
-                await self.show(title: "Аккаунты", message: error.localizedDescription)
+                await self.ask(title: "Аккаунты", message: error.localizedDescription, buttons: [])
                 return
             }
             var message = plan.lines.joined(separator: "\n")
             if !plan.replacing.isEmpty {
                 message += "\n\n" + String(localized: "Заменит аккаунт, который уже есть:") + "\n" + plan.replacing.joined(separator: "\n")
             }
-            let alert = UIAlertController(title: String(localized: "Добавить аккаунты?"), message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: String(localized: "Отмена"), style: .cancel))
-            alert.addAction(UIAlertAction(title: plan.replacing.isEmpty ? String(localized: "Добавить") : String(localized: "Заменить"),
-                                          style: plan.replacing.isEmpty ? .default : .destructive) { _ in
-                self.commit(text, fromClipboard: fromClipboard)
-            })
-            await self.present(alert)
-        }
-    }
-
-    private func commit(_ text: String, fromClipboard: Bool) {
-        do {
-            let summary = try AccountTransfer.importText(text)
-            revision += 1
-            // The token does not stay in the clipboard (nor in Universal Clipboard) once it is in the Keychain.
-            if fromClipboard, UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) == text.trimmingCharacters(in: .whitespacesAndNewlines) {
-                UIPasteboard.general.items = []
+            let confirm = plan.replacing.isEmpty ? String(localized: "Добавить") : String(localized: "Заменить")
+            guard await self.ask(title: String(localized: "Добавить аккаунты?"), message: message,
+                                 buttons: [(confirm, plan.replacing.isEmpty ? .default : .destructive)]) == 0 else { return }
+            let result: String
+            do {
+                let summary = try AccountTransfer.importText(text)
+                self.revision += 1
+                // The token does not stay in the clipboard (nor in Universal Clipboard) once it is in the Keychain.
+                if let clipboard, UIPasteboard.general.changeCount == clipboard {
+                    UIPasteboard.general.items = []
+                }
+                result = String(localized: "Импортировано: \(summary)")
+            } catch {
+                result = error.localizedDescription
             }
-            Task { await show(title: "Аккаунты", message: String(localized: "Импортировано: \(summary)")) }
-        } catch {
-            Task { await show(title: "Аккаунты", message: error.localizedDescription) }
+            await self.ask(title: "Аккаунты", message: result, buttons: [])
         }
     }
 
     /// A message about the accounts on the topmost screen.
     func tell(_ message: String, delay: Double = 0) {
-        Task { @MainActor in
+        enqueue { [weak self] in
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            await self.show(title: "Аккаунты", message: message)
+            await self?.ask(title: "Аккаунты", message: message, buttons: [])
         }
     }
 
-    private func show(title: String, message: String) async {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-        await present(alert)
+    /// Shows an alert and waits for its answer: the index of the button pressed, nil for Cancel / OK or when
+    /// the app never had a screen to show it on. No buttons: a message with OK.
+    @discardableResult
+    private func ask(title: String, message: String, buttons: [(String, UIAlertAction.Style)]) async -> Int? {
+        await withCheckedContinuation { (done: CheckedContinuation<Int?, Never>) in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: buttons.isEmpty ? "OK" : String(localized: "Отмена"), style: .cancel) { _ in done.resume(returning: nil) })
+            for (index, button) in buttons.enumerated() {
+                alert.addAction(UIAlertAction(title: button.0, style: button.1) { _ in done.resume(returning: index) })
+            }
+            Task { @MainActor in
+                if !(await self.present(alert)) { done.resume(returning: nil) }
+            }
+        }
     }
 
-    /// On the topmost screen, once the app has one (a Shortcuts run opens the app as it starts).
-    private func present(_ alert: UIViewController) async {
-        for _ in 0..<40 {
+    /// On the topmost screen, once the app has one: a Shortcuts run or a file opens the app as it starts,
+    /// which can take a while on a cold start.
+    private func present(_ alert: UIViewController) async -> Bool {
+        for _ in 0..<300 {
             if let top = Self.topController(), !top.isBeingDismissed, !top.isBeingPresented {
                 top.present(alert, animated: true)
-                return
+                return true
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        return false
     }
 
     private static func topController() -> UIViewController? {

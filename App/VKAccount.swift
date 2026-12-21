@@ -55,9 +55,13 @@ final class VKAccountStore: ObservableObject {
         session = next
     }
 
-    func unlink() {
-        Self.write(nil, account)
+    /// Removes the account; false (and the account stays shown) when the Keychain refused, so it does not
+    /// come back after a restart unannounced.
+    @discardableResult
+    func unlink() -> Bool {
+        guard Self.write(nil, account) == errSecSuccess else { return false }
         session = nil
+        return true
     }
 
     /// The token for a launch, while it lasts.

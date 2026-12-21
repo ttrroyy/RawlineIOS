@@ -412,15 +412,20 @@ struct LayoutMiniature: View {
         return out
     }
 
-    /// The small button under a point of the miniature, with 8 pt round it for a finger.
+    /// The small button under a point of the miniature, with 8 pt round it for a finger. Neighbours stand
+    /// 8 pt apart, so their finger zones overlap: the button whose centre is nearest wins.
     private func actionAt(_ point: CGPoint) -> (() -> Void)? {
+        var best: (distance: CGFloat, action: () -> Void)?
         for (key, action) in actions() {
             guard let partID = key.split(separator: "|").first, let part = LayoutPart(rawValue: String(partID)),
                   layout.visible(part) || part == .chip, let origin = frames[part.rawValue]?.origin,
                   let local = buttonFrames[key] else { continue }
-            if local.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -8, dy: -8).contains(point) { return action }
+            let frame = local.offsetBy(dx: origin.x, dy: origin.y)
+            guard frame.insetBy(dx: -8, dy: -8).contains(point) else { continue }
+            let distance = hypot(point.x - frame.midX, point.y - frame.midY)
+            if best == nil || distance < best!.distance { best = (distance, action) }
         }
-        return nil
+        return best?.action
     }
 
     private func singleTap(_ point: CGPoint) {

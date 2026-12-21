@@ -44,7 +44,8 @@ screen: screen.width + 'x' + screen.height + ' ' + (window.devicePixelRatio || 1
 return { ok: false, error: 'Откройте страницу сервиса, в котором вы вошли (после выдачи доступа или в группе для звонков), и запустите ещё раз.' };
 }
 (function () {
-var r = rawlineExtract();
+var r;
+try { r = rawlineExtract(); } catch (e) { r = { ok: false, error: 'Не удалось прочитать страницу: ' + (e && e.message || e) }; }
 if (!r.ok) {
 if (r.authorize) { if (confirm(r.error + '\n\nОткрыть страницу выдачи доступа?')) location.href = r.authorize; }
 else alert(r.error);
@@ -86,7 +87,9 @@ var a = document.createElement('a'); a.href = URL.createObjectURL(file); a.downl
 setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 };
 bQR.onclick = function () {
-var m = rawlineQR.encode(compact), n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
+var m;
+try { m = rawlineQR.encode(compact); } catch (e) { done('Профиль слишком большой для QR-кода: используйте «Поделиться» или «Скопировать».'); return; }
+var n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
 var svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), bg = document.createElementNS(NS, 'rect'), d = '';
 for (var y = 0; y < m.length; y++) for (var x = 0; x < m.length; x++) if (m[y][x]) d += 'M' + (x + 4) + ',' + (y + 4) + 'h1v1h-1z';
 svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n); svg.setAttribute('shape-rendering', 'crispEdges');

@@ -90,7 +90,9 @@ button.s{background:var(--line);color:var(--text)}#err{color:#ef5350;font-size:1
   $('copylight').onclick = function () { copyText(light, function () { $('copylight').textContent = 'Код скопирован'; }); };
   $('showqr').onclick = function () {
     /* The profile without spaces, error correction L. */
-    var m = rawlineQR.encode(JSON.stringify(JSON.parse($('out').value))), n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
+    var m;
+    try { m = rawlineQR.encode(JSON.stringify(JSON.parse($('out').value))); } catch (e) { $('err').textContent = 'Профиль слишком большой для QR-кода: используйте «Поделиться» или «Скопировать».'; return; }
+    var n = m.length + 8, NS = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path'), bg = document.createElementNS(NS, 'rect'), d = '';
     for (var y = 0; y < m.length; y++) for (var x = 0; x < m.length; x++) if (m[y][x]) d += 'M' + (x + 4) + ',' + (y + 4) + 'h1v1h-1z';
     svg.setAttribute('viewBox', '0 0 ' + n + ' ' + n); svg.setAttribute('shape-rendering', 'crispEdges');

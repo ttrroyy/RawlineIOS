@@ -53,5 +53,6 @@ function rawlineExtract() {
 }
 /* Shortcuts: the profile's text for Rawline's "Импортировать профиль аккаунтов Rawline", or
    AUTHORIZE:<url> (Safari is sent there; run again after «Разрешить») or ERROR:<what to do>. */
-(function () { var r = rawlineExtract(); if (r.authorize) location.href = r.authorize;
+(function () { var r; try { r = rawlineExtract(); } catch (e) { r = { ok: false, error: 'Не удалось прочитать страницу: ' + (e && e.message || e) }; }
+if (r.authorize) location.href = r.authorize;
 completion(r.ok ? JSON.stringify(r.profile) : r.authorize ? 'AUTHORIZE:' + r.authorize : 'ERROR:' + r.error); })();
