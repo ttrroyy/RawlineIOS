@@ -34,6 +34,30 @@ def app_captcha(stage: Path, client: Path):
     for f in stage.rglob("captcha_android.go"):
         s = f.read_text(encoding="utf-8")
         assert s.startswith("//go:build android\n"), f
+        # One process here, not one per run: a request whose run stopped before the app answered must not
+        # wait forever and take the answer meant for the next run's request. A stale waiter hands the
+        # answer on and gives up; nobody waits past 5 minutes.
+        wait = "\tresult := <-captchaResults\n"
+        assert s.count(wait) == 1, str(f) + ": solveCaptcha's wait changed"
+        s = s.replace("\tfmt.Println(\"CAPTCHA_SOLVE|cookies|\" + page + \"|\")\n" + wait,
+                      "\tgeneration := captchaGeneration.Add(1)\n"
+                      "\tfmt.Println(\"CAPTCHA_SOLVE|cookies|\" + page + \"|\")\n"
+                      "\tvar result string\n"
+                      "\tselect {\n"
+                      "\tcase result = <-captchaResults:\n"
+                      "\t\tif captchaGeneration.Load() != generation {\n"
+                      "\t\t\tdeliverCaptcha(result)\n"
+                      "\t\t\treturn \"\", errors.New(\"captcha request superseded\")\n"
+                      "\t\t}\n"
+                      "\tcase <-time.After(5 * time.Minute):\n"
+                      "\t\treturn \"\", errors.New(\"no captcha answer\")\n"
+                      "\t}\n")
+        assert "captchaGeneration.Add(1)" in s, str(f) + ": CAPTCHA_SOLVE line changed"
+        imports = "\t\"strings\"\n)\n"
+        assert s.count(imports) == 1, str(f) + ": imports changed"
+        s = s.replace(imports, "\t\"strings\"\n\t\"sync/atomic\"\n\t\"time\"\n)\n\n"
+                      "// captchaGeneration numbers the requests: only the newest one keeps an answer.\n"
+                      "var captchaGeneration atomic.Int64\n")
         # A _android.go name is itself a GOOS constraint; Linux keeps it for the CI checks.
         (f.parent / "captcha_app.go").write_text(
             s.replace("//go:build android\n", "//go:build !windows && (!darwin || ios)\n", 1), encoding="utf-8", newline="\n")

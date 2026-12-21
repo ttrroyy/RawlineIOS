@@ -179,6 +179,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         state.lock()
         guard !stopping else {
             state.unlock()
+            // A source is created suspended, and releasing a suspended one traps (EXC_BREAKPOINT): cancel it,
+            // then resume it so it can go.
+            timer.cancel()
+            timer.resume()
             return
         }
         captchaTimer = timer

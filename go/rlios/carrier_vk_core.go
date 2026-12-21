@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"RawlineCore/carriers/freeturn"
 	"RawlineCore/carriers/mrtt"
@@ -80,7 +79,7 @@ func freeturnTeams(ctx context.Context, cfg map[string]any) (func(), error) {
 
 // turnEnv guards RAWLINE_TURN_ACCOUNT_URL/KEY, the process-wide variables through which FreeTurn and WDTT Plus
 // (separate processes on Android, packages of one process here) find the TURN helper of their run.
-var turnEnv sync.Mutex
+var turnEnv = &qwdtt.TurnEnv
 
 // setTurnAccountEnv names a run's TURN helper; the stop it returns clears the variables only while they are
 // still this run's, so a run stopping late does not take them from the run that started after it.

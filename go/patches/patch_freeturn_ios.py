@@ -35,7 +35,12 @@ with tempfile.TemporaryDirectory() as tmp:
     old = "\t\tsession.RawlineTurnURL, session.RawlineTurnKey = url, key\n\t\treturn func() {}, nil\n"
     assert text.count(old) == 1, "freeturn teams.go changed"
     teams.write_text(text.replace(old, "\t\tsession.RawlineTurnURL, session.RawlineTurnKey = url, key\n"
-                                       "\t\treturn func() { session.RawlineTurnURL, session.RawlineTurnKey = \"\", \"\" }, nil\n"),
+                                       "\t\treturn func() {\n"
+                                       "\t\t\t// Only while they are still this run's: a run stopping late leaves the next run's.\n"
+                                       "\t\t\tif session.RawlineTurnURL == url && session.RawlineTurnKey == key {\n"
+                                       "\t\t\t\tsession.RawlineTurnURL, session.RawlineTurnKey = \"\", \"\"\n"
+                                       "\t\t\t}\n"
+                                       "\t\t}, nil\n"),
                      encoding="utf-8", newline="\n")
     subprocess.run([sys.executable, str(client / "patch" / "session" / "hook.py"),
                     str(stage / "internal" / "session" / "provider.go")], check=True)

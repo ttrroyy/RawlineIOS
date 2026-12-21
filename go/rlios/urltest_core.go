@@ -157,9 +157,23 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 				request.AddOutboundTag(ProbeTag(j))
 			}
 		}
-		stop, err := startProbeCarriers(probeContext(), run.Carriers)
+		// A stop that came while the config was built: nothing is started for it (probeContextFor refuses
+		// under the same lock StopURLTests takes, so no fresh context outlives the stop).
+		ctx, live := probeContextFor(generation)
+		if !live {
+			fail(errors.New("test aborted"))
+			return
+		}
+		stop, err := startProbeCarriers(ctx, run.Carriers)
 		if err != nil {
 			fail(err)
+			return
+		}
+		if urlTestGeneration.Load() != generation {
+			if stop != nil {
+				stop()
+			}
+			fail(errors.New("test aborted"))
 			return
 		}
 		done := make(chan struct{})
@@ -253,6 +267,20 @@ var probes struct {
 func probeContext() context.Context {
 	probes.Lock()
 	defer probes.Unlock()
+	return probeContextLocked()
+}
+
+// probeContextFor is probeContext for a test of the given generation; false once that test was stopped.
+func probeContextFor(generation int64) (context.Context, bool) {
+	probes.Lock()
+	defer probes.Unlock()
+	if urlTestGeneration.Load() != generation {
+		return nil, false
+	}
+	return probeContextLocked(), true
+}
+
+func probeContextLocked() context.Context {
 	if probes.ctx == nil {
 		probes.ctx, probes.cancel = context.WithCancel(context.Background())
 	}
