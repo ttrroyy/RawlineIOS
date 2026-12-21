@@ -109,7 +109,7 @@ struct ImportAccountsIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // The "Rawline: аккаунт" shortcut passes what its script found as it is, so the shortcut is two
+        // The "rawline_account" shortcut passes what its script found as it is, so the shortcut is two
         // actions with no branches: the profile, or ERROR:<what to do>, or AUTHORIZE:<url> (the script has
         // already sent Safari to that page).
         if profile.hasPrefix("ERROR:") {
@@ -119,7 +119,7 @@ struct ImportAccountsIntent: AppIntent {
             return .result(dialog: dialog)
         }
         if profile.hasPrefix("AUTHORIZE:") {
-            let text = String(localized: "В Safari открылась страница выдачи доступа. Нажмите «Разрешить», затем на открывшейся странице снова «Поделиться» → «Rawline: аккаунт».")
+            let text = String(localized: "В Safari открылась страница выдачи доступа. Нажмите «Разрешить», затем на открывшейся странице снова «Поделиться» → «rawline_account».")
             AccountImportInbox.shared.tell(text, delay: 0.3)
             let dialog: IntentDialog = "\(text)"
             return .result(dialog: dialog)
