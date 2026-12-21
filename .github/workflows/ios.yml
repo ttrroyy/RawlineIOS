@@ -177,7 +177,7 @@ jobs:
   app:
     name: App + PacketTunnel (unsigned)
     needs: [core, aivpn, rust]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - name: Check tag version
