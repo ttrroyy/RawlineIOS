@@ -104,14 +104,22 @@ struct LogView: View {
                     .accessibilityLabel("Поделиться журналом")
                 Button { clearing = true } label: { Image(systemName: "trash") }
                     .accessibilityLabel("Очистить журнал")
+                // Plain items with a check, not Toggles: a Toggle in a Menu drew its check on a row of its own
+                // on iPad (an empty checked line) and the long title wrapped off the menu's edge.
                 Menu {
-                    Button("Обновить") { Task { lastSize = .max; await reload() } }
-                    Button("Сохранить журнал…") { saving = LogDocument(text: exportText()) }
-                    Button("Подробность логов") { choosingDetail = true }
-                    Toggle("Скрывать конфиденциальные данные", isOn: $redact)
-                    Toggle("Скрывать назначения", isOn: Binding(get: { redact && hideDestinations },
-                                                                set: { hideDestinations = $0; LogView.hideDestinationsDefault = $0 }))
+                    Section {
+                        Button("Обновить") { Task { lastSize = .max; await reload() } }
+                        Button("Сохранить журнал…") { saving = LogDocument(text: exportText()) }
+                        Button("Подробность логов") { choosingDetail = true }
+                    }
+                    Section("Скрывать в журнале") {
+                        Button { redact.toggle() } label: { checked("Личные данные", redact) }
+                        Button {
+                            hideDestinations.toggle()
+                            LogView.hideDestinationsDefault = hideDestinations
+                        } label: { checked("Адреса назначения", redact && hideDestinations) }
                         .disabled(!redact)
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -215,6 +223,10 @@ struct LogView: View {
         } catch {
             store.message = "Не удалось экспортировать журнал: \(error.localizedDescription)"
         }
+    }
+
+    @ViewBuilder private func checked(_ title: LocalizedStringKey, _ on: Bool) -> some View {
+        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
     }
 
     static func fileName() -> String {
