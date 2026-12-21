@@ -1263,13 +1263,18 @@ struct ReorderDrop: DropDelegate {
     let move: (UUID, UUID) -> Void
 
     func dropEntered(info: DropInfo) {
+        ReorderActivity.shared.seen()
         guard let dragged = dragging, dragged != target, compatible(dragged, target) else { return }
         withAnimation(.easeInOut(duration: 0.2)) { move(dragged, target) }
     }
 
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        ReorderActivity.shared.seen()
+        return DropProposal(operation: .move)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
+        ReorderActivity.shared.ended()
         dragging = nil
         saved()
         return true
@@ -1284,6 +1289,48 @@ enum DragPreviewScheme {
     static var current: ColorScheme {
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         return window?.traitCollection.userInterfaceStyle == .light ? .light : .dark
+    }
+}
+
+/// Whether a reorder drag is really going on: the rows' drop delegates report it while the lifted row moves
+/// over the list. SwiftUI asks for the drag's item as soon as a hold starts, also when the hold then turns
+/// into a swipe or a scroll and no drag follows; then nothing reports an end, and a row hidden on the ask
+/// alone stayed blank ("the profile vanished after a swipe"). A row hides only while this is on; it goes
+/// off by itself after a quiet moment. Drop delegates and the drag's end both run on the main thread.
+final class ReorderActivity: ObservableObject {
+    static let shared = ReorderActivity()
+    @Published private(set) var active = false
+    private var quiet: DispatchWorkItem?
+
+    func seen() {
+        if !active { active = true }
+        quiet?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.active = false }
+        quiet = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    func ended() {
+        quiet?.cancel()
+        quiet = nil
+        if active { active = false }
+    }
+}
+
+/// Hides the held row only while its drag is really on (ReorderActivity).
+private struct ReorderHiding: ViewModifier {
+    let id: UUID
+    @Binding var dragging: UUID?
+    @ObservedObject private var activity = ReorderActivity.shared
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(dragging == id && activity.active ? 0 : 1)
+            .onChange(of: activity.active) { active in
+                // The row is back: its order so far is saved. The drag itself stays known, so a drop that still
+                // comes (a lifted row held still) moves it as usual.
+                if !active, dragging == id { ProfileStoreSaver.save() }
+            }
     }
 }
 
@@ -1310,6 +1357,7 @@ extension View {
             let provider = DragEndProvider(object: id.uuidString as NSString)
             // Dropped outside any row (no performDrop): the row shows again when the system lets go.
             provider.onEnd = {
+                ReorderActivity.shared.ended()
                 if dragging.wrappedValue == id {
                     dragging.wrappedValue = nil
                     ProfileStoreSaver.save()
@@ -1317,7 +1365,7 @@ extension View {
             }
             return provider
         }, preview: { self.environment(\.colorScheme, DragPreviewScheme.current) })
-        .opacity(dragging.wrappedValue == id ? 0 : 1)
+        .modifier(ReorderHiding(id: id, dragging: dragging))
         .onDrop(of: [.text], delegate: ReorderDrop(target: id, dragging: dragging, compatible: compatible, move: move,
                                                    saved: ProfileStoreSaver.save))
     }
