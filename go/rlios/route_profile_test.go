@@ -12,7 +12,7 @@ func TestRouteProfileRules(t *testing.T) {
 		{Action: "block", Protocol: []string{"bittorrent"}, Disabled: true},
 		{Action: "direct", IPCIDR: []string{"10.0.0.0/8"}, Invert: true},
 	}}
-	rules, _, err := providerRouteRules(route, map[string]bool{})
+	rules, _, err := providerRouteRules(route, map[string]bool{}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,9 +70,22 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("Уровень журнала", selection: $store.settings.logLevel) {
-                    ForEach(["error", "warn", "info", "debug", "trace"], id: \.self) { Text($0).tag($0) }
-                }
+                ChoiceRow("Уровень журнала", selection: $store.settings.logLevel,
+                          options: ["error", "warn", "info", "debug", "trace"].map { (Text(verbatim: $0), $0) })
+            }.mobileRow()
+            Section {
+                Toggle("Подключаться при открытии", isOn: $store.settings.connectOnOpen)
+                Toggle("Проверять пинг при открытии", isOn: $store.settings.pingOnOpen)
+            } header: { Text("При открытии приложения") }.mobileRow()
+            Section {
+                ChoiceRow("Адрес проверки", selection: $store.settings.testURL,
+                          options: [(Text(verbatim: "Google"), ""), (Text(verbatim: "Gstatic"), "https://www.gstatic.com/generate_204"),
+                                    (Text(verbatim: "Cloudflare"), "https://cp.cloudflare.com/generate_204"),
+                                    (Text(verbatim: "Apple"), "https://captive.apple.com/hotspot-detect.html")], fallback: Text("Свой"))
+                ChoiceRow("Ждать ответа", selection: $store.settings.testTimeout,
+                          options: [3, 5, 10, 15].map { (Text("\($0) с"), $0) }, fallback: Text("\(store.settings.testTimeout) с"))
+            } header: { Text("Проверка пинга") } footer: {
+                Text("По этому адресу измеряется пинг серверов и текущего соединения.")
             }.mobileRow()
             Section {
                 Toggle("Статистика туннеля", isOn: $store.settings.stats)
@@ -96,11 +109,12 @@ struct TunSettingsView: View {
                 Toggle("IPv6", isOn: $store.settings.ipv6)
                 Toggle("Локальная сеть напрямую", isOn: $store.settings.bypassLAN)
                 Toggle("Sniffing", isOn: $store.settings.sniff)
-                Toggle("Строгий маршрут", isOn: $store.settings.strictRoute)
-                Picker("MTU", selection: $store.settings.mtu) {
-                    Text("Авто (4064)").tag(0)
-                    ForEach([1280, 1400, 1500, 4064, 9000], id: \.self) { Text("\($0)").tag($0) }
+                if store.settings.sniff {
+                    Toggle("Передавать серверу имя сайта вместо IP", isOn: $store.settings.sniffOverride)
                 }
+                Toggle("Строгий маршрут", isOn: $store.settings.strictRoute)
+                ChoiceRow("MTU", selection: $store.settings.mtu,
+                          options: [(Text("Авто (4064)"), 0)] + [1280, 1400, 1500, 4064, 9000].map { (Text(verbatim: "\($0)"), $0) })
             }.mobileRow()
             Section {
                 Toggle("Прокси для локальной сети", isOn: $store.settings.lanShare)
@@ -143,6 +157,21 @@ struct CoreSettingsView: View {
             } footer: {
                 Text("Дашборд занимает часть памяти туннеля; изменения применяются при следующем подключении.")
             }.mobileRow()
+            Section {
+                ChoiceRow("Уровень журнала Xray", selection: $store.settings.xrayLogLevel,
+                          options: [(Text("Как у sing-box"), "")] + ["error", "warning", "info", "debug", "none"].map { (Text(verbatim: $0), $0) })
+            }.mobileRow()
+            Section {
+                Toggle("Точное время по NTP", isOn: $store.settings.ntp)
+                if store.settings.ntp {
+                    LabeledContent("Сервер времени") {
+                        TextField("time.apple.com", text: $store.settings.ntpServer).multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    }
+                }
+            } footer: {
+                Text("Нужно, если часы iPhone неточны: некоторые протоколы (VMess, Shadowsocks 2022) тогда не подключаются.")
+            }.mobileRow()
             Section("Версии") {
                 LabeledContent("Ядро", value: RliosCoreVersion())
                 LabeledContent("Go", value: RliosGoVersion())
@@ -155,54 +184,22 @@ struct CoreSettingsView: View {
     }
 }
 
-struct DNSSettingsView: View {
-    @EnvironmentObject private var store: ProfileStore
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("Удалённый DNS", text: $store.settings.remoteDNS).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Прямой DNS", text: $store.settings.directDNS).textInputAutocapitalization(.never).autocorrectionDisabled()
-            } footer: {
-                Text("Удалённый DNS идёт через сервер, прямой — мимо него (local — DNS системы).")
-            }.mobileRow()
-        }
-        .mobileForm()
-        .navigationTitle("Настройки DNS")
-        .onChange(of: store.settings) { _ in store.saveSettings() }
-    }
-}
-
-/// The routing screen (MobileRoutingFragment): Russia direct, own domains and rule-sets.
-struct MobileRoutingView: View {
-    @EnvironmentObject private var store: ProfileStore
-
-    var body: some View {
-        Form {
-            RouteProfilesSection()
-            Section {
-                Toggle("Российские сайты напрямую", isOn: $store.settings.directRU)
-                NavigationLink { RuleSetsView().mobileForm() } label: {
-                    LabeledContent("Списки правил", value: "\(store.settings.ruleSets.count)")
-                }
-            } header: {
-                Text("Общие правила (для всех профилей)")
-            } footer: {
-                Text("Домены .ru/.su/.рф и российские IP идут мимо прокси. Списки правил (sing-box .srs/.json по https) скачиваются напрямую раз в неделю; большие списки занимают память туннеля.")
-            }.mobileRow()
-        }
-        .mobileForm()
-        .navigationTitle("Настройки маршрутизации")
-        .toolbar(.visible, for: .navigationBar)
-        .onChange(of: store.settings) { _ in store.saveSettings() }
-    }
-}
-
 struct SubscriptionSettingsView: View {
     @EnvironmentObject private var store: ProfileStore
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Обновлять подписки при открытии", isOn: $store.settings.updateOnOpen)
+                ChoiceRow("Ждать ответа сервера", selection: $store.settings.subscriptionTimeout,
+                          options: [10, 20, 30, 60, 120].map { (Text("\($0) с"), $0) }, fallback: Text("\(store.settings.subscriptionTimeout) с"))
+                LabeledContent("User-Agent") {
+                    TextField("Happ/3.0 Rawline-iOS", text: $store.settings.userAgent).multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+            } footer: {
+                Text("Период обновления, свой User-Agent и тайм-аут можно задать и в настройках каждой подписки: они важнее общих.")
+            }.mobileRow()
             Section {
                 Toggle("Отправлять HWID устройства", isOn: $store.settings.subscriptionHWID)
             } footer: {
@@ -253,6 +250,12 @@ struct AccountLabView: View {
 struct AppearanceView: View {
     @AppStorage("uiStyle") private var style = MobileStyle.neutral.rawValue
     @AppStorage("nightMode") private var night = MobileNight.system.rawValue
+    @Environment(\.palette) private var palette
+
+    /// The theme on the screen while the system's light or dark mode decides it.
+    private var inEffect: String {
+        Self.themes.first { $0.style == palette.style && ($0.night == .dark) == palette.dark }?.name ?? "Rawline Grey"
+    }
 
     /// RawlineMobile's theme list (qmobile_surface_themes_new): each theme is a style with its own day or night.
     private static let themes: [(name: String, style: MobileStyle, night: MobileNight)] = [
@@ -275,9 +278,8 @@ struct AppearanceView: View {
     var body: some View {
         Form {
             Section("Внешний вид") {
-                Picker("Тема", selection: theme) {
-                    ForEach(Self.themes.indices, id: \.self) { Text(Self.themes[$0].name).tag($0) }
-                }
+                ChoiceRow("Тема", selection: theme, options: Self.themes.indices.map { (Text(verbatim: Self.themes[$0].name), $0) },
+                          fallback: Text(verbatim: inEffect))
                 NavigationLink { MobileLayoutEditorView() } label: { Text("Редактировать интерфейс") }
             }.mobileRow()
         }
@@ -340,11 +342,14 @@ struct MobileSubscriptionsView: View {
     @State private var url = ""
     @State private var openSwipe: UUID?
     @State private var qr: QRLink?
-    @State private var dragging: UUID?
+    @State private var order = ReorderList()
     @State private var settingsOf: Subscription?
 
     var body: some View {
-        MobileScreen {
+        order.ids = store.db.subscriptions.map(\.id)
+        order.move = { store.moveSubscription($0, to: $1) }
+        order.spacing = 10
+        return MobileScreen {
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(store.db.subscriptions) { sub in
@@ -359,11 +364,7 @@ struct MobileSubscriptionsView: View {
                             }
                             .buttonStyle(PressScale())
                         }
-                        .reorderable(sub.id, dragging: $dragging) { store.moveSubscription($0, to: $1) }
-                        .contextMenu {
-                            Button { Task { await store.update(sub) } } label: { Label("Обновить", systemImage: "arrow.triangle.2.circlepath") }
-                            Button(role: .destructive) { store.removeSubscription(sub) } label: { Label("Удалить", systemImage: "trash") }
-                        }
+                        .reorderable(sub.id, in: order)
                     }
                     Button { adding = true } label: {
                         Text("Добавить подписку").font(.geologica(16, .bold)).foregroundStyle(palette.text)

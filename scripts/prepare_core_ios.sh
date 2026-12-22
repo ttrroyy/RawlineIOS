@@ -16,6 +16,7 @@ cp "$ROOT/go/patches/mobile/"*.go "$CORE/mobile/"
 rm -rf "$CORE/rlios"
 mkdir -p "$CORE/rlios"
 find "$ROOT/go/rlios" -maxdepth 1 -name '*.go' ! -name '*_test.go' -exec cp {} "$CORE/rlios/" \;
+cp "$ROOT/go/rlios/rulesets.txt" "$CORE/rlios/"
 cp -R "$ROOT/go/rlios/deployassets" "$ROOT/go/rlios/subcrypto" "$CORE/rlios/"
 
 # The core patches of the Android RawlineCore.aar build, in its order (.github/actions/rawline-core
@@ -72,7 +73,7 @@ test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
 # (fetch_upstream is defined above, with qWDTT).
 # MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit
 # RawlineMobile's scripts/build_mrtt.sh pins.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 933e8d5f9f84fe69998c8cdf68415ae29be44a94
+fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git e5f59f88a4e28d2596c804f648a7e54dcdad31fd
 export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
@@ -80,11 +81,11 @@ while read -r name url commit dir; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
-olcrtc https://github.com/ghostlane-project/olcrtc.git 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
-openflux https://github.com/p1neappleXpress/OpenFlux.git f492a1a33b7581ad8f88118f97e0b866adda3cdc
-openfluxkey https://github.com/wlruscfd/openflux-server.git fc5647767c9daba6571ec3157f9be9b6ffe6e551
+olcrtc https://github.com/ghostlane-project/olcrtc.git af62c02284588d5ab54bde6dd1eda9f4de66322a
+openflux https://github.com/p1neappleXpress/OpenFlux.git 0a4e645da6b38efea019ed92c7b46e4b17634d1b
+openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d87530226243cf86030225a0e
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
-soar https://github.com/getlantern/soar.git 2a113bf20907a305c6bfb4b0f49141a88a10b5ce
+soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
 dnstun https://github.com/net2share/vaydns.git a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
 mdtt https://github.com/ttrroyy/MRTT.git 29b236efc7180387ea4e12c1c639ccf8fd5a7528 mdtt
 mrtt https://github.com/ttrroyy/MRTT.git 29b236efc7180387ea4e12c1c639ccf8fd5a7528 go_client
@@ -92,7 +93,7 @@ wdttplus https://github.com/Ivan4537/WDTT-Plus.git d5b1048bf8adceb173bd6bbd6f4b0
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's
 # scripts/build_carrier_clients.sh pins, grafted into the core's own Xray.
-fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray-core-fedarisha.git a04f4c09972b2aa7d6255197732c1c20e3fdc8a1
+fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray-core-fedarisha.git 5a3184e175b4126f585060f6a991d749844bdd56
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$("$PY" "$ROOT/go/patches/patch_fedarisha_ios.py" "$RAWLINE/.rlios-src/fedarisha" "$CORE" | tr -d '\r')" "$CORE"
 # go.sum for every transport program, for iOS and for the Linux checks in CI.
 for os in ios linux; do

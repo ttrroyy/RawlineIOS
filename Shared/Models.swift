@@ -131,6 +131,69 @@ struct ProfileDatabase: Codable {
     }
 }
 
+/// Mirrors rlios.DNSSettings: RawlineMobile's DNS settings beyond the two servers.
+struct DNSOptions: Codable, Equatable {
+    struct Rule: Codable, Equatable, Identifiable, Hashable {
+        var id = UUID()
+        var disabled = false
+        /// v2ray forms: example.com, full:, keyword:, regexp:, geosite:, rule-set:.
+        var sites: [String] = []
+        var server = "https://1.1.1.1/dns-query"
+        var direct = false
+    }
+
+    var remoteNoIPv6 = false
+    var directNoIPv6 = false
+    /// Finds the DNS servers' own names; empty is the system's DNS.
+    var local = ""
+    /// "" for the remote server, "direct" for the direct one.
+    var final = ""
+    var routingOff = false
+    var fakeIP = false
+    var fakeIPv4Only = false
+    var hosts: [String] = []
+    var rules: [Rule] = []
+    var noCache = false
+    var noExpire = false
+    var capacity = 0
+    var optimistic = false
+    var optimisticTimeout = ""
+    var persist = false
+    var timeout = ""
+    var reverse = false
+
+    enum CodingKeys: String, CodingKey {
+        case remoteNoIPv6 = "remote_no_ipv6", directNoIPv6 = "direct_no_ipv6", local, final, routingOff = "routing_off"
+        case fakeIP = "fake_ip", fakeIPv4Only = "fake_ipv4_only", hosts, rules, noCache = "no_cache", noExpire = "no_expire"
+        case capacity, optimistic, optimisticTimeout = "optimistic_timeout", persist, timeout, reverse
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func flag(_ key: CodingKeys) -> Bool { (try? c.decode(Bool.self, forKey: key)) ?? false }
+        func text(_ key: CodingKeys) -> String { (try? c.decode(String.self, forKey: key)) ?? "" }
+        remoteNoIPv6 = flag(.remoteNoIPv6)
+        directNoIPv6 = flag(.directNoIPv6)
+        local = text(.local)
+        final = text(.final)
+        routingOff = flag(.routingOff)
+        fakeIP = flag(.fakeIP)
+        fakeIPv4Only = flag(.fakeIPv4Only)
+        hosts = (try? c.decode([String].self, forKey: .hosts)) ?? []
+        rules = (try? c.decode([Rule].self, forKey: .rules)) ?? []
+        noCache = flag(.noCache)
+        noExpire = flag(.noExpire)
+        capacity = (try? c.decode(Int.self, forKey: .capacity)) ?? 0
+        optimistic = flag(.optimistic)
+        optimisticTimeout = text(.optimisticTimeout)
+        persist = flag(.persist)
+        timeout = text(.timeout)
+        reverse = flag(.reverse)
+    }
+}
+
 /// Mirrors rlios.Settings (go/rlios/config.go); keys must match its JSON tags.
 struct VPNSettings: Codable, Equatable {
     var logLevel = "info"
@@ -161,6 +224,27 @@ struct VPNSettings: Codable, Equatable {
     var lanPort = 2080
     var lanUser = ""
     var lanPass = ""
+    var dns = DNSOptions()
+    /// jsDelivr host the rule-sets come through (rlios mirrorLink), 1 as on Android; 0 is GitHub itself.
+    var ruleSetMirror = 1
+    var ruleSetHours = 0
+    var adblock = false
+    var blockQUIC = false
+    var sniffOverride = false
+    var resolveStrategy = ""
+    var xrayLogLevel = ""
+    var ntp = false
+    var ntpServer = ""
+    // The app's own; the core does not read them.
+    var testURL = ""
+    var testTimeout = 5
+    var updateOnOpen = false
+    var pingOnOpen = false
+    var connectOnOpen = false
+    var userAgent = ""
+    var subscriptionTimeout = 30
+    /// Remote route profiles are fetched again this often; 0 only by hand.
+    var routeUpdateHours = 24
 
     enum CodingKeys: String, CodingKey {
         case logLevel = "log_level", remoteDNS = "remote_dns", directDNS = "direct_dns", mtu, ipv6
@@ -170,6 +254,12 @@ struct VPNSettings: Codable, Equatable {
         case stats, dashboard, apiSecret = "api_secret", dashboardPath = "dashboard_path"
         case subscriptionHWID = "subscription_hwid"
         case lanShare = "lan_share", lanPort = "lan_port", lanUser = "lan_user", lanPass = "lan_pass"
+        case dns, ruleSetMirror = "rule_set_mirror", ruleSetHours = "rule_set_hours", adblock, blockQUIC = "block_quic"
+        case sniffOverride = "sniff_override", resolveStrategy = "resolve_strategy", xrayLogLevel = "xray_log_level"
+        case ntp, ntpServer = "ntp_server"
+        case testURL = "test_url", testTimeout = "test_timeout", updateOnOpen = "update_on_open", pingOnOpen = "ping_on_open"
+        case connectOnOpen = "connect_on_open", userAgent = "user_agent", subscriptionTimeout = "subscription_timeout"
+        case routeUpdateHours = "route_update_hours"
     }
 
     init() {}
@@ -197,6 +287,24 @@ struct VPNSettings: Codable, Equatable {
         lanPort = try c.decodeIfPresent(Int.self, forKey: .lanPort) ?? d.lanPort
         lanUser = try c.decodeIfPresent(String.self, forKey: .lanUser) ?? ""
         lanPass = try c.decodeIfPresent(String.self, forKey: .lanPass) ?? ""
+        dns = try c.decodeIfPresent(DNSOptions.self, forKey: .dns) ?? DNSOptions()
+        ruleSetMirror = try c.decodeIfPresent(Int.self, forKey: .ruleSetMirror) ?? d.ruleSetMirror
+        ruleSetHours = try c.decodeIfPresent(Int.self, forKey: .ruleSetHours) ?? 0
+        adblock = try c.decodeIfPresent(Bool.self, forKey: .adblock) ?? false
+        blockQUIC = try c.decodeIfPresent(Bool.self, forKey: .blockQUIC) ?? false
+        sniffOverride = try c.decodeIfPresent(Bool.self, forKey: .sniffOverride) ?? false
+        resolveStrategy = try c.decodeIfPresent(String.self, forKey: .resolveStrategy) ?? ""
+        xrayLogLevel = try c.decodeIfPresent(String.self, forKey: .xrayLogLevel) ?? ""
+        ntp = try c.decodeIfPresent(Bool.self, forKey: .ntp) ?? false
+        ntpServer = try c.decodeIfPresent(String.self, forKey: .ntpServer) ?? ""
+        testURL = try c.decodeIfPresent(String.self, forKey: .testURL) ?? ""
+        testTimeout = try c.decodeIfPresent(Int.self, forKey: .testTimeout) ?? d.testTimeout
+        updateOnOpen = try c.decodeIfPresent(Bool.self, forKey: .updateOnOpen) ?? false
+        pingOnOpen = try c.decodeIfPresent(Bool.self, forKey: .pingOnOpen) ?? false
+        connectOnOpen = try c.decodeIfPresent(Bool.self, forKey: .connectOnOpen) ?? false
+        userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
+        subscriptionTimeout = try c.decodeIfPresent(Int.self, forKey: .subscriptionTimeout) ?? d.subscriptionTimeout
+        routeUpdateHours = try c.decodeIfPresent(Int.self, forKey: .routeUpdateHours) ?? d.routeUpdateHours
     }
 
     /// As ProfileDatabase.unreadable: the settings file exists but could not be read (before the first unlock).

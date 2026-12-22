@@ -387,6 +387,8 @@ func xrayLogLevel(logLevel string) string {
 		return "info"
 	case "error", "fatal", "panic":
 		return "error"
+	case "none":
+		return "none"
 	}
 	return "warning"
 }

@@ -88,6 +88,12 @@ func (c CarrierSpec) PrivateConfig() map[string]any {
 	out["socks"] = "127.0.0.1:" + strconv.Itoa(c.SOCKSPort)
 	out["socks_user"] = c.User
 	out["socks_pass"] = c.Pass
+	if c.Kind == "csqtt" {
+		// The profile's form changes the version alone: it decides which client runs.
+		if variant, ok := csqttVariants[str(out["csqtt_version"])]; ok {
+			out["protocol_variant"] = variant
+		}
+	}
 	return out
 }
 
@@ -115,6 +121,11 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 			spec.Config["teams"] = true
 		case "qwdtt", "wdttplus":
 			spec.Config["vk_auth"], spec.Config["hashes"] = "teams", []any{}
+		case "csqtt":
+			// The client takes TURN from the bridge (csqtt_turn_account.py); its one "hash" only names the call set.
+			spec.Config["hashes"], spec.Config["hash_source"], spec.Config["vk_anon_path"] = []any{"rawlinevkteamsguest"}, "manual", "vkcalls"
+			spec.Config["turn_account"] = map[string]any{"provider": "teams"}
+			delete(spec.Config, "vk_access_token")
 		case "freeturn":
 			spec.Config["teams"], spec.Config["vk_token"] = true, ""
 			if core, ok := spec.Config["core"].(map[string]any); ok {

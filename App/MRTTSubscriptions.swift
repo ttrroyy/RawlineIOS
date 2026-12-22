@@ -75,10 +75,7 @@ struct MRTTSubscriptionCreateView: View {
         Form {
             Section("Подписка") {
                 TextField("Название", text: $name)
-                Picker("Звонки", selection: $provider) {
-                    Text("«Первый мессенджер Пашки»").tag("vk")
-                    Text("«Мессенджер, который ловит даже на парковке»").tag("max")
-                }
+                ChoiceRow("Звонки", selection: $provider, options: [(Text("«Первый мессенджер Пашки»"), "vk"), (Text("«Мессенджер, который ловит даже на парковке»"), "max")])
                 Stepper("Дней: \(days == 0 ? "без срока" : "\(days)")", value: $days, in: 0...3650, step: days < 30 ? 1 : 30)
                 Stepper("Устройств: \(limit)", value: $limit, in: 1...50)
             }

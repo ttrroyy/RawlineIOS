@@ -12,7 +12,24 @@ import (
 )
 
 // csqttVariants: the client a profile's server speaks (Csqtt.kt "csqtt_version") → the bridge's protocol_variant.
-var csqttVariants = map[string]string{"2.5.0": "legacy", "2.1.9": "compat", "2.5.3": "csqttr"}
+var csqttVariants = map[string]string{"2.5.0": "legacy", "2.1.9": "compat", "2.5.3": "csqttr", "2.6.0": "csqtt26"}
+
+// csqttLinkVersion is the version a link names, or what its keys mean: swg-panel marks a 2.1 server's link with its
+// generation, and only the CSQTT 2.6 app reads calls, teams, dion and prov.
+func csqttLinkVersion(q url.Values) string {
+	if v := q.Get("csqtt_version"); v != "" {
+		return v
+	}
+	if q.Has("mcrf_generation") {
+		return "2.1.9"
+	}
+	for _, k := range []string{"calls", "teams", "dion", "prov"} {
+		if q.Has(k) {
+			return "2.6.0"
+		}
+	}
+	return ""
+}
 
 // decryptCsqtt opens CSQTT 2.5.0's encrypted link payload: AES-256-GCM, key sha256("csqtt-chiper-key"), nonce first.
 func decryptCsqtt(payload string) (string, bool) {
@@ -77,7 +94,7 @@ func parseCsqtt(link string) (Profile, error) {
 	case "0.0.0.0", "127.0.0.1", "localhost", "::1":
 		return Profile{}, errors.New("csqtt link points at this device")
 	}
-	version := firstNonEmpty(q.Get("csqtt_version"), relayString("csqtt", "csqtt_version", "2.5.0"))
+	version := firstNonEmpty(csqttLinkVersion(q), relayString("csqtt", "csqtt_version", "2.5.0"))
 	variant, ok := csqttVariants[version]
 	if !ok {
 		return Profile{}, errors.New("unknown CSQTT version " + version)
@@ -110,14 +127,19 @@ func parseCsqtt(link string) (Profile, error) {
 		"srtp_mode":      firstNonEmpty(q.Get("srtp_mode"), relayString("csqtt", "srtp_mode", "auto")),
 		"fingerprint":    firstNonEmpty(q.Get("fingerprint"), relayString("csqtt", "fingerprint", "firefox")),
 		"client_ids":     "8202606,6287487",
-		"workers":        10, "mode": "dtls", "go_dns": "yandex", "device_id": firstNonEmpty(q.Get("device_id"), newDeviceID())}
+		"dpi_split":      relayString("csqtt", "dpi_split", "off"),
+		"workers":        relayInt("csqtt", "workers", 10, 5, 100), "mode": "dtls", "go_dns": "yandex", "device_id": firstNonEmpty(q.Get("device_id"), newDeviceID())}
 	p := Profile{Name: firstNonEmpty(q.Get("name"), q.Get("remark"), name, "CSQTT "+host), Type: "csqtt", Carrier: cfg, Native: true}
 	switch {
 	case token != "":
 		cfg["vk_access_token"], cfg["hash_source"], cfg["vk_anon_path"] = token, "auto_js", "auto_js"
 	case len(hashes) == 0:
 		// A link without calls: the bound VK account makes them (CSQTT's Auto JS source).
-		p.Account = "vk"
+		p.Account = relayAccount("csqtt")
+		if q.Has("teams") {
+			// The server gives guest links and no call.
+			p.Account = "teams"
+		}
 	}
 	return p, nil
 }

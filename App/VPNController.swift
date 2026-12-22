@@ -8,8 +8,12 @@ import WidgetKit
 final class VPNController: ObservableObject {
     @Published private(set) var status: NEVPNStatus = .invalid
     @Published var lastError: String?
+    /// When the tunnel came up, for the home screen's timer.
+    @Published private(set) var connectedDate: Date?
     /// The profile the tunnel runs while it is up: tests in the app leave its remote session alone.
     @MainActor static var tunnelProfileJSON: String?
+    /// The servers its routing rules go through, running beside it.
+    @MainActor static var tunnelRouteJSON: [String] = []
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
     /// A start asked for here that has neither come up nor failed yet, and whether iOS has taken it: a
@@ -18,6 +22,8 @@ final class VPNController: ObservableObject {
     private var launched = false
     /// The server the running tunnel was started with, for an app opened again while it runs.
     private static let runningKey = "running-profile"
+    private static let runningRouteKey = "running-route-servers"
+    private static let routeNamesKey = "running-route-names"
 
     init() {
         Task { await load() }
@@ -29,8 +35,11 @@ final class VPNController: ObservableObject {
             manager = managers.first
             observe()
             status = manager?.connection.status ?? .invalid
+            if let connection = manager?.connection { readDate(connection) }
             if isActive, Self.tunnelProfileJSON == nil, let id = UserDefaults.standard.string(forKey: Self.runningKey) {
                 Self.tunnelProfileJSON = ProfileStore.shared.db.profiles.first { $0.id.uuidString == id }?.json
+                let routed = Set(UserDefaults.standard.stringArray(forKey: Self.runningRouteKey) ?? [])
+                Self.tunnelRouteJSON = ProfileStore.shared.db.profiles.filter { routed.contains($0.id.uuidString) }.map(\.json)
             }
         } catch {
             lastError = error.localizedDescription
@@ -50,6 +59,7 @@ final class VPNController: ObservableObject {
 
     private func statusChanged(_ connection: NEVPNConnection) {
         status = connection.status
+        readDate(connection)
         switch status {
         case .connected:
             launching = false
@@ -60,6 +70,7 @@ final class VPNController: ObservableObject {
             let byApp = Self.tunnelProfileJSON == nil
             launching = false
             Self.tunnelProfileJSON = nil
+            Self.tunnelRouteJSON = []
             guard !byApp else { return }
             if let text = try? String(contentsOf: AppGroup.startErrorFile, encoding: .utf8), !text.isEmpty {
                 try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
@@ -76,6 +87,24 @@ final class VPNController: ObservableObject {
             }
         default:
             break
+        }
+    }
+
+    /// iOS fills in its date a moment after it says "connected"; until then the timer counts from now.
+    private func readDate(_ connection: NEVPNConnection) {
+        guard connection.status == .connected else {
+            if connection.status != .reasserting { connectedDate = nil }
+            return
+        }
+        if let date = connection.connectedDate, date <= Date() {
+            if connectedDate != date { connectedDate = date }
+            return
+        }
+        if connectedDate == nil { connectedDate = Date() }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, connection.status == .connected, let date = connection.connectedDate, date <= Date() else { return }
+            self.connectedDate = date
         }
     }
 
@@ -106,30 +135,31 @@ final class VPNController: ObservableObject {
         launched = false
         lastError = nil
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
+        // Pressed while the last tunnel is still going down: iOS would drop the start, so it waits for the end.
+        for _ in 0..<100 where manager?.connection.status == .disconnecting {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if mine != switchGeneration { return }
+        }
         do {
             var settings = settings
             if settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
             var settingsJSON = settings.json
-            var profileJSON = profile.json
-            if VKAccountChoice.teams(for: profile) {
-                profileJSON = try Self.settingAccount(profileJSON, "teams")
-            }
-            // A lab account chosen in the profile menu: the transport takes TURN from that account's calls
-            // (RawlineMobile's AccountLab.turnAccount; WDTT Plus through the loopback helper).
-            if let n = VKAccountChoice.slot(for: profile), n > 0 {
-                profileJSON = try Self.settingAccount(profileJSON, "vk")
-            }
             settingsJSON = Self.routedSettings(settingsJSON, profile: profile)
-            // A profile on the bound VK account gets a fresh calls token for this launch only.
-            if Self.usesAccount(profileJSON, "vk"),
-               var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] {
-                dict["vk_account"] = try await VKAccountChoice.account(for: profile)
-                settingsJSON = String(decoding: try JSONSerialization.data(withJSONObject: dict), as: UTF8.self)
-            }
-            // A profile on the bound MAX account (MRTT) gets its binding.
-            if Self.usesAccount(profileJSON, "max"),
-               var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] {
-                dict["max_account"] = try MAXAccountStore.shared.settingsValue(slot: MAXAccountChoice.slot(for: profile))
+            let (profileJSON, accounts) = try await Self.withAccounts(profile)
+            var routed: [StoredProfile] = []
+            if var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] {
+                dict.merge(accounts) { $1 }
+                // Each server a rule goes through runs on its own accounts.
+                if var servers = dict["route_servers"] as? [String: [String: Any]] {
+                    let known = ProfileDatabase.load().profiles
+                    for id in servers.keys {
+                        guard let server = known.first(where: { $0.id.uuidString == id }) else { continue }
+                        let (json, own) = try await Self.withAccounts(server)
+                        servers[id] = own.merging(["profile": try JSONSerialization.jsonObject(with: Data(json.utf8))]) { $1 }
+                        routed.append(server)
+                    }
+                    dict["route_servers"] = servers
+                }
                 settingsJSON = String(decoding: try JSONSerialization.data(withJSONObject: dict), as: UTF8.self)
             }
             // Building and checking the config is the core's work (tens of milliseconds, more for Xray): off the
@@ -150,7 +180,11 @@ final class VPNController: ObservableObject {
             guard mine == switchGeneration else { return }
             try manager.connection.startVPNTunnel()
             launched = true
+            Self.tunnelRouteJSON = routed.map(\.json)
             UserDefaults.standard.set(profile.id.uuidString, forKey: Self.runningKey)
+            UserDefaults.standard.set(routed.map(\.id.uuidString), forKey: Self.runningRouteKey)
+            let names = ((try? JSONSerialization.jsonObject(with: Data(config.utf8))) as? [String: Any])?["route_names"] as? [String]
+            UserDefaults.standard.set(names ?? [], forKey: Self.routeNamesKey)
         } catch {
             // One that a newer connect or a disconnect superseded has nothing to say.
             guard mine == switchGeneration else { return }
@@ -158,6 +192,47 @@ final class VPNController: ObservableObject {
             Self.tunnelProfileJSON = nil
             lastError = error.localizedDescription
         }
+    }
+
+    /// The server's JSON on the account chosen for it, and the settings its transport reads that account from.
+    private static func withAccounts(_ profile: StoredProfile) async throws -> (String, [String: Any]) {
+        var json = profile.json
+        var accounts: [String: Any] = [:]
+        if VKAccountChoice.teams(for: profile) {
+            json = try settingAccount(json, "teams")
+        }
+        // A lab account chosen in the profile menu: the transport takes TURN from that account's calls
+        // (RawlineMobile's AccountLab.turnAccount; WDTT Plus through the loopback helper).
+        if let n = VKAccountChoice.slot(for: profile), n > 0 {
+            json = try settingAccount(json, "vk")
+        }
+        // A bound account gets a fresh calls token for this launch only.
+        if usesAccount(json, "vk") { accounts["vk_account"] = try await VKAccountChoice.account(for: profile) }
+        if usesAccount(json, "max") {
+            accounts["max_account"] = try MAXAccountStore.shared.settingsValue(slot: MAXAccountChoice.slot(for: profile))
+        }
+        return (json, accounts)
+    }
+
+    /// An outbound's name for the screens: the selected server for "proxy" and the parts of it, a rule's server
+    /// by its own name (rlios.RouteServerTag), anything else as it is.
+    static func outboundTitle(_ tag: String, selected: String?, routed: [String]? = nil) -> String {
+        if tag == "proxy" || tag.hasPrefix("proxy-") { return selected ?? tag }
+        if tag.hasPrefix("route-"), let n = tag.split(separator: "-").dropFirst().first.flatMap({ Int($0) }) {
+            let names = routed ?? UserDefaults.standard.stringArray(forKey: routeNamesKey) ?? []
+            if names.indices.contains(n - 1) { return names[n - 1] }
+        }
+        return tag
+    }
+
+    /// A connection's outbounds ("proxy → proxy-1") as names, repeats left out.
+    static func routeTitle(_ chain: String, selected: String?) -> String {
+        var out: [String] = []
+        for tag in chain.components(separatedBy: " → ") where !tag.isEmpty {
+            let name = outboundTitle(tag, selected: selected)
+            if out.last != name { out.append(name) }
+        }
+        return out.joined(separator: " → ")
     }
 
     /// Footprint of the extension against its ~50 MB jetsam budget, for the home screen.
@@ -283,21 +358,32 @@ final class VPNController: ObservableObject {
     @MainActor
     static func routedSettings(_ settingsJSON: String, profile: StoredProfile) -> String {
         guard var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] else { return settingsJSON }
-        if let group = profile.group, let sub = ProfileDatabase.load().subscriptions.first(where: { $0.id.uuidString == group }),
+        let db = ProfileDatabase.load()
+        if let group = profile.group, let sub = db.subscriptions.first(where: { $0.id.uuidString == group }),
            sub.useRoute != false, let route = sub.route,
            let routeObject = try? JSONSerialization.jsonObject(with: Data(route.utf8)) {
             dict["provider_route"] = routeObject
-        } else if let current = RouteProfileStore.shared.current, let object = current.coreObject {
+        } else if var current = RouteProfileStore.shared.current {
+            var servers: [String: Any] = [:]
+            for i in current.rules.indices {
+                guard let id = current.rules[i].server else { continue }
+                // The selected server itself: the main outbound, not a second copy of it.
+                if id == profile.id { current.rules[i].server = nil; continue }
+                guard !current.rules[i].disabled, let server = db.profiles.first(where: { $0.id == id }),
+                      let object = try? JSONSerialization.jsonObject(with: Data(server.json.utf8)) else { continue }
+                servers[id.uuidString] = ["profile": object]
+            }
+            guard let object = current.coreObject else { return settingsJSON }
             dict["route_profile"] = object
+            if let dns = current.remoteDNS, !dns.isEmpty { dict["remote_dns"] = dns }
+            if let dns = current.directDNS, !dns.isEmpty { dict["direct_dns"] = dns }
+            if !servers.isEmpty { dict["route_servers"] = servers }
         } else {
             return settingsJSON
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return settingsJSON }
         return String(decoding: data, as: UTF8.self)
     }
-
-    /// When the tunnel came up, for the home screen's timer.
-    var connectedDate: Date? { status == .connected ? manager?.connection.connectedDate : nil }
 
     var isActive: Bool {
         [.connected, .connecting, .reasserting].contains(status)

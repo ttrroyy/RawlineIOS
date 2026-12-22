@@ -129,7 +129,7 @@ func TestProviderRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(run.Core)
-	for _, want := range []string{`"final":"direct"`, `geosite-category-ru.srs`, `"domain_regex":["^a\\.b$"]`, `"action":"reject"`} {
+	for _, want := range []string{`"final":"direct"`, `geosite/category-ru.srs`, `"domain_regex":["^a\\.b$"]`, `"action":"reject"`} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatal(want, string(raw))
 		}

@@ -524,9 +524,7 @@ struct RuleSetsView: View {
                 TextField("Название", text: $name)
                 TextField("https://…/geosite-xxx.srs", text: $url)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                Picker("Действие", selection: $action) {
-                    ForEach(Self.actions, id: \.0) { Text($0.1).tag($0.0) }
-                }
+                ChoiceRow("Действие", selection: $action, options: Self.actions.map { (Text($0.1), $0.0) })
                 Button("Добавить") {
                     store.settings.ruleSets.append(RuleSet(name: name, url: url.trimmingCharacters(in: .whitespaces), action: action))
                     name = ""
@@ -567,10 +565,13 @@ enum QRCodes {
 struct ServerQRView: View {
     let title: String
     let link: String?
+    /// What the code gives away, when that is not a server.
+    var note: LocalizedStringKey = "Ссылка даёт полный доступ к серверу: показывайте код только своим устройствам."
     @Environment(\.dismiss) private var dismiss
 
     init(profile: StoredProfile) { title = profile.name; link = profile.link }
     init(title: String, link: String) { self.title = title; self.link = link }
+    init(title: String, link: String, note: LocalizedStringKey) { self.title = title; self.link = link; self.note = note }
 
     var body: some View {
         NavigationStack {
@@ -578,7 +579,7 @@ struct ServerQRView: View {
                 if let link, let image = QRCodes.make(link) {
                     Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                         .padding().background(Color.white).cornerRadius(12).padding()
-                    Text("Ссылка даёт полный доступ к серверу: показывайте код только своим устройствам.")
+                    Text(note)
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
                     ShareLink(item: link) { Label("Поделиться ссылкой", systemImage: "square.and.arrow.up") }
                 } else {

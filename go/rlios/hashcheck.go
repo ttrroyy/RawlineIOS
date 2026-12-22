@@ -94,11 +94,17 @@ func csqttClient(profileJSON string) string {
 	if json.Unmarshal([]byte(profileJSON), &p) != nil || p.Type != "csqtt" {
 		return ""
 	}
-	switch p.Carrier["protocol_variant"] {
+	variant := str(p.Carrier["protocol_variant"])
+	if v, ok := csqttVariants[str(p.Carrier["csqtt_version"])]; ok {
+		variant = v
+	}
+	switch variant {
 	case "compat":
 		return "csqtt-compat"
 	case "csqttr":
 		return "csqttr-transport"
+	case "csqtt26":
+		return "csqtt26-transport"
 	}
 	return "csqtt-transport"
 }

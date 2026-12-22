@@ -27,11 +27,8 @@ struct SubscriptionView: View {
                         .font(.footnote).lineLimit(1...4)
                     if let urlError { Text(urlError).font(.footnote).foregroundStyle(.red) }
                 }
-                Picker("Правило сортировки серверов", selection: Binding(get: { sub.sortRule ?? 0 }, set: { sub.sortRule = $0 })) {
-                    Text("Не сортировать").tag(0)
-                    Text("По задержке").tag(1)
-                    Text("По имени").tag(2)
-                }
+                ChoiceRow("Правило сортировки серверов", selection: Binding(get: { sub.sortRule ?? 0 }, set: { sub.sortRule = $0 }),
+                          options: [(Text("Не сортировать"), 0), (Text("По задержке"), 1), (Text("По имени"), 2)])
                 LabeledContent("Серверов", value: "\(servers)")
                 if let updated = sub.updated {
                     LabeledContent("Обновлена") { Text(updated, style: .relative) }

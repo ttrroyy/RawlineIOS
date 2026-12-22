@@ -177,7 +177,7 @@ func parseMrtt(link string) (Profile, error) {
 	}
 	peer := net.JoinHostPort(host, strconv.Itoa(port))
 	name := firstNonEmpty(strings.TrimSpace(value("name")), "MRTT "+host)
-	workers := mrttDefaultWorkers
+	workers := relayInt("mrtt", "workers", mrttDefaultWorkers, 1, mrttMaxWorkers)
 	if n, err := strconv.Atoi(value("workers")); err == nil {
 		workers = min(mrttMaxWorkers, max(1, n))
 	}
@@ -355,7 +355,7 @@ func parseTarvis(link string) (Profile, error) {
 			hashes = append(hashes, h)
 		}
 	}
-	workers, limit := 18, 108
+	workers, limit := relayInt("wdttplus", "workers", 18, 9, 108), 108
 	if v := q.Get("max_workers"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 9 || n > 108 || n%9 != 0 {

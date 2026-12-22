@@ -156,6 +156,7 @@ jobs:
           - { lib: csqtt, framework: RlCsqtt }
           - { lib: csqtt-compat, framework: RlCsqttCompat }
           - { lib: csqttr, framework: RlCsqttr }
+          - { lib: csqtt26, framework: RlCsqtt26 }
           - { lib: slipstream, framework: RlSlipstream }
     steps:
       - uses: actions/checkout@v7
@@ -230,7 +231,7 @@ jobs:
           for d in . PlugIns/RawlineTunnel.appex PlugIns/RawlineWidget.appex; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/$d/PrivacyInfo.xcprivacy"
           done
-          for f in RlCsqtt RlCsqttCompat RlCsqttr RlSlipstream AivpnCore; do
+          for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqtt26 RlSlipstream AivpnCore; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
           done
       - name: Package unsigned IPA

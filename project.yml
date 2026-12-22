@@ -56,6 +56,9 @@ targets:
       - framework: Frameworks/RlCsqttr.xcframework
         link: false
         embed: true
+      - framework: Frameworks/RlCsqtt26.xcframework
+        link: false
+        embed: true
       - framework: Frameworks/RlSlipstream.xcframework
         link: false
         embed: true

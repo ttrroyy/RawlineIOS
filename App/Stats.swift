@@ -56,6 +56,8 @@ final class StatsModel: ObservableObject {
         let up: Int64
         let down: Int64
         let start: Date?
+        /// The address without the port.
+        let site: String
     }
 
     @Published var up: Double = 0
@@ -65,12 +67,17 @@ final class StatsModel: ObservableObject {
     @Published var totalDown: Int64 = 0
     @Published var connections: [Connection] = []
     @Published var error: String?
+    /// The connections have been read at least once.
+    @Published private(set) var loaded = false
     private var tasks: [Task<Void, Never>] = []
     private var tick = 0
 
-    func start(secret: String) {
+    /// `connections` false: the speed alone. The tunnel writes out every connection for each read of the list,
+    /// memory it is short of, so only the screens that show the list ask for it.
+    func start(secret: String, connections: Bool = true) {
         stop()
         tasks.append(Task { [weak self] in await self?.traffic(secret: secret) })
+        guard connections else { return }
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
                 await self?.loadConnections(secret: secret)
@@ -82,6 +89,9 @@ final class StatsModel: ObservableObject {
     func stop() {
         tasks.forEach { $0.cancel() }
         tasks = []
+        // No tunnel, no speed: the last figures do not stay on the screen.
+        if up != 0 { up = 0 }
+        if down != 0 { down = 0 }
     }
 
     private func traffic(secret: String) async {
@@ -130,8 +140,9 @@ final class StatsModel: ObservableObject {
                               chain: (c["chains"] as? [String] ?? []).reversed().joined(separator: " → "),
                               rule: c["rule"] as? String ?? "", up: (c["upload"] as? NSNumber)?.int64Value ?? 0,
                               down: (c["download"] as? NSNumber)?.int64Value ?? 0,
-                              start: (c["start"] as? String).flatMap { iso.date(from: $0) ?? plainISO.date(from: $0) })
+                              start: (c["start"] as? String).flatMap { iso.date(from: $0) ?? plainISO.date(from: $0) }, site: host)
         }.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+        loaded = true
     }
 
     func close(_ id: String?, secret: String) async {

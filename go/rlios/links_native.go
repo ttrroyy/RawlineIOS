@@ -103,7 +103,7 @@ func parseQwdtt(link string) (Profile, error) {
 	if hashSource == "auto" || slots == 0 {
 		slots = 6
 	}
-	workers := intParam([]string{"workers"}, 9)
+	workers := intParam([]string{"workers"}, relayInt("qwdtt", "workers", 9, 9, 54))
 	workers = max(9, min(workers, slots*27)) / 9 * 9
 	turnTCP := relayBool("qwdtt", "turn_tcp", true)
 	if q.Has("turn_tcp") {
@@ -229,8 +229,8 @@ func parseFreeturn(link string) (Profile, error) {
 	if host == "" || port < 1 || port > 65535 {
 		return Profile{}, errors.New("bad peer")
 	}
-	provider, transport, mode := str("provider", "vk"), str("transport", "tcp"), str("mode", "udp")
-	obf, dnsMode := str("obf", "none"), str("dns", "auto")
+	provider, transport, mode := str("provider", "vk"), str("transport", relayString("freeturn", "relay_transport", "tcp")), str("mode", "udp")
+	obf, dnsMode := str("obf", "none"), str("dns", relayString("freeturn", "dns_mode", "auto"))
 	key := str("key", "")
 	if (provider != "vk" && provider != "direct") || (transport != "tcp" && transport != "udp") ||
 		(mode != "udp" && mode != "tcp") || !freeturnObf[obf] || (dnsMode != "auto" && dnsMode != "plain" && dnsMode != "doh") {
@@ -239,7 +239,7 @@ func parseFreeturn(link string) (Profile, error) {
 	if obf != "none" && !hex64.MatchString(key) {
 		return Profile{}, errors.New("obfuscation key must be 64 hex digits")
 	}
-	threads, spc := 12, 12
+	threads, spc := relayInt("freeturn", "threads", 12, 1, 256), relayInt("freeturn", "streams_per_cred", 12, 1, 256)
 	if n := int(num(p["n"])); n > 0 && n <= 256 {
 		threads = n
 	}
@@ -298,7 +298,7 @@ func parseFreeturn(link string) (Profile, error) {
 	if provider == "vk" {
 		// FreeTurn 5 joins VK calls only from a signed-in account (RawlineMobile's account lab).
 		prof.Note = "«Первый мессенджер Пашки» mode runs on the bound «Первый мессенджер Пашки» account"
-		prof.Account = "vk"
+		prof.Account = relayAccount("freeturn")
 	}
 	return prof, nil
 }

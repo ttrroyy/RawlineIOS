@@ -31,18 +31,23 @@ enum RelayDefaults {
     private static let srtp = [Option(value: "auto", label: "Автоматически"), Option(value: "wrap", label: "WRAP-SRTP"), Option(value: "dtls", label: "DTLS-SRTP")]
     private static let teams = [Option(value: false, label: "Аккаунт «Первый мессенджер Пашки»"), Option(value: true, label: "«Первый мессенджер Пашки» Teams (без аккаунта)")]
 
+    private static func numbers(_ key: String, _ title: String, _ values: [Int], _ builtin: Int, _ hint: String = "") -> Field {
+        Field(key: key, title: title, options: values.map { Option(value: $0, label: String($0)) }, builtin: builtin, hint: hint)
+    }
+
     /// The protocols and settings, as on Android (those the iOS transports take).
     static let protocols: [RelayKind] = [
         RelayKind(kind: "qwdtt", title: "qWDTT", fields: [
             Field(key: "mode", title: "Режим туннеля", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg"),
             Field(key: "turn_tcp", title: "Транспорт TURN", options: [Option(value: false, label: "UDP"), Option(value: true, label: "TCP")], builtin: true),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
-            Field(key: "obfs", title: "Обфускация", options: [Option(value: "audio", label: "Аудио"), Option(value: "video", label: "Видео")], builtin: "audio"),
+            Field(key: "obfs", title: "Обфускация", options: [Option(value: "audio", label: "Аудио"), Option(value: "video", label: "Видео"), Option(value: "unified", label: "Аудио + видео")], builtin: "audio"),
             Field(key: "go_dns", title: "DNS для «Первый мессенджер Пашки»", options: [
                 Option(value: "yandex", label: "Яндекс"), Option(value: "cloudflare", label: "Cloudflare"), Option(value: "google", label: "Google"),
                 Option(value: "doh-yandex", label: "DoH Яндекс"), Option(value: "doh-cloudflare", label: "DoH Cloudflare"),
                 Option(value: "doh-google", label: "DoH Google"), Option(value: "operator", label: "DNS оператора"),
             ], builtin: "yandex"),
+            numbers("workers", "Потоки", [9, 18, 27, 36, 45, 54], 9, "На iPhone и iPad одновременно работают не больше 18: столько вмещает память VPN"),
         ]),
         RelayKind(kind: "wdttplus", title: "TARVIS (WDTT Plus)", fields: [
             Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
@@ -54,6 +59,7 @@ enum RelayDefaults {
                 Option(value: "ios", label: "iOS"), Option(value: "android", label: "Android"), Option(value: "random", label: "Случайный"),
             ], builtin: "firefox"),
             Field(key: "rt_masque", title: "Резерв WARP MASQUE", options: [Option(value: false, label: "Выключен"), Option(value: true, label: "Включён (принимаю условия Cloudflare)")], builtin: false),
+            numbers("workers", "Потоки", [9, 18], 18, "Предел сервера действует всегда"),
         ]),
         RelayKind(kind: "mrtt", title: "MRTT", fields: [
             Field(key: "provider", title: "Вход", options: [Option(value: "vk", label: "Аккаунт «Первый мессенджер Пашки»"), Option(value: "max", label: "Аккаунт «Мессенджер, который ловит даже на парковке»"),
@@ -61,8 +67,10 @@ enum RelayDefaults {
                   hint: "Если ссылка не называет сервис и не несёт привязку"),
             Field(key: "turn_transport", title: "Транспорт TURN", options: [Option(value: "udp", label: "UDP"), Option(value: "tcp", label: "TCP")], builtin: "udp"),
             Field(key: "srtp_mode", title: "Режим SRTP", options: srtp, builtin: "auto"),
+            numbers("workers", "Потоки", [3, 6, 9, 12, 18], 9),
         ]),
         RelayKind(kind: "csqtt", title: "CSQTT", fields: [
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
             Field(key: "turn_transport", title: "Транспорт TURN", options: [Option(value: "udp", label: "UDP"), Option(value: "tcp_tls", label: "TCP/TLS")], builtin: "udp"),
             Field(key: "srtp_mode", title: "Режим SRTP", options: srtp, builtin: "auto"),
             Field(key: "obfs", title: "Обфускация", options: [Option(value: "unified", label: "Универсальная"), Option(value: "audio", label: "Аудио"), Option(value: "video", label: "Видео")], builtin: "unified"),
@@ -72,7 +80,30 @@ enum RelayDefaults {
                 Option(value: "edge", label: "Edge"), Option(value: "opera", label: "Opera"),
             ], builtin: "firefox"),
             Field(key: "csqtt_version", title: "Версия", options: [Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.5.3", label: "CSQTTR 2.5.3"),
+                                                                 Option(value: "2.6.0", label: "CSQTT 2.6 (SanityProtocol)"),
                                                                  Option(value: "2.1.9", label: "CSQTT 2.1.9")], builtin: "2.5.0", hint: "Если ссылка не называет версию"),
+            numbers("workers", "Потоки", [5, 10], 10),
+            Field(key: "dpi_split", title: "Дробление TCP/TLS", options: [Option(value: "off", label: "Выключено"), Option(value: "light", label: "Лёгкое"),
+                                                                       Option(value: "medium", label: "Среднее"), Option(value: "heavy", label: "Сильное")],
+                  builtin: "off", hint: "Для CSQTT 2.6 с транспортом TCP/TLS"),
+        ]),
+        // The mode, the bond and the obfuscation must match the server: its link names them, so they are not offered here.
+        RelayKind(kind: "freeturn", title: "FreeTurn", fields: [
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false),
+            Field(key: "relay_transport", title: "Транспорт TURN", options: [Option(value: "tcp", label: "TCP/TLS"), Option(value: "udp", label: "UDP")], builtin: "tcp"),
+            numbers("threads", "Потоки", [4, 8, 12, 16, 24, 32], 12, "На iPhone и iPad одновременно работают не больше 8"),
+            numbers("streams_per_cred", "Потоков на учётку", [4, 6, 8, 10, 12], 12),
+            Field(key: "dns_mode", title: "DNS клиента", options: [Option(value: "auto", label: "Автоматически"), Option(value: "plain", label: "UDP/53"),
+                                                                 Option(value: "doh", label: "DNS-over-HTTPS")], builtin: "auto"),
+        ]),
+        // The service and the channel come from the room itself; these are what a link may leave out.
+        RelayKind(kind: "olcrtc", title: "olcRTC", fields: [
+            Field(key: "dns", title: "DNS", options: [Option(value: "8.8.8.8:53", label: "Google (8.8.8.8)"), Option(value: "1.1.1.1:53", label: "Cloudflare (1.1.1.1)"),
+                                                    Option(value: "77.88.8.8:53", label: "Яндекс (77.88.8.8)"), Option(value: "9.9.9.9:53", label: "Quad9 (9.9.9.9)")], builtin: "8.8.8.8:53"),
+            numbers("vp8-fps", "VP8: кадров/с", [15, 24, 30, 45, 60, 90, 120], 30),
+            numbers("vp8-batch", "VP8: кадров в пакете", [8, 16, 32, 48, 64], 64),
+            numbers("fps", "SEI: кадров/с", [15, 24, 30, 45, 60, 90, 120], 30),
+            numbers("batch", "SEI: кадров в пакете", [8, 16, 32, 48, 64], 64),
         ]),
     ]
 
@@ -88,7 +119,8 @@ enum RelayDefaults {
         // JSON gives NSNumber for flags: read each value as the type the field holds before comparing.
         let raw = stored()[kind]?[field.key]
         let v: AnyHashable?
-        if field.builtin.base is Bool { v = (raw as? Bool).map(AnyHashable.init) } else { v = (raw as? String).map(AnyHashable.init) }
+        if field.builtin.base is Bool { v = (raw as? Bool).map(AnyHashable.init) }
+        else if field.builtin.base is Int { v = (raw as? Int).map(AnyHashable.init) } else { v = (raw as? String).map(AnyHashable.init) }
         if let v, let hit = field.options.first(where: { $0.value == v }) { return hit.value }
         return field.builtin
     }
@@ -170,11 +202,8 @@ struct RelayProtocolDefaultsView: View {
 
     private func section(_ field: RelayDefaults.Field) -> some View {
         Section {
-            Picker(field.title, selection: binding(field)) {
-                ForEach(field.options, id: \.self) { (option: RelayDefaults.Option) in
-                    Text(option.label).tag(option.value)
-                }
-            }
+            ChoiceRow(Text(field.title), selection: binding(field),
+                      options: field.options.map { (option: RelayDefaults.Option) in (Text(option.label), option.value) })
         } footer: {
             Text(field.hint)
         }

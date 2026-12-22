@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,7 +119,7 @@ func RouteTest(configJSON, host string, port int, network, protocol string) (str
 }
 
 var conditionNames = []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr", "ip_is_private",
-	"port", "port_range", "network", "protocol", "rule_set"}
+	"port", "port_range", "network", "protocol", "rule_set", "inbound", "ip_version", "network_type", "network_is_expensive", "type"}
 
 func conditionKeys(rule map[string]any) []string {
 	var keys []string
@@ -183,8 +184,27 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 	if len(conditionKeys(rule)) == 0 {
 		return true, ""
 	}
+	if rule["type"] == "logical" {
+		// The guard against QUIC (guardQUIC): a rule's own conditions and UDP 443.
+		list, _ := rule["rules"].([]any)
+		for _, item := range list {
+			part, _ := item.(map[string]any)
+			if ok, note := matchRule(part, domain, addrs, resolve, port, network, protocol); !ok {
+				return false, note
+			}
+		}
+		return true, ""
+	}
+	if inbound := strs(rule["inbound"]); len(inbound) > 0 && !slices.Contains(inbound, "tun-in") {
+		return false, ""
+	}
 	if _, ok := rule["rule_set"]; ok {
 		return false, "remote rule-set: not judged offline"
+	}
+	for _, k := range []string{"network_type", "network_is_expensive"} {
+		if _, ok := rule[k]; ok {
+			return false, "depends on the network: not judged"
+		}
 	}
 	ok := true
 	hasDomain := false
@@ -275,6 +295,14 @@ func matchRule(rule map[string]any, domain string, addrs *[]netip.Addr, resolve 
 		hit := false
 		for _, p := range protocols {
 			hit = hit || p == protocol
+		}
+		ok = hit
+	}
+	if version := strs(rule["ip_version"]); ok && len(version) > 0 {
+		resolve()
+		hit := false
+		for _, a := range *addrs {
+			hit = hit || a.Is6() == (version[0] == "6")
 		}
 		ok = hit
 	}

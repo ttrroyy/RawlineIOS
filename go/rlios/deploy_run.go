@@ -33,7 +33,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-//go:embed deployassets/olcrtc_install.sh deployassets/vkteams.go.txt deployassets/vkteams_engine.go.txt
+//go:embed deployassets/olcrtc_install.sh deployassets/rawline_create.go.txt
 var deployAssets embed.FS
 
 // DeployListener receives an operation's progress; the app implements it.
@@ -656,7 +656,8 @@ func (r *deployRun) mrtt(uninstall bool) (string, error) {
 			return "", err
 		}
 		if code != 0 {
-			r.log(fmt.Sprintf("deploy.sh завершился с кодом %d: проверьте, что службы mrtt и mdtt на VPS удалены", code))
+			// deploy.sh and sudo report a failure by the exit code only: the server is not marked removed then.
+			return "", fmt.Errorf("Удаление MRTT завершилось с ошибкой (код %d). Проверьте журнал и пароль sudo, затем повторите удаление", code)
 		}
 		s["installed"], s["config"] = "false", ""
 		r.update(100, "Удаление завершено")
@@ -761,7 +762,7 @@ func (r *deployRun) olcrtc(uninstall bool) (string, error) {
 			b, _ := deployAssets.ReadFile("deployassets/" + name)
 			return base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(string(b), "\r\n", "\n")))
 		}
-		command += " vkteams " + asset("vkteams.go.txt") + " " + asset("vkteams_engine.go.txt")
+		command += " vkteams " + asset("rawline_create.go.txt")
 	}
 	r.update(20, "olcRTC: подготовка сервиса на VPS")
 	code, out, err := r.exec(rootCommand(command), 20*time.Minute, true, nil)

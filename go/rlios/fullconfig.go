@@ -154,6 +154,7 @@ func fullConfigRun(p Profile, settings Settings) (RunConfig, error) {
 			}
 		}
 	}
+	modernFragments(core)
 	return RunConfig{Core: core}, nil
 }
 func itoa(n int) string { return strconv.Itoa(n) }

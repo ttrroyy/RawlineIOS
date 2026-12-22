@@ -14,7 +14,7 @@ enum NativeForms {
         "qwdtt": ["name", "peer", "server", "server_port", "mode", "password", "raw_port", "direct_port", "diag_key", "workers", "turn_tcp",
                   "custom_turn_ips", "obfs", "go_dns", "device_id"],
         "mrtt": ["name", "peer", "server", "server_port", "password", "provider", "use_server", "workers", "turn_transport", "srtp_mode", "custom_turn_ips"],
-        "csqtt": ["name", "peer", "server", "server_port", "csqtt_version", "password", "workers", "turn_transport", "srtp_mode", "obfs", "fingerprint",
+        "csqtt": ["name", "peer", "server", "server_port", "csqtt_version", "password", "workers", "turn_transport", "dpi_split", "srtp_mode", "obfs", "fingerprint",
                   "client_ids", "custom_turn_ips", "device_id"],
         "wdttplus": ["name", "peer", "server", "server_port", "engine", "mode", "raw_port", "wg_port", "local_port", "password", "workers", "tcp_only",
                      "turn_sni", "rt_masque", "rt_masque_server_bootstrap", "device_id"],
@@ -49,6 +49,7 @@ enum NativeForms {
         "client_ids": "Client ID «Первый мессенджер Пашки»", "custom_turn_ips": "Серверы TURN", "vk_access_token": "«Первый мессенджер Пашки» access token",
         "direct_port": "Порт Direct", "diag_key": "Ключ диагностики", "raw_port": "Порт RAW", "engine": "Движок",
         "csqtt_version": "Версия CSQTT", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS «Первый мессенджер Пашки»",
+        "dpi_split": "Дробление TCP/TLS",
         "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация «Первый мессенджер Пашки»", "captcha_mode": "Режим капчи",
         "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Резерв MASQUE с сервера",
         "secret": "Секрет", "context": "Контекст", "codec": "Кодек",
@@ -109,7 +110,8 @@ enum NativeForms {
         case (_, "srtp_mode"): return zip2(["auto", "wrap", "dtls"], ["Автоматически", "WRAP-SRTP", "DTLS-SRTP"])
         case (_, "hash_source"): return zip2(["manual", "auto"], ["Вручную", "Созданные в клиенте"])
         case (_, "mode"): return zip2(["raw", "wg"], ["RAW", "WG"])
-        case (_, "obfs"): return zip2(["audio", "video"], ["Аудио", "Видео"])
+        case (_, "obfs"): return zip2(["audio", "video", "unified"], ["Аудио", "Видео", "Аудио + видео"])
+        case (_, "dpi_split"): return zip2(["off", "light", "medium", "heavy"], ["Выключено", "Лёгкое", "Среднее", "Сильное"])
         case (_, "vk_anon_path"): return zip2(["vkcalls", "legacy"], ["Звонок «Первый мессенджер Пашки»", "Капча"])
         case (_, "captcha_mode"): return zip2(["auto", "wv", "rjs"], ["Автоматически, с переходом в браузер", "Окно браузера", "Автоматически"])
         case (_, "provider"):
@@ -128,7 +130,7 @@ enum NativeForms {
             return zip2(["default", "speed", "survival", "tcp-survival", "master-storm"], ["Default", "Speed", "Survival", "TCP Survival", "Master/Storm"])
         case (_, "method"): return zip2(["chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"])
         case (_, "engine"): return zip2(["wdttplus", "qwdtt"], ["TARVIS (WDTT Plus)", "qWDTT"])
-        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTT 2.1.9"])
+        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTT 2.6", "CSQTT 2.1.9"])
         case (_, "tunnel_mode"): return zip2(["udp", "tcp"], ["UDP: встроенный WireGuard", "TCP: первое звено цепочки"])
         case (_, "relay_transport"): return zip2(["tcp", "udp"], ["TCP/TLS", "UDP"])
         case (_, "obf_profile"): return zip2(["none", "rtpopus", "rtpopus2", "rtpopus3"])
@@ -153,6 +155,7 @@ enum NativeForms {
         case ("openfluxkey", "doc_urls"): return string("transport") == "yandex_multistream"
         case ("openfluxkey", "max_uid"), ("openfluxkey", "max_token"): return string("transport") == "max"
         case (_, "raw_port"): return string("mode") != "wg"
+        case (_, "dpi_split"): return string("csqtt_version") == "2.6.0" && string("turn_transport") != "udp"
         default: break
         }
         if path.hasPrefix("backend."), path != "backend.type" {

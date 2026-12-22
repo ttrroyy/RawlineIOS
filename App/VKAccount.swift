@@ -164,7 +164,7 @@ enum VKAccountChoice {
     /// VK Teams guest calls instead of an account or hashes (slot 0); MRTT, qWDTT, WDTT Plus and FreeTurn.
     static func teams(for profile: StoredProfile) -> Bool { slot(for: profile) == 0 }
 
-    static let teamsTypes: Set<String> = ["mrtt", "qwdtt", "wdttplus", "freeturn"]
+    static let teamsTypes: Set<String> = ["mrtt", "qwdtt", "wdttplus", "freeturn", "csqtt"]
 
     /// By link, so a subscription update keeps the choice.
     private static func choiceKey(_ profile: StoredProfile) -> String { profile.link ?? profile.id.uuidString }

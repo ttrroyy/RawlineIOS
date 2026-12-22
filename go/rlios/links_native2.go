@@ -93,7 +93,7 @@ func parseOlcRTC(link string) (Profile, error) {
 	}
 	provider := strings.ToLower(strings.TrimSpace(text[:q]))
 	spec := strings.TrimSpace(text[q+1 : at])
-	cfg := map[string]any{"provider": provider, "room": room, "key": key, "dns": "8.8.8.8:53", "device_id": newDeviceID()}
+	cfg := map[string]any{"provider": provider, "room": room, "key": key, "dns": relayString("olcrtc", "dns", "8.8.8.8:53"), "device_id": newDeviceID()}
 	if b := strings.IndexByte(spec, '<'); b >= 0 {
 		if !strings.HasSuffix(spec, ">") {
 			return Profile{}, errors.New("bad olcrtc options")
@@ -113,7 +113,11 @@ func parseOlcRTC(link string) (Profile, error) {
 			}
 		}
 		// VP8 reads vp8-fps / vp8-batch; links also write fps / batch, the full name wins.
+		// The SEI channel has fps and batch of its own.
 		for _, pair := range [][2]string{{"vp8-fps", "fps"}, {"vp8-batch", "batch"}} {
+			if olcTransports[strings.ToLower(strings.TrimSpace(spec[:b]))] != "vp8channel" {
+				break
+			}
 			if _, ok := options[pair[0]]; !ok {
 				if v, ok := options[pair[1]]; ok {
 					options[pair[0]] = v
@@ -129,7 +133,26 @@ func parseOlcRTC(link string) (Profile, error) {
 		return Profile{}, fmt.Errorf("olcrtc transport %q is not supported", spec)
 	}
 	cfg["transport"] = transport
+	olcDefaults(cfg)
 	return olcProfile(cfg, label)
+}
+
+// olcDefaults gives the channel's rate the user chose in «Режимы по умолчанию» when the link names none.
+func olcDefaults(cfg map[string]any) {
+	keys := map[string][]string{"vp8channel": {"vp8-fps", "vp8-batch"}, "seichannel": {"fps", "batch"}}[str(cfg["transport"])]
+	options, _ := cfg["options"].(map[string]any)
+	for _, k := range keys {
+		if _, named := options[k]; named {
+			continue
+		}
+		if n := relayInt("olcrtc", k, 0, 1, 120); n > 0 {
+			if options == nil {
+				options = map[string]any{}
+				cfg["options"] = options
+			}
+			options[k] = strconv.Itoa(n)
+		}
+	}
 }
 
 // parseOlcRTCJSON reads RawlineMobile's olcRTC profile JSON, the only form that carries an account token

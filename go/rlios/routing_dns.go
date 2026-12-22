@@ -26,7 +26,7 @@ func routeDNSRules(route *ProviderRoute) []any {
 		}
 	}
 	for _, r := range route.Rules {
-		if r.Disabled || r.Invert || r.Action != "direct" {
+		if r.Disabled || r.Invert || r.Action != "direct" || len(r.NetworkType) > 0 || r.Expensive {
 			continue
 		}
 		var geosites []string

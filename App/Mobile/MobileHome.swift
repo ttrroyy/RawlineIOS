@@ -14,12 +14,16 @@ struct MobileHomeView: View {
     @AppStorage("homeGroup") private var groupID = ""
     @AppStorage("pinnedProfiles") private var pinnedRaw = ""
 
-    @StateObject private var stats = StatsModel()
+    // Held, not watched: only the views that show them redraw with their figures (MobileHomeLive.swift).
+    @State private var stats = StatsModel()
+    @State private var live = HomeLive()
+    @State private var serverOrder = ReorderList()
+    @State private var groupOrder = ReorderList()
+    @State private var routeOrder = ReorderList()
     @ObservedObject private var routes = RouteProfileStore.shared
+    @ObservedObject private var routeImports = RouteImports.shared
     @ObservedObject private var layout = MobileHomeLayout.shared
     @State private var path = NavigationPath()
-    @State private var memory: TunnelMemory?
-    @State private var transports: [TransportState] = []
     @State private var captcha: CaptchaRequest?
     @State private var openConnect: OpenConnectChallenge?
     @State private var dismissedOpenConnect = ""
@@ -42,12 +46,15 @@ struct MobileHomeView: View {
     @State private var routeMenu = false
     @State private var newRoute: RouteProfileModel?
     @State private var openGroupSwipe: UUID?
-    @State private var draggingRow: UUID?
+    /// The server whose menu is open (its row held and let go).
+    @State private var menuProfile: StoredProfile?
+    /// What to do once the sheet on the screen has gone: a second one asked for at the same moment never opened.
+    @State private var afterSheet: (() -> Void)?
     @State private var groupQR: QRLink?
     @State private var openSwipe: UUID?
     @State private var confirmDelete: StoredProfile?
 
-    enum Route: Hashable { case settings, routing, subscriptions, stats, logs, autoSelect, subscription(UUID) }
+    enum Route: Hashable { case settings, routing, subscriptions, stats, connections, logs, autoSelect, subscription(UUID) }
 
     private var subscription: Subscription? { store.db.subscriptions.first { $0.id.uuidString == groupID } }
     private var groupTitle: String { subscription?.name ?? String(localized: "Список серверов") }
@@ -82,6 +89,7 @@ struct MobileHomeView: View {
                 case .routing: MobileRoutingView()
                 case .subscriptions: MobileSubscriptionsView()
                 case .stats: StatsView()
+                case .connections: CurrentConnectionsView()
                 case .logs: LogView()
                 case .autoSelect: AutoSelectView()
                 case .subscription(let id):
@@ -92,16 +100,30 @@ struct MobileHomeView: View {
             .onChange(of: vpn.status) { status in
                 // A new connection (or none) has another exit: the last check no longer holds.
                 if status != .connected { store.clearCurrentConnection() }
-                if status == .connected, store.settings.stats { stats.start(secret: store.settings.apiSecret) } else { stats.stop() }
+                if status == .connected, store.settings.stats { stats.start(secret: store.settings.apiSecret, connections: false) } else { stats.stop() }
             }
             .onAppear {
-                ProfileStoreSaver.store = store
-                if vpn.status == .connected, store.settings.stats { stats.start(secret: store.settings.apiSecret) }
+                if vpn.status == .connected, store.settings.stats { stats.start(secret: store.settings.apiSecret, connections: false) }
                 if !groupID.isEmpty, subscription == nil { groupID = "" }
+                reveal(store.revealed)
             }
+            .onChange(of: store.revealed) { reveal($0) }
+            .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
             .modifier(importSheets)
-            .sheet(isPresented: $groupMenu) { groupSheet }
-            .sheet(isPresented: $routeMenu) { routeSheet }
+            .sheet(isPresented: $groupMenu, onDismiss: sheetGone) { groupSheet }
+            .sheet(isPresented: $routeMenu, onDismiss: sheetGone) { routeSheet }
+            .sheet(item: $menuProfile, onDismiss: sheetGone) { profile in
+                FittedSheet {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(profile.name).font(.geologica(20, .bold)).lineLimit(2).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
+                        profileMenu(profile)
+                    }
+                    .buttonStyle(SheetRowStyle())
+                    .menuStyle(.button)
+                    .padding(.horizontal, 14).padding(.bottom, 16)
+                }
+                .mobileThemed()
+            }
             .sheet(item: $newRoute) { profile in NavigationStack { RouteProfileEditor(profile: profile) }.mobileThemed() }
             .sheet(item: $openConnect) { challenge in
                 OpenConnectAuthView(challenge: challenge) { values, cancel in
@@ -219,17 +241,7 @@ struct MobileHomeView: View {
     private var chipPart: some View { groupBar.padding(.top, 14) }
     private var controlPart: some View { VStack(spacing: 0) { orb; connectionLine } }
 
-    @ViewBuilder private var diagnostics: some View {
-        if let error = vpn.lastError {
-            Text(error).font(.geologica(13)).foregroundStyle(palette.bad).multilineTextAlignment(.center)
-                .padding(.horizontal, 24).padding(.top, 12)
-        }
-        // The steps go in the caption under the orb; only a transport's failure stays here.
-        ForEach(transports.filter { !$0.error.isEmpty }, id: \.self) { state in
-            Text(state.text).font(.geologica(12)).monospacedDigit().foregroundStyle(palette.bad)
-                .multilineTextAlignment(.center).padding(.horizontal, 24)
-        }
-    }
+    private var diagnostics: some View { HomeDiagnostics(live: live) }
 
     // MARK: top
 
@@ -319,8 +331,10 @@ struct MobileHomeView: View {
     }
 
     private var groupSheet: some View {
-        MobileScreen {
-            ScrollView {
+        groupOrder.ids = store.db.subscriptions.map(\.id)
+        groupOrder.move = { store.moveSubscription($0, to: $1) }
+        groupOrder.spacing = 10
+        return FittedSheet {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Группы").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
                     groupChoice(id: "", title: String(localized: "Список серверов"), count: store.db.profiles.filter { $0.group == nil }.count)
@@ -331,13 +345,13 @@ struct MobileHomeView: View {
                                  trailing: SubscriptionSwipe.trailing(sub, store: store) { if groupID == sub.id.uuidString { groupID = "" } }) {
                             groupChoice(id: sub.id.uuidString, title: sub.name, count: store.db.profiles.filter { $0.group == sub.id.uuidString }.count)
                         }
-                        .reorderable(sub.id, dragging: $draggingRow) { store.moveSubscription($0, to: $1) }
+                        .reorderable(sub.id, in: groupOrder)
                     }
                     HStack(spacing: 12) {
-                        Button { groupMenu = false; showingImport = true } label: {
+                        Button { leave { showingImport = true } } label: {
                             Text("Добавить подписку").font(.geologica(15, .bold)).frame(maxWidth: .infinity).frame(height: 52).glass()
                         }
-                        Button { groupMenu = false; go(.subscriptions) } label: {
+                        Button { leave { go(.subscriptions) } } label: {
                             Text("Управление").font(.geologica(15, .bold)).frame(maxWidth: .infinity).frame(height: 52).glass()
                         }
                     }
@@ -346,15 +360,13 @@ struct MobileHomeView: View {
                     .padding(.top, 6)
                 }
                 .padding(.horizontal, 14)
-            }
+                .padding(.bottom, 16)
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
         .sheet(item: $groupQR) { ServerQRView(title: $0.title, link: $0.link).mobileThemed() }
     }
 
     private func groupChoice(id: String, title: String, count: Int) -> some View {
-        Button { groupID = id; groupMenu = false } label: {
+        Button { if !SwipeGesture.justSwiped { groupID = id; groupMenu = false } } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.geologica(17, .bold))
@@ -373,94 +385,9 @@ struct MobileHomeView: View {
     // MARK: orb
 
     private var connected: Bool { vpn.status == .connected }
-    private var connecting: Bool { [.connecting, .reasserting, .disconnecting].contains(vpn.status) }
 
     private var orb: some View {
-        VStack(spacing: 6) {
-            OrbButton(connected: connected, connecting: connecting,
-                      enabled: connected || connecting || (store.selected != nil && store.selected?.supported != false), action: toggle)
-                .frame(width: layout.orbSize, height: layout.orbSize)
-                .padding(.top, 10)
-            .padding(.bottom, -layout.orbSize * 0.26)
-            // RawlineMobile's orb text: the status 13, the time 16 bold, the subscription and server 12.
-            Text(caption)
-                .font(.geologica(13)).foregroundStyle(palette.muted)
-                .contentTransition(.opacity)
-                .id(caption)
-                .transition(.opacity)
-            if connected, let since = vpn.connectedDate {
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    Text(Self.elapsed(context.date.timeIntervalSince(since))).font(.geologica(16, .bold)).monospacedDigit()
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-            if let selected = store.selected {
-                // The subscription, then the server with its flag (RawlineMobile's orb: group and server lines).
-                let group = selected.group.flatMap { g in store.db.subscriptions.first { $0.id.uuidString == g }?.name } ?? String(localized: "Список серверов")
-                // One line, "subscription  ·  server", as RawlineMobile draws it; two lines only when it does not fit.
-                let split = CountryFlags.split(selected.name)
-                let server = HStack(spacing: 5) {
-                    FlagBadge(flag: split.flag).frame(width: 13, height: 13)
-                    Text(split.rest).foregroundStyle(palette.text).lineLimit(1)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 0) {
-                        Text(group + "  ·  ").foregroundStyle(palette.muted).lineLimit(1).fixedSize()
-                        server.fixedSize()
-                    }
-                    VStack(spacing: 3) {
-                        Text(group).foregroundStyle(palette.muted).lineLimit(1)
-                        server
-                    }
-                }
-                .font(.geologica(12))
-                .padding(.horizontal, 24)
-            }
-            if connected, let memory {
-                Label(memory.text, systemImage: "cpu")
-                    .labelStyle(TightLabel())
-                    .font(.geologica(12)).monospacedDigit().foregroundStyle(palette.muted)
-            }
-            if connected, store.selected?.type == "urltest" {
-                Button { go(.autoSelect) } label: {
-                    Label("Автовыбор: состояние", systemImage: "bolt.horizontal.circle").font(.geologica(14))
-                }
-                .foregroundStyle(palette.accent)
-                .disabled(!store.settings.stats)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        // The caption, the timer and the memory line fade in and out with the state, as the orb eases.
-        .animation(.easeInOut(duration: 0.25), value: vpn.status)
-        .animation(.easeInOut(duration: 0.25), value: caption)
-    }
-
-    /// RawlineMobile's caption under the orb: the native transport's step while it connects (MRTT and CSQTT in
-    /// their original apps' words), then "connected"; "stopping" while it goes down.
-    private var caption: String {
-        if vpn.status == .disconnecting { return String(localized: "Выключение…") }
-        guard connected || connecting else { return String(localized: "Нажмите для подключения") }
-        if let state = transports.first(where: { $0.error.isEmpty }) {
-            let steps = ["mrtt", "csqtt"].contains(state.kind)
-            switch state.stage {
-            case "authorizing": return steps ? String(localized: "Получение TURN-кредов") : String(localized: "Авторизация «Первый мессенджер Пашки»…")
-            case "captcha": return steps ? String(localized: "Решение Smart Captcha") : String(localized: "Подтверждение «Первый мессенджер Пашки»…")
-            case "waiting_vk": return String(localized: "Ожидание «Первый мессенджер Пашки»…")
-            case "connecting": return steps ? String(localized: "Подключение через TURN") : String(localized: "Подключение…")
-            case "handshake": return steps ? String(localized: "Handshake с сервером") : String(localized: "Подключение…")
-            case "workers": return steps ? String(localized: "Активация воркеров") : String(localized: "Подключение…")
-            case "reconnecting": return String(localized: "Переподключение…")
-            case "preparing": return String(localized: "Подключение…")
-            default: break
-            }
-        }
-        if vpn.status == .reasserting { return String(localized: "Переподключение…") }
-        return connected ? String(localized: "Подключено") : String(localized: "Подключение…")
-    }
-
-    static func elapsed(_ t: TimeInterval) -> String {
-        let s = max(0, Int(t))
-        return String(format: "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+        HomeOrb(live: live, layout: layout, toggle: toggle, openConnections: { go(.connections) }, openAutoSelect: { go(.autoSelect) })
     }
 
     @ViewBuilder private var connectionLine: some View {
@@ -471,20 +398,16 @@ struct MobileHomeView: View {
                     Text(store.currentExit ?? String(localized: "Проверить текущее\nподключение"))
                         .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 120, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScale())
                 Spacer()
-                Label(Self.rate(stats.down), systemImage: "arrow.down").font(.geologica(15)).foregroundStyle(palette.muted).monospacedDigit()
-                Spacer().frame(width: 28)
-                Label(Self.rate(stats.up), systemImage: "arrow.up").font(.geologica(15)).foregroundStyle(palette.muted).monospacedDigit()
+                HomeSpeed(stats: stats)
             }
         }
-        .labelStyle(TightLabel())
         .padding(.horizontal, 12)
         .frame(minHeight: connected ? 52 : 40)
-    }
-
-    static func rate(_ bytes: Double) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary).replacingOccurrences(of: "bytes", with: "B") + "/s"
     }
 
     // MARK: group
@@ -506,16 +429,14 @@ struct MobileHomeView: View {
                 // RawlineMobile's MobileSubscriptionSwipe: a sideways swipe on the title moves to the next or
                 // previous subscription, a long press opens its settings; without the picker on the screen a tap opens
                 // it, with it a double tap opens the subscriptions.
-                .onTapGesture(count: layout.chipHidden ? 1 : 2) { if layout.chipHidden { groupMenu = true } else { go(.subscriptions) } }
-                .onLongPressGesture { if let subscription { go(.subscription(subscription.id)) } }
-                .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-                    let dx = value.translation.width
-                    guard abs(dx) >= 40, abs(dx) > abs(value.translation.height) * 1.2 else { return }
+                .onTapGesture(count: layout.chipHidden ? 1 : 2) { if SwipeGesture.justSwiped { return }; if layout.chipHidden { groupMenu = true } else { go(.subscriptions) } }
+                .rowGestures(swipe: RowSwipe(allows: { _ in true }, changed: { _ in }, ended: { dx, speed in
+                    guard abs(dx) >= 30 || abs(speed) > 300 else { return }
                     let ids = [""] + store.db.subscriptions.map(\.id.uuidString)
                     guard let index = ids.firstIndex(of: groupID) else { return }
                     let next = index + (dx < 0 ? 1 : -1)
                     if ids.indices.contains(next) { withAnimation(.easeInOut(duration: 0.2)) { groupID = ids[next] } }
-                })
+                }), hold: { if let subscription { go(.subscription(subscription.id)) } })
                 Spacer()
                 if layout.chipHidden {
                     // The group picker is off the screen: its two buttons sit with the list (as on Android).
@@ -567,12 +488,14 @@ struct MobileHomeView: View {
     /// client's), then the route profiles one line each, the current one lit — tap to switch, hold to move —
     /// and "Добавить профиль" / "Управление профилями".
     private var routeSheet: some View {
-        MobileScreen {
-            ScrollView {
+        routeOrder.ids = routes.profiles.map(\.id)
+        routeOrder.move = { routes.move($0, to: $1) }
+        routeOrder.corner = MobilePalette.row
+        return FittedSheet {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Маршрутизирующий профиль").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
                     if providerLocked {
-                        Button { routeMenu = false; if let routeSubscription { go(.subscription(routeSubscription.id)) } } label: {
+                        Button { leave { if let routeSubscription { go(.subscription(routeSubscription.id)) } } } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Маршрутизация провайдера").font(.geologica(15, .bold))
                                 Text("Подписка работает по маршрутизации провайдера. Чтобы выбрать профиль Rawline, выключите её в настройках маршрутизации подписки.")
@@ -589,13 +512,13 @@ struct MobileHomeView: View {
                     routeChoice(nil, String(localized: "По умолчанию"))
                     ForEach(routes.profiles) { profile in
                         routeChoice(profile.id, profile.name)
-                            .reorderable(profile.id, dragging: $draggingRow) { routes.move($0, to: $1) }
+                            .reorderable(profile.id, in: routeOrder)
                     }
                     HStack(spacing: 12) {
-                        Button { routeMenu = false; newRoute = RouteProfileModel(name: String(localized: "Новый профиль")) } label: {
+                        Button { leave { newRoute = RouteProfileModel(name: String(localized: "Новый профиль")) } } label: {
                             Text("Добавить профиль").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
                         }
-                        Button { routeMenu = false; go(.routing) } label: {
+                        Button { leave { go(.routing) } } label: {
                             Text("Управление профилями").font(.geologica(14)).frame(maxWidth: .infinity).frame(minHeight: 52).glass()
                         }
                     }
@@ -605,18 +528,16 @@ struct MobileHomeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
-            }
         }
         // The home screen's own message shows under this sheet.
         .overlay(alignment: .bottom) { toast }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     /// One line, bold, the current one lit; while the provider's routing decides, none is current and all are dimmed.
     private func routeChoice(_ id: UUID?, _ name: String) -> some View {
         let current = !providerLocked && routes.currentID == id
         return Button {
+            if SwipeGesture.justSwiped { return }
             if providerLocked {
                 store.message = String(localized: "Сейчас действует маршрутизация подписки")
                 return
@@ -689,12 +610,20 @@ struct MobileHomeView: View {
     // MARK: rows
 
     private var rows: some View {
-        VStack(spacing: 6) {
-            if profiles.isEmpty {
+        let list = profiles, pins = pinned
+        // A list kept by ping has no order of its own to change: its rows are held for the menu only.
+        serverOrder.ids = subscription?.sortRule == 1 ? [] : list.map(\.id)
+        serverOrder.compatible = { pins.contains($0.uuidString) == pins.contains($1.uuidString) }
+        serverOrder.move = { store.moveProfile($0, to: $1) }
+        serverOrder.corner = MobilePalette.row + 10
+        // Only the rows near the screen are built: a subscription may have hundreds.
+        return LazyVStack(spacing: 6) {
+            if list.isEmpty {
                 Text(subscription == nil ? "Добавьте сервер кнопкой «+»" : "В подписке нет серверов")
                     .font(.geologica(15)).foregroundStyle(palette.muted).padding(.top, 28)
             }
-            ForEach(profiles) { profile in
+            ForEach(list) { profile in
+                let pin = pins.contains(profile.id.uuidString)
                 // RawlineMobile's server swipe: (automatic selection's state,) tests, IP and services, share; pin and delete.
                 SwipeRow(id: profile.id, open: $openSwipe, leading: (profile.type == "urltest" ? [
                     SwipeAction(symbol: "chart.xyaxis.line", color: Color(red: 105 / 255, green: 93 / 255, blue: 176 / 255)) { go(.autoSelect) },
@@ -703,22 +632,23 @@ struct MobileHomeView: View {
                     SwipeAction(symbol: "globe", color: Color(red: 78 / 255, green: 110 / 255, blue: 171 / 255)) { store.ipTest(profile) },
                     SwipeAction.sharing(symbol: "arrowshape.turn.up.right", color: Color(red: 60 / 255, green: 132 / 255, blue: 190 / 255), choices: { shareChoices(profile) }),
                 ], trailing: [
-                    SwipeAction(symbol: pinned.contains(profile.id.uuidString) ? "pin.slash" : "pin", color: Color(red: 201 / 255, green: 140 / 255, blue: 40 / 255)) { togglePin(profile) },
+                    SwipeAction(symbol: pin ? "pin.slash" : "pin", color: Color(red: 201 / 255, green: 140 / 255, blue: 40 / 255)) {
+                        // Once the row has closed: it then moves to its new place whole, its mark with it.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } }
+                    },
                     // Deleted at once, as on Android: the swipe and the button are already two steps.
                     SwipeAction(symbol: "trash", color: Color(red: 220 / 255, green: 66 / 255, blue: 61 / 255)) {
                         if let i = store.db.profiles.firstIndex(of: profile) { store.delete(at: IndexSet(integer: i), in: store.db.profiles) }
                     },
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == store.selected?.id, latency: store.latency[profile.id],
-                              exitInfo: store.exitInfo[profile.id], pinned: pinned.contains(profile.id.uuidString), testing: store.pinging.contains(profile.id), testRun: store.testRun) {
+                              exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun) {
                         editing = EditorTarget(profile: profile)
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
-                    .contextMenu { profileMenu(profile) }
+                    .accessibilityAction(named: Text("Меню")) { menuProfile = profile }
                 }
-                .reorderable(profile.id, dragging: $draggingRow, compatible: { a, b in
-                    pinned.contains(a.uuidString) == pinned.contains(b.uuidString)
-                }) { store.moveProfile($0, to: $1) }
+                .reorderable(profile.id, in: serverOrder) { menuProfile = profile }
             }
         }
         .padding(.top, 10)
@@ -748,15 +678,15 @@ struct MobileHomeView: View {
     }
 
     @ViewBuilder private func profileMenu(_ profile: StoredProfile) -> some View {
-        Button { editing = EditorTarget(profile: profile) } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.isGroup)
-        Button { store.ipTest(profile) } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
-        Button { store.test(profile) } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
+        Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.isGroup)
+        Button { leave { store.ipTest(profile) } } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
+        Button { leave { store.test(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
         if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
-            Button { checkingHashes = profile } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
+            Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
         }
         if let link = profile.link {
-            Button { UIPasteboard.general.string = link } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
-            Button { sharingQR = profile } label: { Label("QR-код", systemImage: "qrcode") }
+            Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
+            Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
         if VKAccountChoice.teamsTypes.contains(profile.type) {
             // Which lab account the profile runs on (RawlineMobile: the account picked in the profile).
@@ -778,14 +708,14 @@ struct MobileHomeView: View {
                 }
             } label: { Label("Аккаунт «Мессенджер, который ловит даже на парковке»", systemImage: "person.2.circle") }
         }
-        Button { togglePin(profile) } label: {
+        Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")
         }
-        Button(role: .destructive) { confirmDelete = profile } label: { Label("Удалить", systemImage: "trash") }
+        Button(role: .destructive) { leave { confirmDelete = profile } } label: { Label("Удалить", systemImage: "trash") }
     }
 
     private func choice(_ title: String, _ current: Bool, _ pick: @escaping () -> Void) -> some View {
-        Button(action: pick) {
+        Button { leave(pick) } label: {
             if current { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
     }
@@ -815,9 +745,34 @@ struct MobileHomeView: View {
 
     private func go(_ route: Route) { path.append(route) }
 
+    /// Closes the sheet on the screen, then does the next thing.
+    private func leave(_ next: @escaping () -> Void) {
+        afterSheet = next
+        groupMenu = false
+        routeMenu = false
+        menuProfile = nil
+    }
+
+    private func sheetGone() {
+        let next = afterSheet
+        afterSheet = nil
+        next?()
+    }
+
+    /// What was just added is shown: its subscription's servers, or the user's own list for single links
+    /// (RawlineMobile selects the group an import went to). From wherever a subscription was added.
+    private func reveal(_ added: ProfileStore.Revealed?) {
+        guard let added else { return }
+        store.revealed = nil
+        groupID = added.group
+        if added.home, !path.isEmpty { path = NavigationPath() }
+    }
+
     /// A tap on a server: it becomes the selected one, and a running tunnel moves to it.
     private func choose(_ profile: StoredProfile) {
         let changed = store.selected?.id != profile.id
+        // The server in use, tapped again: its current connections (RawlineMobile's openConnections).
+        if !changed, vpn.status == .connected { return go(.connections) }
         store.select(profile)
         guard changed, vpn.isActive, profile.supported else { return }
         Task { await vpn.switchTo(profile: profile, settings: store.settings) }
@@ -832,12 +787,11 @@ struct MobileHomeView: View {
     }
 
     private func poll() async {
-        memory = nil
-        transports = []
+        live.clear()
         while vpn.isActive, !Task.isCancelled {
             // The transports' steps from the start, so the caption follows the connection as it comes up.
-            transports = await vpn.transportStatus()
-            if vpn.status == .connected { memory = await vpn.memoryStatus() }
+            live.show(transports: await vpn.transportStatus())
+            if vpn.status == .connected { live.show(memory: await vpn.memoryStatus()) }
             if captcha == nil {
                 let request = await vpn.pendingCaptcha()
                 if let request, request.id != answeredCaptcha {
@@ -891,8 +845,12 @@ struct ServerRow: View {
             }
             .padding(.leading, 12).padding(.vertical, 10)
             Spacer(minLength: 6)
-            if pinned { Image(systemName: "pin.fill").font(.system(size: 12)).foregroundStyle(palette.muted) }
-            latencyView.frame(minWidth: 44)
+            // Always in its place, 16 wide as on Android: it fades where it stands instead of flying over the
+            // ping and the name while the row moves.
+            Image(systemName: "pin.fill").font(.system(size: 12)).foregroundStyle(palette.muted)
+                .frame(width: pinned ? 16 : 0).opacity(pinned ? 1 : 0).clipped()
+                .accessibilityHidden(!pinned).accessibilityLabel("Закреплён")
+            latencyView.frame(minWidth: 52).padding(.leading, 4)
             if !profile.isGroup {
                 Button(action: edit) {
                     Image(systemName: "chevron.right").font(.system(size: 18)).foregroundStyle(palette.text.opacity(0.8))
@@ -906,6 +864,7 @@ struct ServerRow: View {
         .frame(minHeight: 58)
         .glass(MobilePalette.row + 10, tint: selected ? palette.accent : nil)
         .contentShape(Rectangle())
+        .movesAsOne()
     }
 
     private var subtitle: String {
@@ -957,13 +916,6 @@ struct ServerRow: View {
 /// closing by itself after three seconds.
 /// A swipe button: an action, or (share) a set of labelled choices that take the leading buttons' place,
 /// as RawlineMobile's MobileSwipeTile.showShareChoices.
-/// When a row was last swiped sideways: a tap that ends a swipe opens and picks nothing.
-enum SwipeGesture {
-    private static var last = Date.distantPast
-    static func moved() { last = Date() }
-    static var justSwiped: Bool { Date().timeIntervalSince(last) < 0.35 }
-}
-
 struct SwipeAction: Identifiable {
     let id = UUID()
     let symbol: String
@@ -1003,8 +955,6 @@ struct SwipeRow<Content: View>: View {
     @State private var offset: CGFloat = 0
     @State private var choices: [Action]?
     @State private var drag: CGFloat = 0
-    /// Decided at the drag's first move: sideways swipes the row, anything else is the list's scroll.
-    @State private var sideways: Bool?
 
     private let button: CGFloat = 62
     /// RawlineMobile's settle: 280 ms on PathInterpolator(.2, 0, .15, 1).
@@ -1047,32 +997,26 @@ struct SwipeRow<Content: View>: View {
                     }
                 }
                 .offset(x: x)
-                // Simultaneous, so the list under the row always keeps its vertical scroll.
-                .simultaneousGesture(DragGesture(minimumDistance: 12)
-                    .onChanged { value in
-                        if sideways == nil {
-                            sideways = abs(value.translation.width) > abs(value.translation.height) * 1.3
-                        }
-                        guard sideways == true else { return }
-                        SwipeGesture.moved()
-                        var t = value.translation.width
-                        if shownLeading.isEmpty, offset + t > 0 { t = -offset }
-                        if trailing.isEmpty, offset + t < 0 { t = -offset }
-                        drag = t
-                    }
-                    .onEnded { _ in
-                        let wasSideways = sideways == true
-                        sideways = nil
-                        guard wasSideways else { return }
-                        let total = offset + drag
-                        withAnimation(settle) {
-                            drag = 0
-                            if total > leftWidth * 0.35, !shownLeading.isEmpty { offset = leftWidth; open = id }
-                            else if total < -rightWidth * 0.4, !trailing.isEmpty { offset = -rightWidth; open = id }
-                            else { close() }
-                        }
-                    })
         }
+        // Recognized by the list itself (ListGestures.swift), so the list keeps its scroll.
+        .background(RowProbeView(swipe: RowSwipe(
+            allows: { x in offset != 0 || (x > 0 ? !shownLeading.isEmpty : !trailing.isEmpty) },
+            changed: { x in
+                var t = x
+                if shownLeading.isEmpty, offset + t > 0 { t = -offset }
+                if trailing.isEmpty, offset + t < 0 { t = -offset }
+                drag = t
+            },
+            ended: { x, speed in
+                // A quick flick opens a side as a long pull does.
+                let total = offset + drag + max(-60, min(60, speed * 0.06))
+                withAnimation(settle) {
+                    drag = 0
+                    if total > leftWidth * 0.35, !shownLeading.isEmpty { offset = leftWidth; open = id }
+                    else if total < -rightWidth * 0.4, !trailing.isEmpty { offset = -rightWidth; open = id }
+                    else { close() }
+                }
+            })))
         .onChange(of: open) { now in if now != id, offset != 0 { withAnimation(settle) { close() } } }
         // The buttons close by themselves after 3 s, the share choices wait for a pick (as on Android).
         .task(id: offset) {
@@ -1249,131 +1193,12 @@ enum SubscriptionSwipe {
     }
 }
 
-/// The one store the reorder drops save to.
-@MainActor
-enum ProfileStoreSaver {
-    static weak var store: ProfileStore?
-    static func save() { store?.saveOrder() }
-}
-
-/// RawlineMobile's MobileReorder on SwiftUI drag and drop: hold a row and move it; the rows give way as it
-/// passes over them, and only between rows that may trade places (pinned with pinned).
-struct ReorderDrop: DropDelegate {
-    let target: UUID
-    @Binding var dragging: UUID?
-    var compatible: (UUID, UUID) -> Bool = { _, _ in true }
-    let move: (UUID, UUID) -> Void
-
-    func dropEntered(info: DropInfo) {
-        ReorderActivity.shared.seen()
-        guard let dragged = dragging, dragged != target, compatible(dragged, target) else { return }
-        withAnimation(.easeInOut(duration: 0.2)) { move(dragged, target) }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        ReorderActivity.shared.seen()
-        return DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        ReorderActivity.shared.ended()
-        dragging = nil
-        saved()
-        return true
-    }
-
-    var saved: () -> Void = {}
-}
-
-/// The lifted row is drawn outside the window's hierarchy and does not inherit its scheme: it takes the
-/// window's own (the theme's, WindowScheme), so a light theme lifts a light row.
-enum DragPreviewScheme {
-    static var current: ColorScheme {
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return window?.traitCollection.userInterfaceStyle == .light ? .light : .dark
-    }
-}
-
-/// Whether a reorder drag is really going on: the rows' drop delegates report it while the lifted row moves
-/// over the list. SwiftUI asks for the drag's item as soon as a hold starts, also when the hold then turns
-/// into a swipe or a scroll and no drag follows; then nothing reports an end, and a row hidden on the ask
-/// alone stayed blank ("the profile vanished after a swipe"). A row hides only while this is on; it goes
-/// off by itself after a quiet moment. Drop delegates and the drag's end both run on the main thread.
-final class ReorderActivity: ObservableObject {
-    static let shared = ReorderActivity()
-    @Published private(set) var active = false
-    private var quiet: DispatchWorkItem?
-
-    func seen() {
-        if !active { active = true }
-        quiet?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.active = false }
-        quiet = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
-    }
-
-    func ended() {
-        quiet?.cancel()
-        quiet = nil
-        if active { active = false }
-    }
-}
-
-/// Hides the held row only while its drag is really on (ReorderActivity).
-private struct ReorderHiding: ViewModifier {
-    let id: UUID
-    @Binding var dragging: UUID?
-    @ObservedObject private var activity = ReorderActivity.shared
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(dragging == id && activity.active ? 0 : 1)
-            .onChange(of: activity.active) { active in
-                // The row is back: its order so far is saved. The drag itself stays known, so a drop that still
-                // comes (a lifted row held still) moves it as usual.
-                if !active, dragging == id { ProfileStoreSaver.save() }
-            }
-    }
-}
-
-/// Released by the system when its drag session ends, dropped or not: the only end a cancelled drag reports.
-final class DragEndProvider: NSItemProvider {
-    var onEnd: (() -> Void)?
-    deinit {
-        let end = onEnd
-        DispatchQueue.main.async { end?() }
-    }
-}
-
 extension View {
-    /// A row that can be held and dragged to a new place in its list.
-    func reorderable(_ id: UUID, dragging: Binding<UUID?>, compatible: @escaping (UUID, UUID) -> Bool = { _, _ in true },
-                     move: @escaping (UUID, UUID) -> Void) -> some View {
-        // As RawlineMobile's ItemTouchHelper: the row itself goes with the finger. The system lifts a copy, so
-        // the copy is the row at its own size and the row in the list is left blank while it is held: no
-        // second, shrunken row beside the first.
-        onDrag({
-            // A drag that ended outside the list left its order unsaved: it is saved when the next one starts.
-            if dragging.wrappedValue != nil { ProfileStoreSaver.save() }
-            dragging.wrappedValue = id
-            let provider = DragEndProvider(object: id.uuidString as NSString)
-            // Dropped outside any row (no performDrop): the row shows again when the system lets go.
-            provider.onEnd = {
-                ReorderActivity.shared.ended()
-                if dragging.wrappedValue == id {
-                    dragging.wrappedValue = nil
-                    ProfileStoreSaver.save()
-                }
-            }
-            return provider
-        }, preview: { self.environment(\.colorScheme, DragPreviewScheme.current) })
-        .modifier(ReorderHiding(id: id, dragging: dragging))
-        .onDrop(of: [.text], delegate: ReorderDrop(target: id, dragging: dragging, compatible: compatible, move: move,
-                                                   saved: ProfileStoreSaver.save))
+    /// The view moves and fades as one piece: its parts do not each animate to their own new places.
+    @ViewBuilder func movesAsOne() -> some View {
+        if #available(iOS 17.0, *) { geometryGroup() } else { transformEffect(.identity) }
     }
-}
 
-extension View {
     /// A scroll view that springs even when its content is shorter than it (iOS 16.4+ says so outright).
     /// Scrolls (and bounces) only when the content is longer than the view.
     @ViewBuilder func bouncesWhenLonger() -> some View {

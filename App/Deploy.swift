@@ -132,10 +132,7 @@ struct DeployEditorView: View {
                 TextField("Название", text: field("name"))
                 TextField("IP или домен", text: field("host")).textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Логин SSH", text: field("user")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Picker("Вход", selection: field("auth")) {
-                    Text("Пароль").tag("password")
-                    Text("Ключ").tag("key")
-                }
+                ChoiceRow("Вход", selection: field("auth"), options: [(Text("Пароль"), "password"), (Text("Ключ"), "key")])
                 if server["auth"] == "key" {
                     TextField("Закрытый ключ (PEM / OpenSSH)", text: field("key"), axis: .vertical)
                         .lineLimit(3...8).font(.system(.caption, design: .monospaced)).textInputAutocapitalization(.never)
@@ -255,17 +252,17 @@ struct DeployEditorView: View {
             }
         case "freeturn":
             Section("FreeTurn") {
-                Picker("Способ", selection: field("ftMethod")) { Text("Docker").tag("docker"); Text("systemd").tag("systemd") }
-                Picker("VPN за реле", selection: field("ftBackend")) { Text("Новый WireGuard").tag("new"); Text("Внешний").tag("external") }
+                ChoiceRow("Способ", selection: field("ftMethod"), options: [(Text(verbatim: "Docker"), "docker"), (Text(verbatim: "systemd"), "systemd")])
+                ChoiceRow("VPN за реле", selection: field("ftBackend"), options: [(Text("Новый WireGuard"), "new"), (Text("Внешний"), "external")])
                 if server["ftBackend"] == "external" {
                     TextField("Адрес VPN (хост:порт)", text: field("ftConnect")).textInputAutocapitalization(.never)
-                    Picker("Режим", selection: field("ftMode")) { Text("UDP").tag("udp"); Text("TCP").tag("tcp") }
+                    ChoiceRow("Режим", selection: field("ftMode"), options: [(Text(verbatim: "UDP"), "udp"), (Text(verbatim: "TCP"), "tcp")])
                 }
                 TextField("Профиль обфускации", text: field("ftObf")).textInputAutocapitalization(.never)
             }
         case "olcrtc":
             Section("olcRTC") {
-                Picker("Сервис", selection: field("olcService")) { Text("Jitsi").tag(""); Text("«Первый мессенджер Пашки» Teams").tag("vkteams") }
+                ChoiceRow("Сервис", selection: field("olcService"), options: [(Text(verbatim: "Jitsi"), ""), (Text("«Первый мессенджер Пашки» Teams"), "vkteams")])
                 TextField(server["olcService"] == "vkteams" ? "Приглашение «Первый мессенджер Пашки» Teams (необязательно)" : "Комната Jitsi (https://…)",
                           text: field("olcRoom")).textInputAutocapitalization(.never)
             }

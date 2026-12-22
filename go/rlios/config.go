@@ -45,6 +45,29 @@ type Settings struct {
 	// the shared ones, and without GlobalProxy unmatched traffic goes direct. A provider's routing, when the
 	// app passes one, takes its place, as Android's locked provider routing does.
 	RouteProfile *ProviderRoute `json:"route_profile,omitempty"`
+	// DNS holds the DNS settings beyond the two servers (dns_settings.go).
+	DNS DNSSettings `json:"dns"`
+	// RuleSetMirror fetches the catalogue's rule-sets through jsDelivr (mirrorLink); 0 is GitHub itself.
+	RuleSetMirror int `json:"rule_set_mirror,omitempty"`
+	// RuleSetHours is how often downloaded rule-sets are asked for anew; 0 is once a week.
+	RuleSetHours int `json:"rule_set_hours,omitempty"`
+	// Adblock refuses the sites of the adblockfilters list.
+	Adblock bool `json:"adblock,omitempty"`
+	// BlockQUIC refuses QUIC that would go through the server (guardQUIC).
+	BlockQUIC bool `json:"block_quic,omitempty"`
+	// SniffOverride sends the server the sniffed name instead of the address.
+	SniffOverride bool `json:"sniff_override,omitempty"`
+	// ResolveStrategy (ipv4_only, ipv6_only, prefer_ipv4, prefer_ipv6) resolves names before the rules see them;
+	// empty leaves them as they are.
+	ResolveStrategy string `json:"resolve_strategy,omitempty"`
+	// XrayLogLevel is Xray's own; empty follows LogLevel.
+	XrayLogLevel string `json:"xray_log_level,omitempty"`
+	// NTP keeps the core's clock by a time server, for servers that refuse a clock that is off.
+	NTP       bool   `json:"ntp,omitempty"`
+	NTPServer string `json:"ntp_server,omitempty"`
+	// RouteServers are the servers the rules of RouteProfile name (RouteRule.Server), by their id: each one
+	// runs beside the selected server, for its rules only.
+	RouteServers map[string]RouteServer `json:"route_servers,omitempty"`
 	// DashboardPath, when set, serves the sing-box dashboard the app unpacked there through the core's api
 	// service (RawlineMobile's SingBoxDashboard).
 	DashboardPath string `json:"dashboard_path,omitempty"`
@@ -122,11 +145,13 @@ func remoteRuleSet(tag, link string) (map[string]any, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, fmt.Errorf("rule-set %q: an https URL is required", link)
 	}
-	format := "binary"
+	format, initial := "binary", emptyRuleSetBinary
 	if strings.HasSuffix(strings.ToLower(u.Path), ".json") {
-		format = "source"
+		format, initial = "source", emptyRuleSetSource
 	}
-	return map[string]any{"type": "remote", "tag": tag, "format": format, "url": link,
+	// initial_path: a list not downloaded yet starts empty and is fetched at once in the background. Without it
+	// one unreachable list stopped the whole connection.
+	return map[string]any{"type": "remote", "tag": tag, "format": format, "url": link, "initial_path": initial,
 		"download_detour": tagDirect, "update_interval": "168h"}, nil
 }
 
@@ -213,6 +238,8 @@ type RunConfig struct {
 	XrayDNSStrategy string `json:"xray_dns_strategy,omitempty"`
 	// Native transports the extension starts before the core (carrier.go).
 	Carriers []CarrierSpec `json:"carriers,omitempty"`
+	// RouteNames are the names of the rule servers, RouteServerTag(i) being the i-th: for the app's screens.
+	RouteNames []string `json:"route_names,omitempty"`
 }
 
 // BuildConfig assembles the configs the extension runs for one profile.
@@ -233,16 +260,32 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if err := set.add(profile, tagProxy, ""); err != nil {
 		return RunConfig{}, err
 	}
-	if x := set.xray(settings.LogLevel); x != nil {
+	for i := range set.carriers {
+		if err := bindAccount(&set.carriers[i], settings); err != nil {
+			return RunConfig{}, err
+		}
+	}
+	route := settings.RouteProfile
+	if settings.ProviderRoute != nil {
+		route = settings.ProviderRoute
+	}
+	if route != nil {
+		route = normalizedRoute(route)
+		names, err := set.addRouteServers(profile, route, settings)
+		if err != nil {
+			return RunConfig{}, err
+		}
+		run.RouteNames = names
+		// Sites and addresses of one rule match either way (an app's geosite list and its IP ranges):
+		// sing-box merges them only for a one-rule rule-set, so they go as two rules.
+		route = splitCachedHappRoute(route)
+	}
+	throughXray := len(set.xrayOut) > 0
+	if x := set.xray(firstNonEmpty(settings.XrayLogLevel, settings.LogLevel)); x != nil {
 		run.Xray = x
 		run.XrayDNSStrategy = xrayDomainStrategy(settings.IPv6)
 	}
 	run.Carriers = set.carriers
-	for i := range run.Carriers {
-		if err := bindAccount(&run.Carriers[i], settings); err != nil {
-			return RunConfig{}, err
-		}
-	}
 
 	lan, err := lanInbound(settings)
 	if err != nil {
@@ -252,9 +295,21 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if err != nil {
 		return RunConfig{}, err
 	}
+	if throughXray {
+		remoteDNS = xrayDNSServer(remoteDNS)
+	}
 	directDNS, err := dnsServer(tagDNSDirect, settings.DirectDNS, "")
 	if err != nil {
 		return RunConfig{}, err
+	}
+	bootstrapDNS := map[string]any{"type": "local", "tag": tagDNSBootstrap}
+	if local := settings.DNS.Local; local != "" {
+		if bootstrapDNS, err = dnsServer(tagDNSBootstrap, local, ""); err != nil {
+			return RunConfig{}, err
+		}
+		if _, named := bootstrapDNS["domain_resolver"]; named {
+			return RunConfig{}, fmt.Errorf("локальный DNS «%s»: укажите IP-адрес сервера, его имя найти нечем", local)
+		}
 	}
 	strategy := "prefer_ipv4"
 	// The tunnel claims IPv6 even with IPv6 off: iOS sends a family the tunnel has no route for past it,
@@ -266,7 +321,11 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 
 	var rules []any
 	if settings.Sniff {
-		rules = append(rules, map[string]any{"action": "sniff"})
+		sniff := map[string]any{"action": "sniff"}
+		if settings.SniffOverride {
+			sniff["override_destination"] = true
+		}
+		rules = append(rules, sniff)
 	} else {
 		// hijack-dns matches by the sniffed protocol: with Sniffing off, DNS alone is still sniffed.
 		rules = append(rules, map[string]any{"action": "sniff", "sniffer": []string{"dns"}})
@@ -285,6 +344,14 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 			map[string]any{"inbound": []string{"lan-in"}, "action": "resolve"},
 			map[string]any{"inbound": []string{"lan-in"}, "ip_cidr": []string{"127.0.0.0/8", "::1/128", "0.0.0.0/32", "::/128"}, "action": "reject"})
 	}
+	switch settings.ResolveStrategy {
+	case "":
+	case "ipv4_only", "ipv6_only", "prefer_ipv4", "prefer_ipv6":
+		rules = append(rules, map[string]any{"action": "resolve", "strategy": settings.ResolveStrategy})
+	default:
+		return RunConfig{}, fmt.Errorf("unknown domain strategy %q", settings.ResolveStrategy)
+	}
+	quicFrom := len(rules)
 	if settings.BypassLAN {
 		rules = append(rules, map[string]any{"ip_is_private": true, "outbound": tagDirect})
 	}
@@ -308,9 +375,14 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		rules = append(rules, map[string]any{"ip_cidr": directCIDRs, "outbound": tagDirect})
 	}
 	var ruleSets []any
+	if settings.Adblock {
+		rs, _ := remoteRuleSet(adblockTag, mirrorLink(adblockURL, settings.RuleSetMirror))
+		ruleSets = append(ruleSets, rs)
+		rules = append(rules, map[string]any{"rule_set": []string{adblockTag}, "action": "reject", "no_drop": true})
+	}
 	ruSuffixes := []string{"ru", "su", "xn--p1ai"}
 	if settings.DirectRU {
-		rs, _ := remoteRuleSet("geoip-ru", geoipRU)
+		rs, _ := remoteRuleSet("geoip-ru", mirrorLink(geoipRU, settings.RuleSetMirror))
 		ruleSets = append(ruleSets, rs)
 		rules = append(rules,
 			map[string]any{"domain_suffix": ruSuffixes, "outbound": tagDirect},
@@ -337,18 +409,9 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		rules = append(rules, rule)
 	}
 	final := tagProxy
-	route := settings.RouteProfile
-	if settings.ProviderRoute != nil {
-		route = settings.ProviderRoute
-	}
+	have := map[string]bool{"geoip-ru": settings.DirectRU, adblockTag: settings.Adblock}
 	if route != nil {
-		// Sites and addresses of one rule match either way (an app's geosite list and its IP ranges):
-		// sing-box merges them only for a one-rule rule-set, so they go as two rules.
-		route = splitCachedHappRoute(normalizedRoute(route))
-	}
-	if route != nil {
-		have := map[string]bool{"geoip-ru": settings.DirectRU}
-		extra, sets, err := providerRouteRules(route, have)
+		extra, sets, err := providerRouteRules(route, have, settings.RuleSetMirror)
 		if err != nil {
 			return RunConfig{}, err
 		}
@@ -375,7 +438,33 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if settings.DirectRU {
 		dnsRules = append(dnsRules, map[string]any{"domain_suffix": ruSuffixes, "server": tagDNSDirect})
 	}
-	dnsRules = append(dnsRules, routeDNSRules(route)...)
+	if !settings.DNS.RoutingOff {
+		dnsRules = append(dnsRules, routeDNSRules(route)...)
+	}
+	if settings.BlockQUIC {
+		rules = guardQUIC(rules, quicFrom, final == tagProxy)
+	}
+	dns := map[string]any{"servers": []any{remoteDNS, directDNS, bootstrapDNS}, "rules": dnsRules, "strategy": strategy}
+	dnsSets, err := applyDNSSettings(dns, settings, throughXray)
+	if err != nil {
+		return RunConfig{}, err
+	}
+	for _, tag := range dnsSets {
+		if have[tag] {
+			continue
+		}
+		rs, err := geoRuleSet(tag, settings.RuleSetMirror)
+		if err != nil {
+			return RunConfig{}, err
+		}
+		have[tag] = true
+		ruleSets = append(ruleSets, rs)
+	}
+	if settings.RuleSetHours > 0 {
+		for _, rs := range ruleSets {
+			rs.(map[string]any)["update_interval"] = strconv.Itoa(settings.RuleSetHours) + "h"
+		}
+	}
 
 	tun := map[string]any{
 		"type":         "tun",
@@ -394,13 +483,8 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		inbounds = append(inbounds, lan)
 	}
 	config := map[string]any{
-		"log": map[string]any{"level": settings.LogLevel, "timestamp": true},
-		"dns": map[string]any{
-			"servers":  []any{remoteDNS, directDNS, map[string]any{"type": "local", "tag": tagDNSBootstrap}},
-			"rules":    dnsRules,
-			"final":    tagDNSRemote,
-			"strategy": strategy,
-		},
+		"log":       map[string]any{"level": settings.LogLevel, "timestamp": true},
+		"dns":       dns,
 		"inbounds":  inbounds,
 		"outbounds": append(set.outbounds, map[string]any{"type": "direct", "tag": tagDirect}),
 		"route": map[string]any{
@@ -420,8 +504,22 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	experimental := map[string]any{}
 	if len(ruleSets) > 0 {
 		config["route"].(map[string]any)["rule_set"] = ruleSets
-		// Keeps downloaded rule-sets between starts (relative to the core's working directory).
-		experimental["cache_file"] = map[string]any{"enabled": true, "path": "cache.db"}
+	}
+	if len(ruleSets) > 0 || settings.DNS.FakeIP || settings.DNS.Persist {
+		// Keeps downloaded rule-sets between starts (relative to the core's working directory), and the names
+		// behind fake addresses: apps remember those longer than the tunnel lives.
+		cache := map[string]any{"enabled": true, "path": "cache.db"}
+		if settings.DNS.FakeIP {
+			cache["store_fakeip"] = true
+		}
+		if settings.DNS.Persist {
+			cache["store_dns"] = true
+		}
+		experimental["cache_file"] = cache
+	}
+	if settings.NTP {
+		config["ntp"] = map[string]any{"enabled": true, "server": firstNonEmpty(strings.TrimSpace(settings.NTPServer), "time.apple.com"),
+			"detour": tagDirect}
 	}
 	if settings.Stats && settings.APISecret != "" {
 		experimental["clash_api"] = map[string]any{"external_controller": fmt.Sprintf("127.0.0.1:%d", StatsAPIPort), "secret": settings.APISecret}
@@ -436,6 +534,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 			"access_control_allow_origin": []string{origin},
 			"dashboard":                   map[string]any{"enabled": true, "path": settings.DashboardPath}})
 	}
+	modernFragments(config)
 	run.Core = config
 	return run, nil
 }
@@ -513,6 +612,7 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	if len(set.endpoints) > 0 {
 		core["endpoints"] = set.endpoints
 	}
+	modernFragments(core)
 	run := RunConfig{Core: core, Carriers: set.carriers}
 	if x := set.xray("warn"); x != nil {
 		run.Xray = x

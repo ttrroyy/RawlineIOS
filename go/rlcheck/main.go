@@ -47,12 +47,41 @@ func masqueSample() string {
 
 // check builds a tunnel config for p and runs both core checkers on it.
 func check(p rlios.Profile) error {
+	if err := checkWith(p, rlios.DefaultSettings()); err != nil {
+		return err
+	}
+	// Every DNS and routing switch on, a second server for a rule beside the profile's.
 	settings := rlios.DefaultSettings()
+	second, err := rlios.ParseLink("trojan://pw@second.example.com:443?sni=second.example.com#second")
+	if err != nil {
+		return err
+	}
+	settings.DNS = rlios.DNSSettings{RemoteNoIPv6: true, DirectNoIPv6: true, Local: "1.1.1.1", FakeIP: true, Hosts: []string{"10.0.0.5 nas.lan"},
+		Rules: []rlios.DNSRule{{Sites: []string{"example.org", "geosite:youtube"}, Server: "tls://dns.google"}}, Persist: true,
+		Optimistic: true, OptimisticTimeout: "1h", Capacity: 4096, Timeout: "5s", Reverse: true, Final: "direct"}
+	settings.Adblock, settings.BlockQUIC, settings.SniffOverride, settings.NTP = true, true, true, true
+	settings.RuleSetMirror, settings.RuleSetHours, settings.ResolveStrategy = 1, 24, "prefer_ipv4"
+	settings.RouteServers = map[string]rlios.RouteServer{"S": {Profile: second}}
+	settings.RouteProfile = &rlios.ProviderRoute{GlobalProxy: true, Rules: []rlios.RouteRule{
+		{Name: "a", Action: "proxy", Server: "S", DomainSuffix: []string{"a.com"}, NetworkType: []string{"wifi", "cellular"}, TLSFragment: true},
+		{Name: "b", Action: "direct", RuleSet: []string{"geosite-ru"}, IPVersion: 4, Expensive: true, OverrideAddress: "b.com", OverridePort: 443},
+		{Name: "c", Action: "direct", RuleSet: []string{"geosite-ru", "geoip-ru"}},
+		{Name: "d", Action: "block", Domain: []string{"c.com"}, RejectMethod: "drop"},
+	}}
+	if err := checkWith(p, settings); err != nil {
+		return fmt.Errorf("every setting on: %w", err)
+	}
+	return nil
+}
+
+func checkWith(p rlios.Profile, settings rlios.Settings) error {
 	// Routing features ride along so their config is checked too.
 	settings.DirectRU = true
 	settings.RuleSets = []rlios.RuleSet{{Name: "ads", URL: "https://example.com/ads.srs", Action: "block"}}
 	settings.Stats, settings.APISecret, settings.DashboardPath = true, "check-secret", "/tmp/sb-dashboard"
-	settings.ProviderRoute, _ = rlios.ParseProviderRoute(`{"GlobalProxy":false,"DirectSites":["geosite:category-ru","domain:ya.ru"],"DirectIp":["geoip:private"],"BlockSites":["regexp:^ads\\."]}`)
+	if settings.RouteProfile == nil {
+		settings.ProviderRoute, _ = rlios.ParseProviderRoute(`{"GlobalProxy":false,"DirectSites":["geosite:category-ru","domain:ya.ru"],"DirectIp":["geoip:private"],"BlockSites":["regexp:^ads\\."]}`)
+	}
 	run, err := rlios.BuildConfig(p, settings)
 	if err != nil {
 		return err
@@ -182,6 +211,38 @@ func main() {
 		}
 	}
 	extra := map[string]func() (rlios.Profile, error){
+		"xray chain": func() (rlios.Profile, error) {
+			hop := func(tag, extra string) string {
+				return `{"tag":"` + tag + `","protocol":"vless","settings":{"vnext":[{"address":"` + tag + `.example.com","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"xhttp","security":"tls","xhttpSettings":{"path":"/x"}` + extra + `}}`
+			}
+			out, err := rlios.ParseLinks(`{"remarks":"two hops","outbounds":[` + hop("exit", `,"sockopt":{"dialerProxy":"entry"}`) + "," + hop("entry", "") + `]}`)
+			var list []rlios.Profile
+			if err == nil {
+				err = json.Unmarshal([]byte(out), &list)
+			}
+			for _, old := range []string{
+				`{"protocol":"trojan","settings":{"servers":[{"address":"t.example.com","port":443,"password":"p"}]},"streamSettings":{"security":"tls"}}`,
+				`{"protocol":"shadowsocks","settings":{"servers":[{"address":"s.example.com","port":443,"method":"aes-256-gcm","password":"p"}]}}`,
+				`{"protocol":"socks","settings":{"servers":[{"address":"k.example.com","port":1080,"users":[{"user":"u","pass":"p"}]}]}}`,
+				`{"protocol":"vmess","settings":{"vnext":[{"address":"m.example.com","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","security":"auto"}]}]}}`,
+			} {
+				var one []rlios.Profile
+				text, err := rlios.ParseLinks("[" + old + "]")
+				if err == nil {
+					err = json.Unmarshal([]byte(text), &one)
+				}
+				if err == nil {
+					err = check(one[0])
+				}
+				if err != nil {
+					return rlios.Profile{}, fmt.Errorf("%s: %w", old, err)
+				}
+			}
+			if err != nil || len(list) != 1 {
+				return rlios.Profile{}, fmt.Errorf("%d servers: %v", len(list), err)
+			}
+			return list[0], nil
+		},
 		"chain": func() (rlios.Profile, error) {
 			return rlios.NewGroup("chain", "", []rlios.Profile{parsed[2], parsed[5], parsed[6]})
 		},

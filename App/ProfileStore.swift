@@ -11,6 +11,12 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var db = ProfileDatabase.load()
     @Published var settings = VPNSettings.load()
     @Published var message: String?
+    /// The group an import has just gone to, for the home screen to show; `home`: from any screen above it too.
+    struct Revealed: Equatable {
+        var group: String
+        var home: Bool
+    }
+    @Published var revealed: Revealed?
     /// Last URL-test result per profile: milliseconds, or -1 for a failure.
     @Published private(set) var latency: [UUID: Int] = [:]
     @Published private(set) var testing = false
@@ -90,6 +96,11 @@ final class ProfileStore: ObservableObject {
             message = "Это профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»: импортируйте его в Настройки → Лаборатория аккаунтов"
             return
         }
+        // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.
+        if RouteImports.isRouteLink(trimmed) {
+            await RouteImports.shared.open(trimmed)
+            return
+        }
         // happ://, incy:// and ssconnect.app links, encrypted ones included (rlios subscription.go).
         var providerError: NSError?
         let provider = RliosOpenProviderLink(trimmed, &providerError)
@@ -123,6 +134,7 @@ final class ProfileStore: ObservableObject {
         db.profiles.append(contentsOf: added)
         if db.selected == nil { db.selected = added.first(where: \.supported)?.id }
         persist()
+        if !added.isEmpty { revealed = Revealed(group: "", home: false) }
         message = String(localized: "Добавлено профилей: \(added.count)")
     }
 
@@ -170,12 +182,16 @@ final class ProfileStore: ObservableObject {
 
     func addSubscription(url: String, name: String? = nil, hidden: Bool = false) async {
         if let existing = db.subscriptions.first(where: { $0.url == url }) {
+            revealed = Revealed(group: existing.id.uuidString, home: true)
             await update(existing)
             return
         }
         var sub = Subscription(name: name ?? URL(string: url)?.host ?? url, url: url)
         if hidden { sub.hidden = true }
         db.subscriptions.append(sub)
+        persist()
+        // Its window opens at once and fills when the servers have come.
+        revealed = Revealed(group: sub.id.uuidString, home: true)
         await update(sub)
     }
 
@@ -192,7 +208,8 @@ final class ProfileStore: ObservableObject {
         defer { updating.remove(sub.id) }
         do {
             let (body, headers, finalURL) = try await Self.fetch(url, hwid: settings.subscriptionHWID,
-                                                                  timeout: sub.timeoutSeconds, userAgent: sub.userAgent)
+                                                                  timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
+                                                                  userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent)
             var error: NSError?
             let headerJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: headers)) ?? Data("{}".utf8), as: UTF8.self)
             let tag = headers.first { $0.key.caseInsensitiveCompare("Encrypt-Tag") == .orderedSame }?.value ?? ""
@@ -228,15 +245,38 @@ final class ProfileStore: ObservableObject {
                 if oldIDs[key] == nil { oldIDs[key] = p.id }
             }
             var reused = Set<UUID>()
+            var unmatched: [Int] = []
             for i in fresh.indices {
                 let key = fresh[i].link.flatMap { $0.isEmpty ? nil : $0 } ?? fresh[i].json
-                if let id = oldIDs[key], reused.insert(id).inserted { fresh[i].id = id }
+                if let id = oldIDs[key], reused.insert(id).inserted { fresh[i].id = id } else { unmatched.append(i) }
             }
-            let selectedLink = db.profiles.first { $0.id == db.selected && $0.group == sub.id.uuidString }?.link
+            // One whose link has changed (a new key or address) is known by its name and protocol, when only one
+            // server of the subscription had them: route rules that go through it keep going there.
+            var byName: [String: [UUID]] = [:]
+            for p in db.profiles where p.group == sub.id.uuidString { byName[p.type + "\n" + p.name, default: []].append(p.id) }
+            for i in unmatched {
+                if let ids = byName[fresh[i].type + "\n" + fresh[i].name], ids.count == 1, reused.insert(ids[0]).inserted { fresh[i].id = ids[0] }
+            }
+            // A relay's server keeps its device id and the settings chosen on this device (rlios.KeepRelaySettings).
+            // One whose link and name have both changed is still known by its address.
+            var previous: [UUID: StoredProfile] = [:]
+            var byAddress: [String: [StoredProfile]] = [:]
+            for p in db.profiles where p.group == sub.id.uuidString && p.native {
+                previous[p.id] = p
+                let address = RliosRelayAddress(p.json)
+                if !address.isEmpty { byAddress[address, default: []].append(p) }
+            }
+            for i in fresh.indices where fresh[i].native {
+                var old = previous[fresh[i].id]
+                if old == nil, let found = byAddress[RliosRelayAddress(fresh[i].json)], found.count == 1, reused.insert(found[0].id).inserted {
+                    old = found[0]
+                    fresh[i].id = found[0].id
+                }
+                if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
+            }
             db.profiles.removeAll { $0.group == sub.id.uuidString }
             db.profiles.append(contentsOf: fresh)
-            // The selected server keeps being selected when the provider still lists it.
-            if let selectedLink, let same = fresh.first(where: { $0.link == selectedLink }) { db.selected = same.id }
+            // The selected server, its id kept, stays selected when the provider still lists it.
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
                 db.subscriptions[i].updated = Date()
                 db.subscriptions[i].info = info
@@ -325,7 +365,7 @@ final class ProfileStore: ObservableObject {
     private func saveOrderSoon() {
         orderSave?.cancel()
         orderSave = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
             self?.saveOrder()
         }
@@ -373,7 +413,7 @@ final class ProfileStore: ObservableObject {
         testCallback = callback
         var error: NSError?
         let json = "[" + list.map(\.json).joined(separator: ",") + "]"
-        if !RliosURLTest(json, settings.json, "", 5000, callback, &error) {
+        if !RliosURLTest(json, settings.json, settings.testURL, Int32(min(30, max(1, settings.testTimeout)) * 1000), callback, &error) {
             testing = false
             pinging = []
             testCallback = nil
@@ -424,24 +464,35 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var currentExit: String?
     private var currentExitTask: Task<Void, Never>?
     private var currentExitReset: Task<Void, Never>?
-    /// When the last check ended: taps right after it show its result instead of opening new connections
-    /// through the tunnel (each check is three TLS connections in the extension, which has 50 MB).
+    /// The connection's exit as last looked up, and when.
+    private var currentPlace: String?
     private var currentExitDone: Date?
+
+    private nonisolated static func exit(_ known: String?) async -> String {
+        if let known { return known }
+        return await lookupExit()
+    }
 
     func checkCurrentConnection() {
         guard currentExitTask == nil else { return }
-        if let done = currentExitDone, Date().timeIntervalSince(done) < 2, currentExit != nil { return }
         currentExitReset?.cancel()
         currentExit = String(localized: "Проверка пинга")
+        // Pressed again on its result it pings at once, as on Android. The exit is asked again only after half a
+        // minute: a row of taps is then one connection each through the tunnel, not three.
+        let known = currentPlace.flatMap { place in currentExitDone.map { Date().timeIntervalSince($0) < 30 } == true ? place : nil }
+        let address = settings.testURL.isEmpty ? Self.pingURL : settings.testURL
         currentExitTask = Task { [weak self] in
-            async let ping = Self.tunnelPing()
-            async let exit = Self.lookupExit()
+            async let ping = Self.tunnelPing(address)
+            async let exit = Self.exit(known)
             let (latency, place) = await (ping, exit)
             guard let self, !Task.isCancelled else { return }
             let pingText = latency.map { String(localized: "Успешно:\u{00A0}\($0)\u{00A0}мс") } ?? String(localized: "н/д")
             self.currentExit = [pingText, place].filter { !$0.isEmpty }.joined(separator: "\n")
             self.currentExitTask = nil
-            self.currentExitDone = Date()
+            if known == nil {
+                self.currentPlace = place.isEmpty ? nil : place
+                self.currentExitDone = Date()
+            }
             // The result stays 5 s, then the line asks again (RawlineMobile clears its ping after a moment).
             self.currentExitReset?.cancel()
             self.currentExitReset = Task { [weak self] in
@@ -452,18 +503,22 @@ final class ProfileStore: ObservableObject {
         }
     }
 
+    nonisolated static let pingURL = "https://www.google.com/generate_204"
+
     func clearCurrentConnection() {
         currentExitReset?.cancel()
         currentExitReset = nil
         currentExitTask?.cancel()
         currentExitTask = nil
         currentExit = nil
+        currentPlace = nil
+        currentExitDone = nil
     }
 
     /// One request through the tunnel on a fresh connection, as the core's URL test times it: connect, TLS and
     /// the answer. Nil when it fails or takes more than 10 s.
-    private nonisolated static func tunnelPing() async -> Int? {
-        guard let url = URL(string: "https://www.google.com/generate_204") else { return nil }
+    private nonisolated static func tunnelPing(_ address: String) async -> Int? {
+        guard let url = URL(string: address) else { return nil }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 10
@@ -507,7 +562,7 @@ final class ProfileStore: ObservableObject {
 
     static func heldByTunnel(_ profile: StoredProfile) -> Bool {
         guard let running = VPNController.tunnelProfileJSON else { return false }
-        return RliosSharesRemoteSession(running, profile.json)
+        return ([running] + VPNController.tunnelRouteJSON).contains { RliosSharesRemoteSession($0, profile.json) }
     }
 
     nonisolated private static func flag(_ country: String) -> String {
@@ -523,6 +578,13 @@ final class ProfileStore: ObservableObject {
             (sub.updated.map { Date().timeIntervalSince($0) > sub.interval } ?? true) {
             await update(sub)
         }
+    }
+
+    /// What the user asked for when the app opens (RawlineMobile's sub_update_on_open, sub_ping_on_open); connecting
+    /// is the app's (RawlineApp).
+    func opened() async {
+        if settings.updateOnOpen { await updateAll() } else { await autoUpdateSubscriptions() }
+        if settings.pingOnOpen { test(db.profiles.filter { $0.group == selected?.group }) }
     }
 
     /// Forgets the ping and exit-IP results shown on the rows (RawlineMobile's "Clear test results").

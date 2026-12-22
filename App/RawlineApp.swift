@@ -7,6 +7,14 @@ struct RawlineApp: App {
     @StateObject private var store = ProfileStore.shared
     @StateObject private var vpn = VPNController()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var opened = false
+
+    /// The last used server, once a launch; nothing when the tunnel runs already or was never allowed.
+    private func connectOnOpen() async {
+        await vpn.load()
+        guard vpn.status == .disconnected, let selected = store.selected, selected.supported else { return }
+        await vpn.connect(profile: selected, settings: store.settings)
+    }
 
     init() {
         // Device state of native transports (AIVPN's device key) is shared with the extension.
@@ -33,7 +41,14 @@ struct RawlineApp: App {
                 if phase == .active {
                     store.reloadIfUnread()
                     TransferFile.sweep()
-                    Task { await store.autoUpdateSubscriptions() }
+                    let first = !opened
+                    opened = true
+                    Task {
+                        // Connected before the updates: they then go through the tunnel, as while it runs.
+                        if first, store.settings.connectOnOpen { await connectOnOpen() }
+                        if first { await store.opened() } else { await store.autoUpdateSubscriptions() }
+                        await RouteImports.shared.autoUpdate()
+                    }
                 }
                 if phase == .background, !store.db.subscriptions.isEmpty { SubscriptionRefresh.schedule() }
             }

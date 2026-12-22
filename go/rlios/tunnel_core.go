@@ -95,6 +95,9 @@ func NewTunnel(host TunnelHost, basePath, workingPath, tempPath string, debugLog
 	}); err != nil {
 		return nil, err
 	}
+	if err := writeEmptyRuleSets(basePath); err != nil {
+		host.WriteLog(2, "rule-sets: "+err.Error())
+	}
 	mobile.SetLogSink(logSink{host})
 	// The native transports keep small files relative to the current directory (vk_profile.json and
 	// the captcha fingerprint, MRTT's DNS binding files); an extension starts in a directory it cannot

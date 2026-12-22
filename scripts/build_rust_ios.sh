@@ -4,11 +4,12 @@
 #   csqtt         RlCsqtt.xcframework        CSQTT 2.5.0 Legacy (ttrroyy/MRTT legacy-2.5.0)
 #   csqtt-compat  RlCsqttCompat.xcframework  CSQTT 2.1.9 (ttrroyy/MRTT legacy-2.1.9)
 #   csqttr        RlCsqttr.xcframework       CSQTTR 2.5.3 (Afteroid/csqttr)
+#   csqtt26       RlCsqtt26.xcframework      CSQTT 2.6.0 (SanityProtocol/csqtt)
 #   slipstream    RlSlipstream.xcframework   slipstream-rust's client (Mygod/slipstream-rust)
-# Pins, toolchain and Rawline's own adaptations as Rawline's script/build_csqtt.sh (Rawline b3c41af) and
+# Pins, toolchain and Rawline's own adaptations as Rawline's script/build_csqtt.sh (Rawline e5f59f8) and
 # RawlineMobile's scripts/build_carrier_clients.sh. Device and arm64 simulator slices.
 set -euo pipefail
-LIB=${1:?csqtt, csqtt-compat, csqttr or slipstream}
+LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or slipstream}
 OUT=${2:?output folder}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TOOLCHAIN=1.97.1
@@ -46,7 +47,9 @@ case "$LIB" in
   csqtt-compat) NAME=RlCsqttCompat; SYMBOL=rlios_csqtt_compat_main; URL=https://github.com/ttrroyy/MRTT.git
     PIN=446293aa2e873ac5323ef6fd2316d9b81d966c11; PREPARE=prepare_csqtt_compat.py ;;
   csqttr) NAME=RlCsqttr; SYMBOL=rlios_csqttr_main; URL=https://github.com/Afteroid/csqttr.git
-    PIN=84a2ce84dd4ac0716ceabd1b9a9ae455e6e86806; PREPARE=prepare_csqtt.py ;;
+    PIN=cdea5ccda317a5c2398b89b135cd47719ecca81d; PREPARE=prepare_csqtt.py ;;
+  csqtt26) NAME=RlCsqtt26; SYMBOL=rlios_csqtt26_main; URL=https://github.com/SanityProtocol/csqtt.git
+    PIN=c0f5605868fc29165a10fc330d927903343cd9b8; PREPARE=prepare_csqtt.py ;;
   slipstream) NAME=RlSlipstream; URL=https://github.com/Mygod/slipstream-rust.git
     PIN=7de506b222c83ae97a19a618e33fe26899af1bd5 ;;
   *) echo "unknown library $LIB" >&2; exit 2 ;;
@@ -121,5 +124,6 @@ mkdir -p "$OUT"
 xcodebuild -create-xcframework -framework "$WORK/fw-ios/$NAME.framework" -framework "$WORK/fw-sim/$NAME.framework" \
   -output "$OUT/$NAME.xcframework"
 cp "$LICENSE" "$OUT/$NAME.xcframework/LICENSE"
+if [ -f "$SRC/NOTICE" ]; then cat "$SRC/NOTICE" >> "$OUT/$NAME.xcframework/LICENSE"; fi
 printf '%s %s\nRawline %s\nRust %s\n' "$URL" "$PIN" "$RAWLINE_PIN" "$TOOLCHAIN" > "$OUT/$NAME.xcframework/SOURCES.txt"
 du -sh "$OUT/$NAME.xcframework"/*/

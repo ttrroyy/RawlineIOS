@@ -341,8 +341,7 @@ struct MobileActionSheet: View {
     let actions: [Action]
 
     var body: some View {
-        MobileScreen {
-            ScrollView {
+        FittedSheet {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(title).font(.geologica(22, .bold)).padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 8)
                     ForEach(actions) { action in
@@ -365,10 +364,7 @@ struct MobileActionSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 24)
-            }
         }
-        .presentationDragIndicator(.visible)
-        .presentationDetents([.medium, .large])
     }
 }
 

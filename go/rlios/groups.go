@@ -48,11 +48,15 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		return fmt.Errorf("%s: %s", firstNonEmpty(p.Name, p.Type), firstNonEmpty(p.Note, "not supported on iOS yet"))
 	}
 	if p.Xray != nil {
+		out := flatXray(p.Xray)
 		if detour != "" {
-			return fmt.Errorf("%s: an Xray profile can only be the first hop of a chain", firstNonEmpty(p.Name, p.Type))
+			// After another Xray hop it dials through that one inside Xray.
+			if !s.inXray(detour) {
+				return fmt.Errorf("%s: an Xray profile can only follow another Xray server in a chain, or be its first hop", firstNonEmpty(p.Name, p.Type))
+			}
+			out["streamSettings"] = dialThrough(out["streamSettings"], detour)
 		}
 		auth := randomAuth()
-		out := copyMap(p.Xray)
 		out["tag"] = tag
 		inTag := tag + "-in"
 		s.xrayOut = append(s.xrayOut, out)
@@ -80,6 +84,48 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		s.outbounds = append(s.outbounds, out)
 	}
 	return nil
+}
+
+func (s *proxySet) inXray(tag string) bool {
+	for _, item := range s.xrayOut {
+		if out, ok := item.(map[string]any); ok && out["tag"] == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// dialThrough gives an Xray stream the outbound it dials through; XHTTP's separate download leg dials on its own.
+func dialThrough(stream any, tag string) map[string]any {
+	in, _ := stream.(map[string]any)
+	out := copyMap(in)
+	sockopt, _ := out["sockopt"].(map[string]any)
+	sockopt = copyMap(sockopt)
+	sockopt["dialerProxy"] = tag
+	out["sockopt"] = sockopt
+	for _, k := range []string{"xhttpSettings", "splithttpSettings"} {
+		xhttp, ok := out[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		xhttp = copyMap(xhttp)
+		for _, holder := range []string{"", "extra"} {
+			at := xhttp
+			if holder != "" {
+				extra, ok := xhttp[holder].(map[string]any)
+				if !ok {
+					continue
+				}
+				at = copyMap(extra)
+				xhttp[holder] = at
+			}
+			if leg, ok := at["downloadSettings"].(map[string]any); ok {
+				at["downloadSettings"] = dialThrough(leg, tag)
+			}
+		}
+		out[k] = xhttp
+	}
+	return out
 }
 
 func (s *proxySet) addChain(p Profile, tag, detour string) error {

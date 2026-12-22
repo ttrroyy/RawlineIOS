@@ -377,38 +377,14 @@ struct OrbButton: View {
     let enabled: Bool
     let action: () -> Void
     @State private var pressed = false
-    @State private var inside = false
-    @State private var moved = false
-    /// True only while a finger is down: a touch the system takes away (an alert, a call) ends without onEnded.
-    @GestureState private var touching = false
 
     var body: some View {
-        GeometryReader { box in
-            OrbView(connected: connected, connecting: connecting, pressed: pressed)
-                .contentShape(Circle())
-                // Alongside the scroll view's own pan: a finger that moves off is a scroll, not a press.
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
-                    .updating($touching) { _, state, _ in state = true }
-                    .onChanged { value in
-                        guard enabled else { return }
-                        // Only a touch on the disc presses it (RawlineMobile: 1.35 of its radius).
-                        let r = OrbView.radius(min(box.size.width, box.size.height)) * 1.35
-                        let d = hypot(value.location.x - box.size.width / 2, value.location.y - box.size.height / 2)
-                        if hypot(value.translation.width, value.translation.height) >= 12 { moved = true }
-                        inside = d <= r && !moved
-                        pressed = inside
-                    }
-                    .onEnded { _ in
-                        let act = enabled && inside
-                        pressed = false
-                        inside = false
-                        moved = false
-                        if act { action() }
-                    })
-                .onChange(of: touching) { down in
-                    if !down { pressed = false; moved = false }
-                }
-        }
+        OrbView(connected: connected, connecting: connecting, pressed: pressed)
+            // Only a touch on the disc presses it (RawlineMobile: 1.35 of its radius).
+            .overlay {
+                if enabled { DiscPress(radius: { OrbView.radius($0) * 1.35 }, pressed: { pressed = $0 }, tapped: action) }
+            }
+            .onChange(of: enabled) { if !$0 { pressed = false } }
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(connected || connecting ? "Отключить" : "Подключить")

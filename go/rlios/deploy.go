@@ -265,7 +265,7 @@ func (s deployServer) validate(install bool) error {
 	}
 	switch kind {
 	case "wdttplus":
-		if n := len(s["password"]); n < 8 || n > 256 {
+		if n := len([]rune(s["password"])); n < 8 || n > 256 {
 			return errors.New("Главный пароль: от 8 до 256 символов")
 		}
 		if dns := s["dns"]; dns != "" {

@@ -56,6 +56,16 @@ func relayBool(kind, key string, builtin bool) bool {
 	return builtin
 }
 
+// relayInt is the chosen default of a number within [low, high], builtin when none is chosen.
+func relayInt(kind, key string, builtin, low, high int) int {
+	if v, ok := relayDefault(kind, key); ok {
+		if n, ok := v.(float64); ok && int(n) >= low && int(n) <= high {
+			return int(n)
+		}
+	}
+	return builtin
+}
+
 // relayAccount is the account a relay profile without hashes runs on: VK Teams (no account) when the user
 // prefers it, else the bound VK account.
 func relayAccount(kind string) string {

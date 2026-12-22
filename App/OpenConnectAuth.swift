@@ -101,9 +101,8 @@ struct OpenConnectAuthView: View {
         case "password":
             SecureField(title, text: binding).textContentType(.password)
         case "select":
-            Picker(title, selection: binding) {
-                ForEach(field.options ?? [], id: \.self) { Text($0.label.isEmpty ? $0.value : $0.label).tag($0.value) }
-            }
+            ChoiceRow(Text(verbatim: title), selection: binding,
+                      options: (field.options ?? []).map { (Text(verbatim: $0.label.isEmpty ? $0.value : $0.label), $0.value) })
         default:
             TextField(title, text: binding)
                 .textInputAutocapitalization(.never)

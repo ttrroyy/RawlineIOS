@@ -815,6 +815,13 @@ func parseHysteria(link string) (Profile, error) {
 	if auth := first(q, "auth", "auth_str"); auth != "" {
 		out["auth_str"] = auth
 	}
+	if auth := q.Get("auth_base64"); auth != "" {
+		// The core reads "auth" as base64 bytes.
+		if raw, ok := decodeBase64(auth); ok {
+			out["auth"] = base64.StdEncoding.EncodeToString([]byte(raw))
+			delete(out, "auth_str")
+		}
+	}
 	if obfs := first(q, "obfsParam", "obfs-password"); obfs != "" {
 		out["obfs"] = obfs
 	}
@@ -929,7 +936,7 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	}
 	for k := range u.Query() {
 		switch k {
-		case "security", "sni", "peer", "alpn", "fp", "insecure", "allowInsecure", "allow_insecure", "pcs", "ech":
+		case "security", "sni", "peer", "alpn", "fp", "insecure", "allowInsecure", "allow_insecure", "pcs", "ech", "headers":
 		default:
 			return Profile{}, ErrSubscriptionURL
 		}
@@ -958,6 +965,14 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	}
 	if scheme == "https" || linkSecurity(u.Query()) == "tls" {
 		out["tls"] = tlsOptions(u.Query(), server, true)
+	}
+	// name,value,name,value: each part percent-encoded once more, so a comma inside one is %2C.
+	if parts := strings.Split(u.Query().Get("headers"), ","); len(parts) > 1 && len(parts)%2 == 0 {
+		headers := map[string]any{}
+		for i := 0; i < len(parts); i += 2 {
+			headers[unescape(parts[i])] = unescape(parts[i+1])
+		}
+		out["headers"] = headers
 	}
 	return Profile{Name: fragmentName(link, ""), Type: "http", Outbound: out}, nil
 }
@@ -1043,7 +1058,7 @@ func parseWireGuard(link string) (Profile, error) {
 		}
 	}
 	for _, k := range []string{"random_trailers", "disable_cookies"} {
-		if truthy(q.Get(k)) {
+		if truthy(first(q, k, strings.ReplaceAll(k, "_", ""))) {
 			awg[k] = true
 		}
 	}
@@ -1097,6 +1112,8 @@ var xrayProxyProtocols = map[string]bool{
 	"wireguard": true, "hysteria": true,
 }
 
+func isList(raw any) bool { _, ok := raw.([]any); return ok }
+
 // parseJSON accepts one sing-box outbound, a list of them, or a config with outbounds/endpoints.
 func parseJSON(text string) ([]Profile, error) {
 	var raw any
@@ -1124,6 +1141,12 @@ func parseJSON(text string) ([]Profile, error) {
 					return []Profile{p}, nil
 				}
 			}
+			if profiles, ok := xrayConfigProfiles(v); ok {
+				if len(profiles) == 0 {
+					return nil, errors.New("no servers in the Xray config")
+				}
+				return profiles, nil
+			}
 			items = append(items, outs...)
 			if eps, ok := v["endpoints"].([]any); ok {
 				items = append(items, eps...)
@@ -1136,6 +1159,15 @@ func parseJSON(text string) ([]Profile, error) {
 	for _, item := range items {
 		obj, ok := item.(map[string]any)
 		if !ok {
+			continue
+		}
+		if _, whole := obj["outbounds"].([]any); whole && isList(raw) {
+			// A list of whole configs: one that holds no server takes nothing from the others.
+			if text, err := json.Marshal(obj); err == nil {
+				if list, err := parseJSON(string(text)); err == nil {
+					profiles = append(profiles, list...)
+				}
+			}
 			continue
 		}
 		if protocol, ok := obj["protocol"].(string); ok && obj["type"] == nil {

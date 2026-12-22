@@ -84,6 +84,7 @@ var csqttLibraries = map[string][2]string{
 	"csqtt-transport":  {"RlCsqtt", "rlios_csqtt_main"},
 	"csqtt-compat":     {"RlCsqttCompat", "rlios_csqtt_compat_main"},
 	"csqttr-transport": {"RlCsqttr", "rlios_csqttr_main"},
+	"csqtt26-transport": {"RlCsqtt26", "rlios_csqtt26_main"},
 }
 
 // csqttRunning is held from Start until the client's entry point returns.
@@ -279,7 +280,7 @@ func (c *csqttCommand) Wait() error {
 
 // ValidateCSQTTHashes runs a CSQTT client's own check (--validate-vk-hashes: an anonymous VK token for each
 // call, as RawlineMobile's CarrierHashCheck.runCsqtt) in this process; its HASH_CHECK: lines go to out.
-// client is csqtt-transport, csqtt-compat or csqttr-transport.
+// client is csqtt-transport, csqtt-compat, csqttr-transport or csqtt26-transport.
 func ValidateCSQTTHashes(client string, hashes []string, out io.Writer) error {
 	c := newCSQTTCommand("", client)
 	c.Env = []string{"CSQTT_RLIOS_ARGS=" + strings.Join([]string{"--validate-vk-hashes", "--vk", strings.Join(hashes, ","),
