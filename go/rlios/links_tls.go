@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The TLS and transport keys of share links, read as RawlineMobile reads them (outbound/common/Tls.kt,
@@ -121,6 +122,17 @@ func tlsOptions(q url.Values, server string, forceEnabled bool) map[string]any {
 	if fp != "" {
 		tls["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
 	}
+	// sing-box 1.15 names the method: segment, disorder (its variant) or record; older links have two switches.
+	fragment := strings.ToLower(strings.TrimSpace(q.Get("tls_fragment")))
+	switch {
+	case fragment == "segment" || fragment == "disorder" || truthy(fragment):
+		tls["fragment"] = true
+	case fragment == "record" || truthy(q.Get("tls_record_fragment")):
+		tls["record_fragment"] = true
+	}
+	if delay, err := time.ParseDuration(strings.TrimSpace(q.Get("tls_fragment_fallback_delay"))); err == nil && delay > 0 && tls["fragment"] != nil {
+		tls["fragment_fallback_delay"] = delay.String()
+	}
 	return tls
 }
 
@@ -132,6 +144,9 @@ func quicTLSOptions(q url.Values, server string) map[string]any {
 	tls := tlsOptions(q, server, true)
 	delete(tls, "utls")
 	delete(tls, "reality")
+	for _, k := range []string{"fragment", "record_fragment", "fragment_fallback_delay"} {
+		delete(tls, k) // there is no TCP stream to cut
+	}
 	return tls
 }
 

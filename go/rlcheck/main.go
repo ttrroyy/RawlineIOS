@@ -130,6 +130,8 @@ func main() {
 		"vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=xhttp&security=tls&sni=x.example.com&mode=auto&path=%2Fxh&extra=%7B%22xmux%22%3A%7B%22maxConcurrency%22%3A%228%22%7D%7D",
 		"vmess://" + base64.StdEncoding.EncodeToString([]byte(`{"v":"2","ps":"vm","add":"vm.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","scy":"auto","net":"grpc","path":"svc","tls":"tls","sni":"sni.example.com"}`)),
 		"trojan://pass@t.example.com:443#t",
+		"trojan://pass@t.example.com:443?sni=t.example.com&tls_fragment=segment&tls_record_fragment=true&tls_fragment_fallback_delay=300ms#fragment",
+		"trojan://pass@t.example.com:443?sni=t.example.com&tls_fragment=record#record",
 		"vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&sni=a.example.com&fp=none&flow=none&packetEncoding=none&alpn=h2",
 		"vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&sni=a.example.com&fp=Chrome&ech=cloudflare-ech.com%2Bhttps%3A%2F%2F1.1.1.1%2Fdns-query&pcs=AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99&cs=TLS_AES_128_GCM_SHA256,TLS_BAD",
 		"vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp&headerType=http&host=a.com,b.com&path=/a,/b",
