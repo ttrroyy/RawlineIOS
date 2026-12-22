@@ -73,7 +73,7 @@ test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
 # (fetch_upstream is defined above, with qWDTT).
 # MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit
 # RawlineMobile's scripts/build_mrtt.sh pins.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git e5f59f88a4e28d2596c804f648a7e54dcdad31fd
+fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 3ded32ab334a925b3a1bc3f93628fa08ca699224
 export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
@@ -87,8 +87,8 @@ openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d8753
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
 soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
 dnstun https://github.com/net2share/vaydns.git a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
-mdtt https://github.com/ttrroyy/MRTT.git 29b236efc7180387ea4e12c1c639ccf8fd5a7528 mdtt
-mrtt https://github.com/ttrroyy/MRTT.git 29b236efc7180387ea4e12c1c639ccf8fd5a7528 go_client
+mdtt https://github.com/ttrroyy/MRTT.git 7aeedca3060bb07549f60e8c24ada1dee6255068 mdtt
+mrtt https://github.com/ttrroyy/MRTT.git 7aeedca3060bb07549f60e8c24ada1dee6255068 go_client
 wdttplus https://github.com/Ivan4537/WDTT-Plus.git d5b1048bf8adceb173bd6bbd6f4b042714a55055 go_client
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's
