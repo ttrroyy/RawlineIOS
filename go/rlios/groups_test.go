@@ -52,3 +52,17 @@ func TestChainAndURLTest(t *testing.T) {
 		t.Fatal("nested group accepted")
 	}
 }
+
+// One mieru stream nobody reads stops the others of the TCP connection they share: no sharing over TCP.
+func TestMieruDoesNotShareTCP(t *testing.T) {
+	for protocol, want := range map[string]any{"TCP": "MULTIPLEXING_OFF", "UDP": "MULTIPLEXING_HIGH"} {
+		set := &proxySet{}
+		p := mustParse(t, "mierus://user:pw@m.example.com?port=8964&multiplexing=MULTIPLEXING_HIGH&protocol="+protocol)
+		if err := set.add(p, "proxy", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := set.outbounds[0].(map[string]any)["multiplexing"]; got != want {
+			t.Errorf("%s: %v", protocol, got)
+		}
+	}
+}

@@ -62,6 +62,8 @@ jobs:
           cp go/rlcheck/main.go "$CORE_DIR/core/cmd/rlcheck/"
           mkdir -p "$CORE_DIR/core/cmd/carriercheck"
           cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
+          mkdir -p "$CORE_DIR/core/cmd/memcheck"
+          cp go/memcheck/main.go "$CORE_DIR/core/cmd/memcheck/"
           echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
       - name: Check every sample link's config
         working-directory: ${{ env.CORE_DIR }}/core
@@ -69,6 +71,15 @@ jobs:
       - name: Native transports run in process
         working-directory: ${{ env.CORE_DIR }}/core
         run: CGO_ENABLED=0 go run -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0 ./cmd/carriercheck
+      # iOS ends the extension at 50 MB: 40 paused downloads, then running ones, over every kind of transport.
+      - name: Memory of every transport under load
+        working-directory: ${{ env.CORE_DIR }}/core
+        env:
+          LIMIT_MB: 50
+          PARALLEL: 2
+        run: |
+          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
+          "$RUNNER_TEMP/memcheck"
 
   core:
     name: RawlineCore xcframework

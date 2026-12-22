@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import NetworkExtension
+import os
 import RawlineCore
 import UserNotifications
 
@@ -33,6 +34,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(nil)
             } catch {
                 self.log.write("start failed: \(error.localizedDescription)")
+                self.log.sessionEnded()
                 // iOS shows the app only its own general text for it: the reason goes over in a file.
                 try? Data(error.localizedDescription.utf8).write(to: AppGroup.startErrorFile, options: .atomic)
                 completionHandler(error)
@@ -41,7 +43,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func start() throws {
-        log.reset()
+        log.sessionStarted()
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
         let config = try String(contentsOf: AppGroup.activeConfigFile, encoding: .utf8)
         var error: NSError?
@@ -70,6 +72,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             throw TunnelError("stopped while starting")
         }
         log.write("started")
+        // What iOS itself still allows this process before it kills it: with the footprint, the real limit.
+        log.write("память: iOS даёт расширению ещё \(os_proc_available_memory() >> 20) МБ")
         startCaptchaWatch()
     }
 
@@ -95,6 +99,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             lock.unlock()
             guard first else { return }
             log.write("stopped (\(reason.rawValue), \(how))")
+            log.sessionEnded()
             completionHandler()
         }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 3) { finish("safety timeout") }
@@ -364,14 +369,49 @@ struct TunnelError: LocalizedError {
 final class TunnelLog {
     private let queue = DispatchQueue(label: "app.rawline.ios.log")
     private let limit = 512 * 1024
+    /// What stays of the log when it is over the limit, and of the sessions before at a start.
+    private let kept = 192 * 1024
     private let formatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withTime, .withColonSeparatorInTime]
         return f
     }()
 
-    func reset() {
-        queue.sync { try? Data().write(to: AppGroup.tunnelLogFile) }
+    /// Keeps the end of the log: iOS kills an extension over its memory limit without a word, and what led to it
+    /// is only in the lines of the session before.
+    func sessionStarted() {
+        queue.sync {
+            let running = AppGroup.tunnelRunningFile
+            let killed = FileManager.default.fileExists(atPath: running.path)
+            var log = tail(of: AppGroup.tunnelLogFile)
+            if !log.isEmpty { log += "\n" }
+            if killed {
+                let memory = log.split(separator: "\n").last { $0.contains(" память: ") }
+                log += "\(formatter.string(from: Date())) ПРОШЛЫЙ СЕАНС ОБОРВАЛСЯ: процесс VPN завершён без остановки "
+                    + "(лимит памяти iOS, сбой или перезагрузка)."
+                if let memory { log += " Последняя запись о памяти: \(memory)" }
+                log += "\n"
+            }
+            log += "──────── новый сеанс \(Date().formatted(date: .numeric, time: .standard)) ────────\n"
+            try? Data(log.utf8).write(to: AppGroup.tunnelLogFile)
+            try? Data().write(to: running)
+        }
+    }
+
+    func sessionEnded() {
+        queue.sync { try? FileManager.default.removeItem(at: AppGroup.tunnelRunningFile) }
+    }
+
+    /// The last `kept` bytes of a file, from the start of a line.
+    private func tail(of url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        let from = size > UInt64(kept) ? size - UInt64(kept) : 0
+        try? handle.seek(toOffset: from)
+        let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+        guard from > 0, let line = text.firstIndex(of: "\n") else { return text }
+        return String(text[text.index(after: line)...])
     }
 
     // Lines waiting for the queue: a burst of debug lines faster than the disk is cut instead of piling
@@ -395,7 +435,8 @@ final class TunnelLog {
         let line = line.utf8.count > 4096 ? String(line.prefix(2000)) + "…" : line
         var text = "\(formatter.string(from: Date())) \(line)\n"
         if skipped > 0 { text = "… \(skipped) lines skipped\n" + text }
-        queue.async {
+        queue.async { [text] in
+            var text = text
             defer {
                 self.pendingLock.lock()
                 self.pending -= 1
@@ -409,6 +450,7 @@ final class TunnelLog {
             defer { try? handle.close() }
             let size = (try? handle.seekToEnd()) ?? 0
             if size > UInt64(self.limit) {
+                text = "… начало журнала убрано\n" + self.tail(of: url) + text
                 try? handle.truncate(atOffset: 0)
             }
             try? handle.write(contentsOf: Data(text.utf8))

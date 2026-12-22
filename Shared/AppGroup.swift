@@ -31,4 +31,6 @@ enum AppGroup {
     /// Why the extension's last start failed, for the app to show (removed at the next start).
     static var startErrorFile: URL { container.appendingPathComponent("start-error.txt") }
     static var tunnelLogFile: URL { container.appendingPathComponent("tunnel.log") }
+    /// Exists while a tunnel runs: found at a start, the extension before it did not stop by itself.
+    static var tunnelRunningFile: URL { container.appendingPathComponent("tunnel.running") }
 }

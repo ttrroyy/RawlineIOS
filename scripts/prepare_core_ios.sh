@@ -106,4 +106,6 @@ done
 
 # Same REALITY client overlay as script/build_android.sh.
 (cd "$CORE" && "$PY" ../script/reality_overlay.py --in-place)
+# Buffers for a process that iOS ends at 50 MB.
+"$PY" "$ROOT/go/patches/patch_memory_ios.py" "$CORE"
 echo "RawlineCore prepared for iOS"

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // proxySet collects the sing-box outbounds/endpoints and the Xray pieces for one or more profiles,
@@ -77,6 +78,11 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	out["tag"] = tag
 	if detour != "" {
 		out["detour"] = detour
+	}
+	if out["type"] == "mieru" && !strings.EqualFold(str(out["transport"]), "UDP") {
+		// Mieru's streams have no window of their own: one that nobody reads stops the TCP connection it shares
+		// with others, or holds megabytes (patch_memory_ios.py). Each gets its own.
+		out["multiplexing"] = "MULTIPLEXING_OFF"
 	}
 	if p.Endpoint {
 		s.endpoints = append(s.endpoints, out)

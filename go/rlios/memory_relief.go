@@ -34,10 +34,12 @@ type memoryRelief struct {
 	gap   time.Duration // between two collections: grows while they give nothing back
 	tight bool
 	log   func(level int32, message string)
+	// journal says how the memory went; only run's goroutine and close touch it, under mu.
+	journal *memoryJournal
 }
 
 func newMemoryRelief(log func(int32, string)) *memoryRelief {
-	r := &memoryRelief{stop: make(chan struct{}), kick: make(chan struct{}, 1), gap: reliefMinGap, log: log}
+	r := &memoryRelief{stop: make(chan struct{}), kick: make(chan struct{}, 1), gap: reliefMinGap, log: log, journal: newMemoryJournal(log)}
 	go r.run()
 	return r
 }
@@ -63,6 +65,7 @@ func (r *memoryRelief) close() {
 	case <-r.stop:
 	default:
 		close(r.stop)
+		r.journal.closing(memory.Total())
 	}
 	if r.tight {
 		debug.SetGCPercent(50)
@@ -100,12 +103,12 @@ func (r *memoryRelief) check(asked bool) {
 	default:
 	}
 	footprint := memory.Total()
+	r.journal.observe(footprint)
 	switch {
 	case footprint >= reliefCritical && !r.tight:
 		// Collect sooner: more GC work, no feature lost, until the footprint is back down.
 		debug.SetGCPercent(20)
 		r.tight = true
-		r.log(2, fmt.Sprintf("memory: %d MB of 50, collecting more often", footprint>>20))
 	case footprint < reliefCalm && r.tight:
 		debug.SetGCPercent(50)
 		r.tight = false
@@ -134,6 +137,6 @@ func (r *memoryRelief) check(asked bool) {
 	}
 	r.mu.Unlock()
 	if footprint >= reliefCritical {
-		r.log(2, fmt.Sprintf("memory: %d → %d MB after a collection", footprint>>20, after>>20))
+		r.log(3, fmt.Sprintf("память: %s → %s МБ после внеочередной сборки мусора", megabytes(footprint), megabytes(after)))
 	}
 }
