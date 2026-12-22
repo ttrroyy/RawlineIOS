@@ -1106,9 +1106,12 @@ var proxyTypes = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "shadowsocksr": true, "hysteria": true,
 	"hysteria2": true, "tuic": true, "socks": true, "http": true, "wireguard": true, "anytls": true,
 	"shadowtls": true, "naive": true, "ssh": true, "mieru": true, "snell": true, "juicity": true,
-	"openvpn": true, "openconnect": true, "masque": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
+	"openvpn-client": true, "openconnect": true, "masque": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
 	"phobos": true,
 }
+
+// endpointTypes are the ones the core takes under "endpoints": as an outbound they are an unknown type.
+var endpointTypes = map[string]bool{"wireguard": true, "openvpn-client": true, "openconnect": true, "masque": true}
 
 var xrayProxyProtocols = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "socks": true, "http": true,
@@ -1154,6 +1157,8 @@ func parseJSON(text string) ([]Profile, error) {
 			if eps, ok := v["endpoints"].([]any); ok {
 				items = append(items, eps...)
 			}
+		} else if eps, ok := v["endpoints"].([]any); ok {
+			items = eps
 		} else {
 			items = []any{v}
 		}
@@ -1169,7 +1174,7 @@ func parseJSON(text string) ([]Profile, error) {
 		typ, own := str(obj["type"]), copyMap(obj)
 		delete(own, "tag")
 		delete(own, "detour")
-		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: typ, Outbound: own, Endpoint: typ == "wireguard", Supported: true}
+		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: strings.TrimSuffix(typ, "-client"), Outbound: own, Endpoint: endpointTypes[typ], Supported: true}
 	}
 	for _, item := range items {
 		obj, ok := item.(map[string]any)

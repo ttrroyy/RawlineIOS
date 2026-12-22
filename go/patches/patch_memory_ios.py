@@ -517,8 +517,8 @@ func (s *Session) windowOpened() {
     replace(mux, "cfg.MaxReceiveBuffer = 4 * 1024 * 1024", f"cfg.MaxReceiveBuffer = {6 * MB}")
     replace(mux, "cfg.MaxStreamBuffer = 1 * 1024 * 1024", f"cfg.MaxStreamBuffer = {256 * KB}")
     limits = carriers / "olcrtc/internal/runtime/runtime.go"
-    replace(limits, "smuxConstrainedReceiveBuffer = 4 * 1024 * 1024", f"smuxConstrainedReceiveBuffer = {6 * MB}")
-    replace(limits, "smuxConstrainedStreamBuffer  = 512 * 1024", f"smuxConstrainedStreamBuffer  = {256 * KB}")
+    replace(limits, "smuxConstrainedReceiveBuffer = 4 * 1024 * 1024", f"smuxConstrainedReceiveBuffer = {8 * MB}")
+    replace(limits, "smuxConstrainedStreamBuffer  = 512 * 1024", f"smuxConstrainedStreamBuffer  = {192 * KB}")
     # OpenFlux: 4096 packets waiting is 6 MB, far more than these ways carry in a round trip.
     replace(carriers / "openflux/transport/script/transport.go", "const recvQueue = 4096", "const recvQueue = 1024")
     replace(carriers / "openflux/transport/yandex/vyandex.go", "\tc.QueueSize = 4096\n", "\tc.QueueSize = 1024\n")
@@ -689,7 +689,114 @@ func (c *Client) roomFor(n int) chan asyncReadPacket {
     replace(arq, "\t\ts.rcvBuf[sequenceNum] = data\n", "\t\ts.rcvBuf[sequenceNum] = data\n\t\ts.holding.hold(len(data))\n")
 
 
+REPLAY = """package %s
+
+// RawlineIOS, written by patch_memory_ios.py: which of the last packets of a stream came already, by their numbers.
+// A sender gives each packet of a stream the next one. The table of nonces that was here grew to 8192 entries,
+// some 400 KB for each stream, and a tunnel has up to 36 of them.
+const replayBits = 4096
+
+type replaySeen struct {
+	highest uint64
+	bits    [replayBits / 64]uint64
+}
+
+// near is the number that ends with seq and is the closest to the highest one.
+func (s *replaySeen) near(seq uint16) uint64 {
+	index := s.highest&^0xffff | uint64(seq)
+	if index+(1<<15) < s.highest {
+		index += 1 << 16
+	} else if index > s.highest+(1<<15) {
+		index -= 1 << 16
+	}
+	return index
+}
+
+func (s *replaySeen) take(index uint64) bool {
+	if index+replayBits <= s.highest {
+		return false
+	}
+	if index >= s.highest+replayBits {
+		clear(s.bits[:])
+	} else {
+		for i := s.highest + 1; i <= index; i++ {
+			s.bits[i/64%%(replayBits/64)] &^= 1 << (i %% 64)
+		}
+	}
+	s.highest = max(s.highest, index)
+	word, bit := &s.bits[index/64%%(replayBits/64)], uint64(1)<<(index%%64)
+	if *word&bit != 0 {
+		return false
+	}
+	*word |= bit
+	return true
+}
+"""
+
+RELAY_COPY = f"""
+// relayCopy (patch_memory_ios.py) is io.Copy with {LOCAL // KB} KB: the 32 KB for each direction were several MB for a few dozen
+// connections. iOS has no splice, so the connections' own ReadFrom and WriteTo are that same loop.
+func relayCopy(to io.Writer, from io.Reader) (int64, error) {{
+	return io.CopyBuffer(struct{{ io.Writer }}{{to}}, struct{{ io.Reader }}{{from}}, make([]byte, {LOCAL}))
+}}
+"""
+
+
+def relays(core: Path):
+    """The transports over calls: up to 18 sessions at once, so what one of them holds counts 18 times."""
+    carriers = core / "carriers"
+    for name in ("qwdtt", "mrtt"):
+        (carriers / name / "replay_seen.go").write_text(REPLAY % name, encoding="utf-8", newline="\n")
+    streams = carriers / "qwdtt/rtp_streams.go"
+    replace(streams, "\tssrc    uint32\n\thighest uint64\n\tseen    map[[12]byte]uint64\n", "\tssrc uint32\n\treplaySeen\n")
+    replace(streams, "\t\tssrc:    ssrc,\n\t\thighest: 1<<32 | uint64(seq),\n\t\tseen:    make(map[[12]byte]uint64, 4096),\n",
+            "\t\tssrc:       ssrc,\n\t\treplaySeen: replaySeen{highest: 1<<32 | uint64(seq)},\n")
+    replace(streams, "\tts := binary.BigEndian.Uint32(wire[4:8])\n\tvar nonce [12]byte\n\tcopy(nonce[:], obfsBuildNonce(ssrc, seq, ts))\n\tw.mu.Lock()", "\tw.mu.Lock()")
+    replace(streams, "\treturn s.accept(nonce, seq)\n", "\treturn s.take(s.near(seq))\n")
+    text = streams.read_text(encoding="utf-8")
+    text, count = re.subn(r"func \(s \*replayStream\) accept\(.*?\n}\n\n", "", text, flags=re.S)
+    if count != 1:
+        raise ValueError(f"Pinned source changed; review {streams}")
+    streams.write_text(text, encoding="utf-8", newline="\n")
+    # MRTT goes by the time in the packet; the number says which one it is.
+    obfs = carriers / "mrtt/obfs.go"
+    replace(obfs, "\tseen        map[[12]byte]uint64\n", "\tseen        replaySeen\n")
+    replace(obfs, "\tvar nonce [12]byte\n\tcopy(nonce[:], obfsBuildNonce(ssrc, seq, ts))\n\tw.mu.Lock()", "\tw.mu.Lock()")
+    replace(obfs, "\t\tw.seen = make(map[[12]byte]uint64)\n", "\t\tw.seen.highest = 1<<32 | uint64(seq)\n")
+    replace(obfs, "\tif _, exists := w.seen[nonce]; exists {\n\t\treturn false\n\t}\n", "")
+    replace(obfs, "\tif extended > w.highestTime {\n\t\tw.highestTime = extended\n\t}\n",
+            "\tindex := w.seen.near(seq)\n\tif index < w.seen.highest && extended > w.highestTime+replayWindowSpan {\n"
+            "\t\tindex += 1 << 16 // more than half of the numbers were lost on the way\n\t}\n"
+            "\tw.highestTime = max(w.highestTime, extended)\n\treturn w.seen.take(index)\n}\n")
+    text = obfs.read_text(encoding="utf-8")
+    text, count = re.subn(r"\tif len\(w\.seen\) >= replayWindowMaxEntries \{.*?\n}\n", "", text, count=1, flags=re.S)
+    if count != 1:
+        raise ValueError(f"Pinned source changed; review {obfs}")
+    obfs.write_text(text, encoding="utf-8", newline="\n")
+    # The pipe between DTLS and the call kept the largest burst it ever held, two for each session.
+    pipe = own_copy(core, "github.com/cbeuw/connutil") / "bufferedPacketPipe.go"
+    replace(pipe, "\tp.pLens = p.pLens[1:]\n",
+            f"\tp.pLens = p.pLens[1:]\n\tif p.buf.Len() == 0 && p.buf.Cap() > {32 * KB} {{\n\t\tp.buf, p.pLens = bytes.Buffer{{}}, nil\n\t}}\n")
+    # And it had no end: an upload faster than the call waited in it whole. FreeTurn has a limit there too.
+    for path, count in (("qwdtt/session.go", 2), ("mrtt/session.go", 2), ("wdttplus/session.go", 1)):
+        replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LimitedAsyncPacketPipe({64 * KB})", count)
+    # 64 KB to read packets of 1.5 KB with.
+    client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
+    replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {UDP_PACKET})")
+    for path, before, after, count in (
+            ("qwdtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
+            ("mrtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
+            ("wdttplus/socks5_server.go", "io.Copy(destination, source)", "relayCopy(destination, source)", 1),
+            ("wdttplus/http_connect_server.go", "io.Copy(upstream, io.MultiReader", "relayCopy(upstream, io.MultiReader", 1),
+            ("wdttplus/http_connect_server.go", "io.Copy(client, upstream)", "relayCopy(client, upstream)", 1),
+            ("freeturn/bridge.go", "io.Copy(remote, lbr)", "relayCopy(remote, lbr)", 1), ("freeturn/bridge.go", "io.Copy(local, remote)", "relayCopy(local, remote)", 1)):
+        replace(carriers / path, before, after, count)
+    for path in ("qwdtt/bridge_socks.go", "mrtt/bridge_socks.go", "wdttplus/socks5_server.go", "freeturn/bridge.go"):
+        with open(carriers / path, "a", encoding="utf-8", newline="\n") as file:
+            file.write(RELAY_COPY)
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
-    for step in (http2, copying, quic, xray, tun_stack, netstacks, others):
+    for step in (http2, copying, quic, xray, tun_stack, netstacks, others, relays):
         step(root)

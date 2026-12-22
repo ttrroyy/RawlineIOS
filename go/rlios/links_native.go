@@ -141,11 +141,12 @@ func parseQwdtt(link string) (Profile, error) {
 	if ips := strings.TrimSpace(q.Get("custom_turn_ips")); ips != "" {
 		cfg["custom_turn_ips"] = ips
 	}
-	if len(hashes) == 0 && hashSource != "auto" {
-		return Profile{}, errors.New("add «Первый мессенджер Пашки» call hashes to the link")
+	p := Profile{Name: firstNonEmpty(q.Get("name"), u.Fragment, "qWDTT "+host), Type: "qwdtt", Carrier: cfg, Native: true}
+	if len(hashes) == 0 {
+		// A link without calls, as an installed server gives it: the bound account makes them, or Teams guests.
+		p.Account = relayAccount("qwdtt")
 	}
-	name := firstNonEmpty(q.Get("name"), u.Fragment, "qWDTT "+host)
-	return Profile{Name: name, Type: "qwdtt", Carrier: cfg, Native: true}, nil
+	return p, nil
 }
 
 // parseSstp reads sstp://user:pass@host[:port]?sni=&insecure=1&use_server_dns=1#name (Sstp.kt).

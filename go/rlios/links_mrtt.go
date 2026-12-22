@@ -3,6 +3,7 @@ package rlios
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -42,6 +43,15 @@ func mrttDecrypt(payload string) (string, error) {
 		return "", errors.New("MRTT link does not decrypt")
 	}
 	return string(plain), nil
+}
+
+func mrttSeal(plain string) string {
+	key := sha256.Sum256([]byte("mrtt-chiper-key"))
+	block, _ := aes.NewCipher(key[:])
+	gcm, _ := cipher.NewGCM(block)
+	nonce := make([]byte, gcm.NonceSize())
+	_, _ = rand.Read(nonce)
+	return base64.RawURLEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), nil))
 }
 
 // mrttQuery is Mrtt.query: a repeated key is refused; older panels' run-together parameters still read.

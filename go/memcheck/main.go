@@ -50,6 +50,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	_ "RawlineCore/internal/distro/all"
+	"RawlineCore/internal/obfs"
 	"RawlineCore/internal/xray"
 	"RawlineCore/rlios"
 )
@@ -323,7 +324,8 @@ func start(core, xrayConfig map[string]any) {
 			panic(err)
 		}
 	}
-	ctx := include.Context(context.Background())
+	outbounds, endpoints := obfs.Registries() // the extension's: Juicity and what else RawlineCore adds
+	ctx := box.Context(context.Background(), include.InboundRegistry(), outbounds, endpoints, include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options := must(singjson.UnmarshalExtendedContext[option.Options](ctx, must(json.Marshal(core))))
 	if err := must(box.New(box.Options{Context: ctx, Options: options})).Start(); err != nil {
 		panic(err)
@@ -570,6 +572,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 	}()
 	// Paused downloads.
 	stalled := envInt("STALLED", 40)
+	wait := time.Duration(envInt("SECONDS", 3)) * time.Second // a slow way needs more to fill what is paused
 	for range stalled {
 		go func() {
 			c, r, err := get()
@@ -593,7 +596,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 			<-stop
 		}()
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(wait)
 	paused := held()
 	heap(".paused")
 	if os.Getenv("DETAIL") != "" {
@@ -619,7 +622,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 			}
 		}()
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(wait)
 	downRate := float64(down.Load()) * 8 / time.Since(began).Seconds() / 1e6
 	began = time.Now()
 	for range 6 {
@@ -639,7 +642,7 @@ func client(s sample, originAddr string, mixedPort int) error {
 			}
 		}()
 	}
-	time.Sleep(3 * time.Second)
+	time.Sleep(wait)
 	heap(".load")
 	upRate := float64(up.Load()) * 8 / time.Since(began).Seconds() / 1e6
 	close(stop)

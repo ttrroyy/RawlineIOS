@@ -38,6 +38,7 @@ enum RelayDefaults {
     /// The protocols and settings, as on Android (those the iOS transports take).
     static let protocols: [RelayKind] = [
         RelayKind(kind: "qwdtt", title: "qWDTT", fields: [
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
             Field(key: "mode", title: "Режим туннеля", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg"),
             Field(key: "turn_tcp", title: "Транспорт TURN", options: [Option(value: false, label: "UDP"), Option(value: true, label: "TCP")], builtin: true),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),

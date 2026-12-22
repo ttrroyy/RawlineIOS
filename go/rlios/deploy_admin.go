@@ -208,8 +208,11 @@ func (c *adminClient) access(m map[string]any) AdminAccess {
 	return a
 }
 
-// adminAccessLink is the access's qwdtt:// link (MRTT accesses use the server's own link format).
+// adminAccessLink is the access's qwdtt:// or mrtt:// link.
 func adminAccessLink(s deployServer, a AdminAccess) string {
+	if s["kind"] == "mrtt" {
+		return mrttAccessLink(s, a)
+	}
 	if s["kind"] != "qwdtt" {
 		return ""
 	}
@@ -232,6 +235,29 @@ func adminAccessLink(s deployServer, a AdminAccess) string {
 	one["deviceId"] = ""
 	link := deployLink(one)
 	return strings.Replace(link, "&hashes=&", "&hashes="+url.QueryEscape(strings.Join(a.hashes(), ","))+"&", 1)
+}
+
+// mrttAccessLink is MrttAdmin.link for an access without a server account: the app's own calls carry it.
+func mrttAccessLink(s deployServer, a AdminAccess) string {
+	host := strings.Trim(strings.TrimSpace(s["host"]), "[]")
+	name := []rune(firstNonEmpty(a.Label, "MRTT "+host))
+	fields := []string{"v=2", "name=" + url.QueryEscape(string(name[:min(len(name), 100)])), "host=" + url.QueryEscape(host), "peer=" + s["peerPort"],
+		"password=" + url.QueryEscape(a.Password), "client=9000", "workers=" + strconv.Itoa(mrttDefaultWorkers)}
+	if a.DiagKey != "" {
+		fields = append(fields, "dk="+url.QueryEscape(a.DiagKey))
+	}
+	if pin := s["adminPin"]; pin != "" {
+		access := map[string]any{"pin": pin, "server_selected": false}
+		if port, err := strconv.Atoi(s["adminPort"]); err == nil && port > 0 && port != mrttBindingPort {
+			access["bp"] = port
+		}
+		if s["mdttDomain"] != "" && s["mdttKey"] != "" {
+			access["dns"], access["dk"] = s["mdttDomain"], s["mdttKey"]
+		}
+		b, _ := json.Marshal(access)
+		fields = append(fields, "sa="+url.QueryEscape(string(b)))
+	}
+	return "mrtt://" + mrttSeal("connect?"+strings.Join(fields, "&"))
 }
 
 func adminDo(serverJSON string, f func(*adminClient) (any, error)) (string, error) {

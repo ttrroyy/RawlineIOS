@@ -89,10 +89,14 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		// and stop the rest, and QUIC holds up to 15 MB. The same limits as the core's own transports, 32 paused ones.
 		out["stream_receive_window"], out["connection_receive_window"] = "384 KB", "12 MB"
 	}
+	if socks, ok := out["socks"].(map[string]any); ok && out["type"] == "dnstt" && len(socks) == 0 {
+		// The core reads an empty object as none, and then sends the app's bytes to the SOCKS server without a handshake.
+		out["socks"] = map[string]any{"username": ""}
+	}
 	if out["type"] == "wireguard" {
 		delete(out, "dns") // the profile's own, not the core's: tunnelResolvers
 	}
-	if p.Endpoint {
+	if p.Endpoint || endpointTypes[str(out["type"])] { // profiles saved before the import knew have no flag
 		s.endpoints = append(s.endpoints, out)
 	} else {
 		s.outbounds = append(s.outbounds, out)
