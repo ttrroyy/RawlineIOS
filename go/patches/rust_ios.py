@@ -31,6 +31,11 @@ def main_body(s: str) -> tuple[int, int]:
 
 
 def csqtt(client: Path, symbol: str, framework: str):
+    # Packets waiting for the direct route's own stack: 10000 of them are 15 MB of the extension's 50.
+    relay = client / "direct_relay.rs"
+    if relay.exists():
+        relay.write_text(once(relay.read_text(encoding="utf-8"), "mpsc::channel::<Vec<u8>>(10000)",
+                              "mpsc::channel::<Vec<u8>>(1024)", "csqtt direct relay"), encoding="utf-8", newline="\n")
     main = client / "main.rs"
     s = main.read_text(encoding="utf-8")
     start, end = main_body(s)
@@ -128,6 +133,24 @@ def slipstream(root: Path):
     patch(src / "streams" / "io_tasks.rs", [("tokio::net::tcp::OwnedReadHalf", "tokio::net::unix::OwnedReadHalf"),
                                             ("tokio::net::tcp::OwnedWriteHalf", "tokio::net::unix::OwnedWriteHalf")])
     patch(src / "streams" / "command_dispatch.rs", [("            let _ = stream.set_nodelay(true);\n", "")])
+
+    # Memory of the extension (50 MB for everything). A stream may hold 2 MB its reader has not taken and is
+    # stopped past that; 25 paused downloads would be the whole limit. While all streams hold over 8 MB
+    # together, one of them may hold 256 KB. An upload reads 256 KB ahead of the tunnel, not 4 MB.
+    patch(src / "streams" / "callback.rs", [
+        ("    {\n        let Some(stream) = state.streams.get_mut(&stream_id) else {\n            warn!(\n"
+         "                \"stream {}: data for unknown stream",
+         "    let held: usize = state.streams.values().map(|s| s.flow.queued_bytes).sum();\n"
+         "    let mut receive = StreamReceiveConfig::new(multi_stream, reserve_bytes);\n"
+         "    if held > 8 * 1024 * 1024 {\n        receive.max_queue = receive.max_queue.min(256 * 1024);\n    }\n\n"
+         "    {\n        let Some(stream) = state.streams.get_mut(&stream_id) else {\n            warn!(\n"
+         "                \"stream {}: data for unknown stream"),
+        ("            StreamReceiveConfig::new(multi_stream, reserve_bytes),\n", "            receive,\n"),
+    ])
+    patch(root / "crates" / "slipstream-core" / "src" / "tcp.rs", [
+        ("STREAM_READ_BUFFER_MIN_BYTES: usize = 4 * 1024 * 1024;", "STREAM_READ_BUFFER_MIN_BYTES: usize = 256 * 1024;"),
+        ("STREAM_READ_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;", "STREAM_READ_BUFFER_MAX_BYTES: usize = 256 * 1024;"),
+    ])
 
     # picoquic and picotls through CMake for iOS (device or simulator by Cargo's TARGET); the vendored
     # OpenSSL lies outside the SDK's sysroot.

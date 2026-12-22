@@ -173,6 +173,8 @@ def growth(package: Path, name: str, paced: bool = True, early: bool = True, bud
         text += GROWTH_PACE
     else:
         text = re.sub(r"\tgrowth(Most|Pace) .*\n", "", text).replace("\t\"time\"\n", "")
+    # A directory copied from the module cache is read-only on macOS and Linux.
+    package.chmod(package.stat().st_mode | stat.S_IWUSR)
     (package / "growth.go").write_text(text, encoding="utf-8", newline="\n")
 
 

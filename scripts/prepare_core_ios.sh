@@ -77,7 +77,9 @@ fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Raw
 export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
-  for mod in $("$PY" "$ROOT/go/patches/patch_upstream_ios.py" "$name" "$RAWLINE/.rlios-src/$name/${dir:-.}" "$CARRIERS" "$CORE" | tr -d '\r'); do
+  # An assignment, not "for mod in $(...)": there a failed patch would go unnoticed.
+  mods=$("$PY" "$ROOT/go/patches/patch_upstream_ios.py" "$name" "$RAWLINE/.rlios-src/$name/${dir:-.}" "$CARRIERS" "$CORE" | tr -d '\r')
+  for mod in $mods; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
