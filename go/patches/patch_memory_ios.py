@@ -21,14 +21,14 @@ KB, MB = 1 << 10, 1 << 20
 
 STREAM = 128 * KB       # a download's window, and all that one nobody reads can hold
 STREAM_START = 64 * KB  # what it starts with: more than a server sends in its first round trip
-START_TOTAL = 1 * MB    # the other half comes with the first read, for as many streams as this is enough
+START_TOTAL = MB // 2   # the other half comes with the first read, for as many streams as this is enough
 STREAM_FAST = 768 * KB  # what it grows to while its reader keeps up: 60 Mbit/s at 100 ms
-FAST_TOTAL = 5 * MB // 2  # how much of that growth there is at once, for each library
+FAST_TOTAL = 2 * MB       # how much of that growth there is at once, for each library
 GROWTH_AFTER = 1 * MB   # read before the first growth
 CONNECTION = 12 * MB    # every download of one connection: 90 paused ones do not stop it
 UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
-LOCAL, LOCAL_FAST = 32 * KB, 128 * KB         # between the core and an app of the same device
-SCRATCH = 32 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
+LOCAL, LOCAL_FAST = 16 * KB, 128 * KB         # between the core and an app of the same device
+SCRATCH = 16 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
 
 # A netstack inside the process (gVisor): it offers the server half of what is free.
@@ -360,11 +360,12 @@ def xray(core: Path):
 def tun_stack(core: Path):
     """The stack behind the TUN: what the proxy has read and the app has not. sing-tun keeps up to 512 KB for each
     connection on iOS, 20 MB for 40 paused downloads. The app is on the same device, a fraction of a millisecond
-    away: 32 KB is hundreds of megabits, and an app that has read 1 MB gets four times that, out of a budget.
+    away: 16 KB is enough for one that is slow, and an app that has read 1 MB gets eight times that, out of a budget.
+    What an app sends has 64 KB: with 32 the uploads of every transport lost a third of their speed.
     WireGuard's stack is the same code over the Internet and keeps its sizes."""
     package = own_copy(core, "github.com/sagernet/sing-tun")
     replace(package / "stack_go_profile.go", "\tgoFullProfile = goProfile{", "\tgoLocalProfile = func() goProfile {\n"
-            f"\t\tprofile := goCompactProfile\n\t\tprofile.receiveMax = {2 * LOCAL}\n\t\tprofile.transmitMax = {LOCAL}\n"
+            f"\t\tprofile := goCompactProfile\n\t\tprofile.receiveMax = {4 * LOCAL}\n\t\tprofile.transmitMax = {LOCAL}\n"
             "\t\treturn profile\n\t}()\n\tgoFullProfile = goProfile{")
     replace(package / "stack_go_conn.go", "\ttransmitCapacity   uint64\n",
             "\ttransmitCapacity   uint64\n\tgrowthHeld         *growthToken // growth.go\n")
@@ -440,6 +441,14 @@ def netstacks(core: Path):
 
 
 def others(core: Path):
+    # OpenVPN over UDP: 64 KB for every packet that comes in, garbage at once, faster than it is collected. One
+    # buffer for the connection, under the lock its reader holds.
+    datagrams = own_copy(core, "github.com/sagernet/sing-openvpn") / "proto/connection.go"
+    replace(datagrams, "\tpacketBuffer := make([]byte, math.MaxUint16)\n\tpacketLength, err := c.connection.Read(packetBuffer)\n",
+            "\tif c.packetBuffer == nil {\n\t\tc.packetBuffer = make([]byte, math.MaxUint16)\n\t}\n"
+            "\tpacketBuffer := c.packetBuffer\n\tpacketLength, err := c.connection.Read(packetBuffer)\n")
+    replace(datagrams, "type datagramPacketConnection struct {\n",
+            "type datagramPacketConnection struct {\n\tpacketBuffer []byte // RawlineIOS: readPacket's, under readAccess\n\n")
     # SSH: 2 MB for each channel.
     replace(own_copy(core, "golang.org/x/crypto") / "ssh/channel.go",
             "channelWindowSize = 64 * channelMaxPacket", f"channelWindowSize = {STREAM // (32 * KB)} * channelMaxPacket")
@@ -448,15 +457,15 @@ def others(core: Path):
     session = own_copy(core, "github.com/enfein/mieru/v3") / "pkg/protocol/session.go"
     replace(session, "\tsegmentTreeCapacity = 4096\n", "\tsegmentTreeCapacity = 512\n")
     replace(session, "\tsegmentSendQueueTreeCapacity = 1024\n", "\tsegmentSendQueueTreeCapacity = 256\n")
-    replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 8\n")
+    replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 1\n")
     replace(session, "\t\tif s.recvQueue.Remaining() > 0 {\n\t\t\treturn true\n\t\t}\n",
             "\t\tif s.transportProtocol == common.StreamTransport {\n"
-            "\t\t\t// 256 KB of the largest segments.\n"
-            "\t\t\tif s.recvQueue.Len() < 8 {\n\t\t\t\treturn true\n\t\t\t}\n"
+            "\t\t\t// 96 KB of the largest segments: what the socket holds is behind them.\n"
+            "\t\t\tif s.recvQueue.Len() < 3 {\n\t\t\t\treturn true\n\t\t\t}\n"
             "\t\t} else if s.recvQueue.Remaining() > 0 {\n\t\t\treturn true\n\t\t}\n")
     # Over UDP the session tells the server how many more packets it takes: as HTTP/2, few until it is read.
     protocol = session.parent
-    replace(session, "type Session struct {\n", "type Session struct {\n\tgrowth     streamGrowth // RawlineIOS (growth.go), of Read\n\treadWindow atomic.Int32\n\ttoldWindow atomic.Int32 // what the server last heard\n\n")
+    replace(session, "type Session struct {\n", "type Session struct {\n\troomInQueue chan struct{} // RawlineIOS: Read took a segment\n\tgrowth      streamGrowth  // growth.go, of Read\n\treadWindow  atomic.Int32\n\ttoldWindow  atomic.Int32  // what the server last heard\n\n")
     replace(session, "\treturn mathext.Max(0, segmentTreeCapacity-s.recvBuf.Len()-s.recvQueue.Len())\n}\n",
             "\treturn mathext.Max(0, s.mostHeld()-s.recvBuf.Len()-s.recvQueue.Len())\n}\n"
             """
@@ -484,15 +493,18 @@ func (s *Session) windowOpened() {
     replace(session, "\t\t\tcopied := copy(b[n:], seg.payload)\n",
             "\t\t\ts.readWindow.Add(int32(s.growth.read(len(seg.payload), s.recvQueue.Len() == 0) / 1350))\n"
             "\t\t\ts.windowOpened()\n"
+            "\t\t\tselect {\n\t\t\tcase s.roomInQueue <- struct{}{}:\n\t\t\tdefault:\n\t\t\t}\n"
             "\t\t\tcopied := copy(b[n:], seg.payload)\n")
     growth(protocol, "protocol")
     # The packets seen, against a replay: four million of them, some 200 MB after hours of use. Each session has
     # sequence numbers besides.
     replace(protocol / "underlay_packet.go", "replay.NewCache(4*1024*1024,", "replay.NewCache(16*1024,")
     replace(protocol / "underlay_stream.go", "replay.NewCache(4*1024*1024,", "replay.NewCache(16*1024,")
-    # It polls: 10000 times a second for each paused download is battery spent on nothing.
+    replace(session, "make(chan *segment, segmentChanCapacity),\n",
+            "make(chan *segment, segmentChanCapacity),\n\t\troomInQueue:               make(chan struct{}, 1),\n")
+    # It polls: 10000 times a second for each paused download is battery spent on nothing. Read tells of the room.
     replace(session, "\t\t\treturn false\n\t\tcase <-time.After(backPressureDelay):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue",
-            "\t\t\treturn false\n\t\tcase <-time.After(5 * time.Millisecond):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue")
+            "\t\t\treturn false\n\t\tcase <-s.roomInQueue:\n\t\tcase <-time.After(20 * time.Millisecond):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue")
     carriers = core / "carriers"
     # dnstun: 1 MB for a stream of 4 MB for all of them, so four paused streams stopped the tunnel.
     replace(carriers / "dnstun/client/client.go", "smuxConfig.MaxStreamBuffer = 1 * 1024 * 1024", f"smuxConfig.MaxStreamBuffer = {128 * KB}", 2)
@@ -551,7 +563,7 @@ const (
 	heldFirst = %(first)d // of one stream, in any case
 	heldMost  = %(most)d // of all
 	writeMost = 64 * 1024 // handed to the reader at a time
-	sendMost  = 1000 // packets on their way from one stream
+	sendMost  = 500 // packets on their way from one stream
 )
 
 var heldTotal atomic.Int64
@@ -595,7 +607,7 @@ func (h *holding) refuses(n int) bool {
 
 
 def arq_held() -> str:
-    return ARQ_HELD % {"first": 64 * KB, "most": 3 * MB}
+    return ARQ_HELD % {"first": 64 * KB, "most": 3 * MB // 2}
 
 
 def arq_streams(carriers: Path):
@@ -630,7 +642,7 @@ def arq_streams(carriers: Path):
         text, dropped = re.subn(r"(RECYCLE buffer\.\n)\t+c\.udpBufferPool\.Put\(buf\)\n", r"\1", text)
         text, returned = re.subn(r"(\t+)(c\.udpBufferPool\.Put\(pkt\.data\[:cap\(pkt\.data\)\]\))",
                                  rf"\1if cap(pkt.data) == {size} {{\n\1\t\2\n\1}}", text)
-        # 2048 packets waiting is 6 MB of the largest: 1.5 MB is as good as a full queue.
+        # 2048 packets waiting is 6 MB of the largest: 1 MB is as good as a full queue.
         text, entered = re.subn(r"(\t+)case c\.rxChannel <- asyncReadPacket\{data: packetData,", "\t\t\tcase c.roomFor(n) <- asyncReadPacket{data: packetData,", text)
         text += """
 // roomFor is the queue for a packet of n bytes, and none (which never takes it) while too much waits there.
@@ -640,10 +652,28 @@ func (c *Client) roomFor(n int) chan asyncReadPacket {
 	}
 	return c.rxChannel
 }
-""" % (3 * MB // 2)
+""" % MB
         if (copied, dropped, returned, entered) != (1, 1, 2, 1):
             raise ValueError(f"Pinned source changed; review {runtime}: {(copied, dropped, returned, entered)}")
         runtime.write_text(text, encoding="utf-8", newline="\n")
+
+    # The queries without an answer yet. With 12288 of them every next packet copied and sorted them all, 2 MB, to
+    # forget one; with 8192 it went through them all. The same ones go first, 384 at a time, and it looks 20 times a second.
+    stats = carriers / "cottendns/internal/client/resolver_stats.go"
+    replace(stats, "\t\ttimeoutObservations = c.pruneResolverSamplesLocked(sentAt)\n\t\tif overflow",
+            "\t\tif sentAt.Sub(c.resolverPruned).Abs() > 50*time.Millisecond {\n\t\t\tc.resolverPruned = sentAt\n"
+            "\t\t\ttimeoutObservations = c.pruneResolverSamplesLocked(sentAt)\n\t\t}\n\t\tif overflow")
+    replace(stats, "c.evictResolverPendingLocked(overflow + 1)", "c.evictResolverPendingLocked(overflow + resolverPendingHardCap/32)")
+    replace(stats, "\t\tkey    resolverSampleKey\n\t\tsample resolverSample\n\t}\n",
+            "\t\tkey      resolverSampleKey\n\t\ttimedOut bool\n\t\tsentAt   time.Time\n\t}\n")
+    replace(stats, "pendingEntry{key: key, sample: sample}", "pendingEntry{key: key, timedOut: sample.timedOut, sentAt: sample.sentAt}")
+    text = stats.read_text(encoding="utf-8")
+    text, count = re.subn(r"(entries\[[ij]\])\.sample\.", r"\1.", text)
+    if count != 7:
+        raise ValueError(f"Pinned source changed; review {stats}: {count}")
+    stats.write_text(text, encoding="utf-8", newline="\n")
+    replace(carriers / "cottendns/internal/client/client.go", "\tresolverStatsMu    sync.RWMutex\n",
+            "\tresolverPruned     time.Time // under resolverStatsMu\n\tresolverStatsMu    sync.RWMutex\n")
 
     # sing-box's own MasterDNS: 2000 packets for each stream.
     arq = carriers.parent / ".rawline/sing-box/transport/masterdns/arq/stream.go"
