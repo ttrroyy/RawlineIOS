@@ -91,7 +91,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	}
 	if socks, ok := out["socks"].(map[string]any); ok && out["type"] == "dnstt" && len(socks) == 0 {
 		// The core reads an empty object as none, and then sends the app's bytes to the SOCKS server without a handshake.
-		out["socks"] = map[string]any{"username": ""}
+		out["socks"] = map[string]any{"udp_over_tcp": false}
 	}
 	if out["type"] == "wireguard" {
 		delete(out, "dns") // the profile's own, not the core's: tunnelResolvers

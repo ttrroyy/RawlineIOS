@@ -777,9 +777,46 @@ def relays(core: Path):
     pipe = own_copy(core, "github.com/cbeuw/connutil") / "bufferedPacketPipe.go"
     replace(pipe, "\tp.pLens = p.pLens[1:]\n",
             f"\tp.pLens = p.pLens[1:]\n\tif p.buf.Len() == 0 && p.buf.Cap() > {32 * KB} {{\n\t\tp.buf, p.pLens = bytes.Buffer{{}}, nil\n\t}}\n")
+    # A limited one stopped its writer for as long as nobody read: DTLS says goodbye without a deadline, and one
+    # over TCP lost its session after a stall of three seconds. A packet that found no room is lost, as in a network.
+    replace(pipe, "type bufferedPacketPipe struct {\n", "type bufferedPacketPipe struct {\n\tlossy     bool\n")
+    replace(pipe, "\tfor {\n\t\tif p.closed {\n\t\t\treturn 0, io.ErrClosedPipe\n\t\t}\n\t\tif !p.wDeadline.IsZero() {\n", """\
+	var full time.Time
+	for {
+		if p.closed {
+			return 0, io.ErrClosedPipe
+		}
+		if !full.IsZero() {
+			end := p.wDeadline
+			if end.IsZero() {
+				end = full.Add(500 * time.Millisecond)
+			}
+			d := time.Until(end)
+			if d <= 0 {
+				return len(b), nil
+			}
+			time.AfterFunc(d, p.wCond.Broadcast)
+		} else if !p.wDeadline.IsZero() {
+""")
+    replace(pipe, "\t\t\tp.wCond.Wait()\n", """\
+			if p.lossy && full.IsZero() {
+				full = time.Now()
+				continue
+			}
+			p.wCond.Wait()
+""")
+    with open(pipe, "a", encoding="utf-8", newline="\n") as file:
+        file.write("""
+// LossyPacketPipe is LimitedAsyncPacketPipe that loses a packet instead of failing or holding its writer.
+func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
+	a, b := LimitedAsyncPacketPipe(limit)
+	a.writeEnd.lossy, b.writeEnd.lossy = true, true
+	return a, b
+}
+""")
     # And it had no end: an upload faster than the call waited in it whole. FreeTurn has a limit there too.
     for path, count in (("qwdtt/session.go", 2), ("mrtt/session.go", 2), ("wdttplus/session.go", 1)):
-        replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LimitedAsyncPacketPipe({64 * KB})", count)
+        replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LossyPacketPipe({64 * KB})", count)
     # 64 KB to read packets of 1.5 KB with.
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
     replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {UDP_PACKET})")
