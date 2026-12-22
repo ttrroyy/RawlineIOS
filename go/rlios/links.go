@@ -1156,6 +1156,18 @@ func parseJSON(text string) ([]Profile, error) {
 		}
 	}
 	var profiles []Profile
+	byTag := map[string]map[string]any{}
+	for _, item := range items {
+		if obj, ok := item.(map[string]any); ok && str(obj["type"]) != "" && str(obj["tag"]) != "" {
+			byTag[str(obj["tag"])] = copyMap(obj)
+		}
+	}
+	server := func(obj map[string]any) Profile {
+		typ, own := str(obj["type"]), copyMap(obj)
+		delete(own, "tag")
+		delete(own, "detour")
+		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: typ, Outbound: own, Endpoint: typ == "wireguard", Supported: true}
+	}
 	for _, item := range items {
 		obj, ok := item.(map[string]any)
 		if !ok {
@@ -1200,13 +1212,13 @@ func parseJSON(text string) ([]Profile, error) {
 		if !proxyTypes[typ] {
 			continue
 		}
-		name, _ := obj["tag"].(string)
-		if name == "" {
-			name = typ
-		}
-		delete(obj, "tag")
-		delete(obj, "detour")
-		profiles = append(profiles, Profile{Name: name, Type: typ, Outbound: obj, Endpoint: typ == "wireguard", Supported: true})
+		profiles = append(profiles, throughFront(server(obj), str(obj["detour"]), func(tag string) (frontHop, bool) {
+			hop := byTag[tag]
+			if isPassThrough(str(hop["type"])) {
+				return frontHop{pass: true, next: str(hop["detour"])}, true
+			}
+			return frontHop{profile: server(hop), next: str(hop["detour"])}, proxyTypes[str(hop["type"])] && tag != str(obj["tag"])
+		}))
 	}
 	if len(profiles) == 0 {
 		return nil, errors.New("no outbounds in JSON")

@@ -40,7 +40,7 @@ func withoutDialer(out map[string]any) map[string]any {
 // xrayConfigProfiles reads one whole Xray config; ok is false when cfg is not one.
 func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 	list, _ := cfg["outbounds"].([]any)
-	byTag, dialed := map[string]map[string]any{}, map[string]bool{}
+	byTag, dialed := map[string]map[string]any{}, map[string]bool{} // every outbound; the servers others go through
 	var servers []map[string]any
 	for _, item := range list {
 		out, _ := item.(map[string]any)
@@ -49,16 +49,20 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 			continue
 		}
 		ok = true
+		if tag := str(out["tag"]); tag != "" {
+			byTag[tag] = out
+		}
 		if !xrayProxyProtocols[strings.ToLower(protocol)] {
 			continue
 		}
 		servers = append(servers, out)
-		if tag := str(out["tag"]); tag != "" {
-			byTag[tag] = out
-		}
 	}
 	for _, out := range servers {
-		if tag := xrayDialer(out); byTag[tag] != nil && tag != str(out["tag"]) {
+		tag, own := xrayDialer(out), str(out["tag"])
+		for steps := 0; steps < len(list) && isPassThrough(str(byTag[tag]["protocol"])); steps++ {
+			tag = xrayDialer(byTag[tag])
+		}
+		if tag != "" && tag != own {
 			dialed[tag] = true
 		}
 	}
@@ -81,50 +85,55 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 		server := func(name string, out map[string]any) Profile {
 			return Profile{Name: name, Type: strings.ToLower(str(out["protocol"])), Xray: withoutDialer(out), Supported: true, Note: "Xray"}
 		}
-		// The way to the server, its first hop first; a loop of dialers ends at the server it returns to.
-		hops, seen := []Profile{server(name, out)}, map[string]bool{str(out["tag"]): true}
-		for next := byTag[xrayDialer(out)]; next != nil && !seen[str(next["tag"])]; next = byTag[xrayDialer(next)] {
-			seen[str(next["tag"])] = true
-			hops = append([]Profile{server(str(next["tag"]), next)}, hops...)
-		}
-		if len(hops) == 1 {
-			profiles = append(profiles, hops[0])
-			continue
-		}
-		profiles = append(profiles, Profile{Name: name, Type: "chain", Members: hops, Supported: true, Note: "Xray"})
+		profiles = append(profiles, throughFront(server(name, out), xrayDialer(out), func(tag string) (frontHop, bool) {
+			hop := byTag[tag]
+			protocol := strings.ToLower(str(hop["protocol"]))
+			if isPassThrough(protocol) {
+				return frontHop{pass: true, next: xrayDialer(hop)}, true
+			}
+			return frontHop{profile: server(tag, hop), next: xrayDialer(hop)}, xrayProxyProtocols[protocol] && tag != str(out["tag"])
+		}))
 	}
 	return profiles, ok
 }
 
 // flatXray is the outbound with its server named directly in "settings": Xray removed the nested vnext and servers
-// lists, which panels still write and profiles saved earlier hold. Their first server and user are the ones used.
+// lists, which panels still write and profiles saved earlier hold. More than one server or user there is left as it
+// is, for Xray to refuse. proxySettings, removed too, becomes sockopt.dialerProxy: a server this run does not have
+// then fails the connection, where dropping it would dial past the first hop.
 func flatXray(out map[string]any) map[string]any {
 	out = copyMap(out)
-	delete(out, "proxySettings") // removed too; a chain dials through sockopt.dialerProxy
+	if proxy, ok := out["proxySettings"].(map[string]any); ok {
+		if xrayDialer(out) == str(proxy["tag"]) && str(proxy["tag"]) != "" {
+			out["streamSettings"] = dialThrough(out["streamSettings"], str(proxy["tag"]))
+		}
+		delete(out, "proxySettings")
+	}
 	settings, _ := out["settings"].(map[string]any)
 	for _, k := range []string{"vnext", "servers"} {
-		list, ok := settings[k].([]any)
-		if !ok {
+		list, _ := settings[k].([]any)
+		if len(list) != 1 {
+			continue
+		}
+		server, _ := list[0].(map[string]any)
+		users, _ := server["users"].([]any)
+		if len(users) > 1 {
 			continue
 		}
 		settings = copyMap(settings)
 		delete(settings, k)
-		out["settings"] = settings
-		if len(list) == 0 {
-			continue
-		}
-		server, _ := list[0].(map[string]any)
 		for key, v := range server {
 			if key != "users" {
 				settings[key] = v
 			}
 		}
-		if users, _ := server["users"].([]any); len(users) > 0 {
+		if len(users) == 1 {
 			user, _ := users[0].(map[string]any)
 			for key, v := range user {
 				settings[key] = v
 			}
 		}
+		out["settings"] = settings
 	}
 	return out
 }

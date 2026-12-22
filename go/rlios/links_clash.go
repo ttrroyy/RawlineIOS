@@ -32,6 +32,7 @@ func parseClash(text string) ([]Profile, error) {
 		return nil, fmt.Errorf("clash YAML: %w", err)
 	}
 	var out []Profile
+	front := map[int]string{} // dialer-proxy of a server, by its place in out
 	for _, raw := range doc.Proxies {
 		proxy := clashMap(raw)
 		name := clashString(proxy, "name")
@@ -48,7 +49,27 @@ func parseClash(text string) ([]Profile, error) {
 		if name != "" {
 			p.Name = name
 		}
+		if via := clashString(proxy, "dialer-proxy"); via != "" && !strings.EqualFold(via, "DIRECT") {
+			front[len(out)] = via
+		}
 		out = append(out, p)
+	}
+	byName := map[string]int{}
+	for i, p := range out {
+		byName[p.Name] = i
+	}
+	plain := append([]Profile(nil), out...)
+	for i, via := range front {
+		if !plain[i].Supported {
+			continue
+		}
+		out[i] = throughFront(plain[i], via, func(name string) (frontHop, bool) {
+			at, ok := byName[name]
+			if !ok || at == i {
+				return frontHop{}, false
+			}
+			return frontHop{profile: plain[at], next: front[at]}, true
+		})
 	}
 	return out, nil
 }
