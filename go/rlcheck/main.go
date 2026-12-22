@@ -213,6 +213,19 @@ func main() {
 		}
 	}
 	extra := map[string]func() (rlios.Profile, error){
+		// As sing-box's own ShadowTLS example has it: the Shadowsocks outbound names no server.
+		"shadowsocks over shadowtls": func() (rlios.Profile, error) {
+			out, err := rlios.ParseLinks(`{"outbounds":[{"type":"shadowsocks","tag":"ss","method":"2022-blake3-aes-128-gcm","password":"8JCsPssfgS8tiRwiMlhARg==","detour":"st"},
+				{"type":"shadowtls","tag":"st","server":"st.example.com","server_port":443,"version":3,"password":"p","tls":{"enabled":true,"server_name":"www.apple.com"}}]}`)
+			var list []rlios.Profile
+			if err == nil {
+				err = json.Unmarshal([]byte(out), &list)
+			}
+			if err != nil || len(list) == 0 || len(list[0].Members) != 2 {
+				return rlios.Profile{}, fmt.Errorf("no chain: %s %v", out, err)
+			}
+			return list[0], nil
+		},
 		"xray chain": func() (rlios.Profile, error) {
 			hop := func(tag, extra string) string {
 				return `{"tag":"` + tag + `","protocol":"vless","settings":{"vnext":[{"address":"` + tag + `.example.com","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"xhttp","security":"tls","xhttpSettings":{"path":"/x"}` + extra + `}}`
