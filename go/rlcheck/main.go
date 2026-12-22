@@ -155,7 +155,7 @@ func main() {
 		"socks5://u:p@1.2.3.4:1080",
 		"http://user:pw@proxy.example.com:3128",
 		"wireguard://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@wg.example.com:51820?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.0.0.2,fd00::2&reserved=1,2,3&mtu=1280",
-		"awg://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&jc=4&jmin=40&jmax=70&h1=1234",
+		"awg://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&jc=4&jmin=40&jmax=70&h1=1234&dns=10.8.0.1,1.1.1.1",
 		"phobos://W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IFlOWHRBemVwRHFSdjlINTJvc0pWRFFuem5UNUFMMTFlVkszRXNpNGFhVjQ9CkFkZHJlc3MgPSAxMC4wLjAuMi8zMgpbUGVlcl0KUHVibGljS2V5ID0gWjFYWExzS1lrWXh1aVlqSklrUnZ0SUtGZXBDWUhUZ09OK0d3UHE3U09WND0KRW5kcG9pbnQgPSAxMjcuMC4wLjE6MTMyNTUKW2luc3RhbmNlXQp0YXJnZXQgPSAxLjIuMy40OjQ0MwprZXkgPSBzZWNyZXRrZXkKbWFza2luZyA9IFNUVU4K#Phobos%20WG",
 		"phobos://W2luc3RhbmNlXQptb2RlID0gc29ja3M1CnRhcmdldCA9IDEuMi4zLjQ6ODQ0MwprZXkgPSBzZWNyZXRrZXkKW3NvY2tzNV0KbG9naW4gPSB1CnBhc3N3b3JkID0gcAo#Phobos%20SOCKS",
 		"anytls://pw@a.example.com:443?sni=a.example.com",

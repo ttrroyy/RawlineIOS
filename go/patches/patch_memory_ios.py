@@ -19,15 +19,21 @@ from pathlib import Path
 
 KB, MB = 1 << 10, 1 << 20
 
-STREAM = 128 * KB       # what a download starts with, and all that one nobody reads can hold
+STREAM = 128 * KB       # a download's window, and all that one nobody reads can hold
+STREAM_START = 64 * KB  # what it starts with: more than a server sends in its first round trip
+START_TOTAL = 1 * MB    # the other half comes with the first read, for as many streams as this is enough
 STREAM_FAST = 768 * KB  # what it grows to while its reader keeps up: 60 Mbit/s at 100 ms
-FAST_TOTAL = 4 * MB     # how much of that growth there is at once, for each library
+FAST_TOTAL = 5 * MB // 2  # how much of that growth there is at once, for each library
+GROWTH_AFTER = 1 * MB   # read before the first growth
 CONNECTION = 12 * MB    # every download of one connection: 90 paused ones do not stop it
+UDP_PACKET = 16 * KB    # a datagram, more than iOS lets an app send
+LOCAL, LOCAL_FAST = 32 * KB, 128 * KB         # between the core and an app of the same device
 SCRATCH = 32 * KB       # HTTP/2: the buffer of a running upload, 512 KB by default
 UPLOAD_POST = 256 * KB  # XHTTP packet-up: one POST, and what waits for the next one
 
 # A netstack inside the process (gVisor): it offers the server half of what is free.
-STACK_DEFAULT, STACK_RECEIVE, STACK_SEND = 256 * KB, 1 * MB, 512 * KB
+# A paused download holds the default; the rest comes as it is read (gVisor's own rule).
+STACK_DEFAULT, STACK_RECEIVE, STACK_SEND = 128 * KB, 1 * MB, 512 * KB
 
 
 def replace(path: Path, before: str, after: str, count: int = 1):
@@ -58,7 +64,9 @@ def own_copy(core: Path, module: str) -> Path:
     return target
 
 
-GROWTH = """package %(package)s
+GROWTH = """//go:build go1.21
+
+package %(package)s
 
 import (
 	"runtime"
@@ -73,9 +81,10 @@ const (
 	growthMost   = %(most)d // over the base
 	growthBudget = %(budget)d
 	growthPace   = time.Second // a window read faster than this is worth a larger one
+	growthAfter  = %(after)d // what the sockets on the way take from a paused download, too: no proof of a reader
 )
 
-var growthUsed atomic.Int64
+var growthUsed, growthEarly atomic.Int64
 
 // growthToken is a part of the budget: it returns when the stream that holds it is gone.
 type growthToken struct {
@@ -94,10 +103,25 @@ func takeGrowth(size int, held *growthToken) (*growthToken, bool) {
 }
 """
 
+GROWTH_EARLY = """
+// takeEarly doubles the first window without any proof of a reader, for the first streams there are: many paused
+// downloads at once keep the small one.
+func takeEarly(held *growthToken) (*growthToken, bool) {
+	if growthEarly.Add(growthBase) > %(early)d {
+		growthEarly.Add(-growthBase)
+		return held, false
+	}
+	token := &growthToken{size: growthBase, next: held}
+	runtime.AddCleanup(token, func(size int) { growthEarly.Add(-int64(size)) }, growthBase)
+	return token, true
+}
+"""
+
 # For the HTTP/2 clients, whose windows never grow by themselves (quic-go has its own rule).
 GROWTH_PACE = """
 type streamGrowth struct {
 	extra, consumed int
+	total           int
 	since           time.Time
 	held            *growthToken
 }
@@ -111,13 +135,20 @@ func (g *streamGrowth) read(n int, drained bool) int {
 		g.since = time.Now()
 	}
 	g.consumed += n
+	g.total += n
 	window := growthBase + g.extra
 	if g.consumed < window {
 		return 0
 	}
 	fast := drained && time.Since(g.since) < growthPace
 	g.consumed, g.since = 0, time.Now()
-	if !fast {
+	if g.extra == 0 {
+		if held, ok := takeEarly(g.held); ok {
+			g.held, g.extra = held, growthBase
+			return growthBase
+		}
+	}
+	if !fast || g.total < growthAfter {
 		return 0
 	}
 	more := min(window, growthMost-g.extra)
@@ -132,12 +163,16 @@ func (g *streamGrowth) read(n int, drained bool) int {
 """
 
 
-def growth(package: Path, name: str, paced: bool = True):
-    text = GROWTH % {"package": name, "base": STREAM, "most": STREAM_FAST - STREAM, "budget": FAST_TOTAL}
+def growth(package: Path, name: str, paced: bool = True, early: bool = True, budget: int = FAST_TOTAL):
+    text = GROWTH % {"package": name, "base": STREAM_START, "most": STREAM_FAST - STREAM_START, "budget": budget, "after": GROWTH_AFTER}
+    if early:
+        text += GROWTH_EARLY % {"early": START_TOTAL}
+    else:
+        text = re.sub(r"\tgrowthBase .*\n", "", text).replace("growthUsed, growthEarly", "growthUsed")
     if paced:
         text += GROWTH_PACE
     else:
-        text = re.sub(r"\tgrowth(Base|Most|Pace) .*\n", "", text).replace("\t\"time\"\n", "")
+        text = re.sub(r"\tgrowth(Most|Pace) .*\n", "", text).replace("\t\"time\"\n", "")
     (package / "growth.go").write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -157,7 +192,7 @@ def http2(core: Path):
         raise ValueError(f"Pinned source changed; review {package}: {flipped} files choose the HTTP/2 implementation")
     transport = package / "transport.go"
     replace(transport, "transportDefaultConnFlow = 1 << 30", f"transportDefaultConnFlow = {CONNECTION}")
-    replace(transport, "transportDefaultStreamFlow = 4 << 20", f"transportDefaultStreamFlow = {STREAM}")
+    replace(transport, "transportDefaultStreamFlow = 4 << 20", f"transportDefaultStreamFlow = {STREAM_START}")
     replace(transport, "\tconst max = 512 << 10\n", f"\tconst max = {SCRATCH}\n")
     replace(transport, "type clientStream struct {\n\tcc *ClientConn\n",
             "type clientStream struct {\n\tcc *ClientConn\n\n\tgrowth streamGrowth // RawlineIOS (growth.go), guarded by cc.mu\n")
@@ -178,7 +213,7 @@ func window(configured uint64, most int) int {
 
     # sing-box's own one: VLESS, VMess and Trojan over gRPC and HTTP, the HTTP proxy.
     own = core / ".rawline/sing-box/transport/http2client"
-    replace(own / "client_conn.go", "defaultStreamWindow     = 4 << 20", f"defaultStreamWindow     = {STREAM}")
+    replace(own / "client_conn.go", "defaultStreamWindow     = 4 << 20", f"defaultStreamWindow     = {STREAM_START}")
     replace(own / "client_conn.go", "defaultConnectionWindow = 16 << 20", f"defaultConnectionWindow = {CONNECTION}")
     replace(own / "client.go", "min(config.StreamReceiveWindow, math.MaxInt32)", "min(config.StreamReceiveWindow, defaultStreamWindow)")
     replace(own / "client.go", "min(config.ConnectionReceiveWindow, math.MaxInt32)", "min(config.ConnectionReceiveWindow, defaultConnectionWindow)")
@@ -204,14 +239,14 @@ def quic(core: Path):
                 "\treturn &Config{\n\t\tGetConfigForClient:",
                 "\t// RawlineIOS: the 50 MB of a VPN extension (patch_memory_ios.py).\n"
                 f"\tmaxStreamReceiveWindow = min(maxStreamReceiveWindow, {STREAM_FAST})\n"
-                f"\tinitialStreamReceiveWindow = min(initialStreamReceiveWindow, {STREAM})\n"
+                f"\tinitialStreamReceiveWindow = min(initialStreamReceiveWindow, {STREAM_START})\n"
                 f"\tmaxConnectionReceiveWindow = {CONNECTION}\n"
                 "\tinitialConnectionReceiveWindow = maxConnectionReceiveWindow\n"
                 "\treturn &Config{\n\t\tGetConfigForClient:")
         if module == "github.com/sagernet/quic-go":
             # Hysteria2's imitation of Chrome announces Chrome's 6 MB for a stream after the limits above, and three
             # paused downloads then stopped the whole tunnel. The connection's 15 MB stays what Chrome announces.
-            replace(package / "chrome_parrot.go", "chromeInitialMaxStreamData  = 6291456", f"chromeInitialMaxStreamData  = {STREAM}")
+            replace(package / "chrome_parrot.go", "chromeInitialMaxStreamData  = 6291456", f"chromeInitialMaxStreamData  = {STREAM_START}")
         base = package / "flow_controller_base.go"
         text = base.read_text(encoding="utf-8")
         text, grown = re.subn(r"(\t\tnewSize := min\(2\*c\.receiveWindowSize, c\.maxReceiveWindowSize\)\n\t\tif newSize > c\.receiveWindowSize) &&",
@@ -221,6 +256,12 @@ def quic(core: Path):
             raise ValueError(f"Pinned source changed; review {base}: {grown} {field}")
         text += """
 func (c *%s) takeGrowth(size protocol.ByteCount) (ok bool) {
+	if c.bytesRead < growthAfter {
+		if size == growthBase {
+			c.grown, ok = takeEarly(c.grown)
+		}
+		return ok
+	}
 	c.grown, ok = takeGrowth(int(size), c.grown)
 	return ok
 }
@@ -250,17 +291,129 @@ def xray(core: Path):
             "\treturn &RangeConfig{\n"
             f"\t\tFrom: min(c.ScMaxEachPostBytes.From, {UPLOAD_POST}),\n"
             f"\t\tTo:   min(c.ScMaxEachPostBytes.To, {UPLOAD_POST}),\n\t}}\n")
-    # mKCP: 512 KB of packets either way for each connection.
+    # A UDP flow lasts as long as its SOCKS connection, which says nothing more: each side waited for that with 8 KB.
+    quiet = "io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{%s}, make([]byte, 64))"
+    replace(core / ".rawline/xray-core/proxy/socks/server.go", "io.Copy(buf.DiscardBytes, conn)", quiet % "conn")
+    replace(core / ".rawline/sing/protocol/socks/loopback_udp.go", "io.Copy(io.Discard, tcpConn)", quiet % "tcpConn")
+    # Reading from a socket Xray took up to eight buffers of 8 KB first and waited with them: 64 KB for each connection
+    # that has nothing to say. They go back while it waits.
+    readv = core / ".rawline/xray-core/common/buf/readv_reader.go"
+    replace(readv, "\t\tn := r.mr.Read(fd)\n\t\tif n < 0 {\n\t\t\treturn false\n\t\t}\n",
+            "\t\tif bs == nil {\n\t\t\tbs = r.alloc.Alloc()\n\t\t\tr.mr.Init(bs)\n\t\t}\n"
+            "\t\tn := r.mr.Read(fd)\n\t\tif n < 0 {\n"
+            "\t\t\tr.mr.Clear()\n\t\t\tReleaseMulti(MultiBuffer(bs))\n\t\t\tbs = nil\n\t\t\treturn false\n\t\t}\n")
+    # Windows, for the measurements: its reader asks for one wait before each read, and forgot it with the buffers.
+    windows = readv.with_name("readv_windows.go")
+    replace(windows, "\tr.ready = false\n}", "}")
+    replace(windows, "\treturn int32(nBytes)\n", "\tr.ready = false\n\treturn int32(nBytes)\n")
+    # mKCP: at most 512 KB of packets either way for each connection.
     kcp = transport / "kcp/config.go"
-    packets = 2 * STREAM // 1350
+    packets = 4 * STREAM // 1350
+    # The window for packets on the way in starts at STREAM and grows like an HTTP/2 stream's.
+    receiving = transport / "kcp/receiving.go"
+    replace(receiving, "\twindowSize uint32\n}", "\twindowSize uint32\n\twindowMost uint32\n\tadvertised uint32 // the last window told\n\ttold       uint32 // when\n\tgrowth     streamGrowth // RawlineIOS (growth.go)\n}")
+    replace(receiving, "\t\twindowSize: kcp.Config.GetReceivingInFlightSize(),\n",
+            "\t\twindowSize: min(kcp.Config.GetReceivingInFlightSize(), growthBase/1350),\n"
+            "\t\twindowMost: kcp.Config.GetReceivingInFlightSize(),\n")
+    replace(receiving, "\t\tmb = append(mb, seg.Detach())\n\t\tseg.Release()\n\t}\n",
+            "\t\tmb = append(mb, seg.Detach())\n\t\tseg.Release()\n\t}\n"
+            "\tif more := w.growth.read(int(mb.Len()), true); more > 0 {\n"
+            "\t\tw.windowSize = min(w.windowSize+uint32(more/1350), max(w.windowMost, w.windowSize))\n\t}\n"
+            "\tif w.nextNumber+w.windowSize-w.advertised >= w.windowSize/2 {\n\t\tw.acklist.dirty = true\n\t}\n")
+    # The window goes out with acknowledgements only: once it has been full and all is acknowledged, the server never
+    # hears that there is room again and the download stands still. So it is told, and again each time the
+    # connection checks itself (every 5 s), should that packet be lost.
+    replace(receiving, "\tackSeg.ReceivingWindow = w.nextNumber + w.windowSize\n",
+            "\tackSeg.ReceivingWindow = w.nextNumber + w.windowSize\n"
+            "\tw.advertised, w.told = ackSeg.ReceivingWindow, w.conn.Elapsed()\n")
+    replace(receiving, "\tw.acklist.Flush(current, w.conn.roundTrip.Timeout())\n",
+            "\tif current-w.told >= 2000 && w.advertised != 0 {\n\t\tw.acklist.dirty = true\n\t}\n"
+            "\tw.acklist.Flush(current, w.conn.roundTrip.Timeout())\n")
+    replace(receiving, "\treturn len(w.acklist.numbers) > 0\n", "\treturn len(w.acklist.numbers) > 0 || w.acklist.dirty\n")
+    growth(transport / "kcp", "kcp")
     replace(kcp, "\treturn c.MaxSendingWindow / c.Mtu\n", f"\treturn min(c.MaxSendingWindow/c.Mtu, {packets})\n")
+    # Every packet of 1350 bytes sat in a buffer of 8 KB, sent and received ones alike.
+    replace(transport / "kcp/segment.go", "\ts.Data().Clear()\n",
+            "\ts.fit(dataLen)\n")
+    replace(transport / "kcp/segment.go", "func (s *DataSegment) Data() *buf.Buffer {",
+            "func (s *DataSegment) fit(size int) {\n\ts.payload.Release()\n\ts.payload = packetBuffer(size)\n}\n\n"
+            "// packetBuffer is as large as the packet: the pool has 2 KB, half as much again.\n"
+            "func packetBuffer(size int) *buf.Buffer {\n\tb := buf.FromBytes(make([]byte, max(size, 1)))\n\tb.Clear()\n\treturn b\n}\n\n"
+            "func (s *DataSegment) Data() *buf.Buffer {")
+    replace(transport / "kcp/connection.go", "\t\t\t\tb = buf.New()\n", "\t\t\t\tb = packetBuffer(int(c.mss))\n")
+    # Each packet waited its turn in the 8 KB it was read into, a megabyte for a connection behind.
+    dialer = transport / "kcp/dialer.go"
+    replace(dialer, "make(chan *buf.Buffer, 1024)", "make(chan *buf.Buffer, 128)")
+    replace(dialer, "\t\tfor {\n\t\t\tpayload := buf.New()\n\t\t\tif _, err := payload.ReadFrom(input); err != nil {\n"
+            "\t\t\t\tpayload.Release()\n",
+            "\t\tread := buf.New()\n\t\tdefer read.Release()\n\t\tfor {\n\t\t\tread.Clear()\n"
+            "\t\t\tif _, err := read.ReadFrom(input); err != nil {\n")
+    replace(dialer, "\t\t\tselect {\n\t\t\tcase cache <- payload:\n",
+            "\t\t\tpayload := packetBuffer(int(read.Len()))\n\t\t\tpayload.Write(read.Bytes())\n"
+            "\t\t\tselect {\n\t\t\tcase cache <- payload:\n")
     replace(kcp, "\tsize := c.DownlinkCapacity * 1024 * 1024 / c.Mtu / (1000 / c.Tti)\n",
             f"\tsize := min(c.DownlinkCapacity*1024*1024/c.Mtu/(1000/c.Tti), {packets})\n")
 
 
+def tun_stack(core: Path):
+    """The stack behind the TUN: what the proxy has read and the app has not. sing-tun keeps up to 512 KB for each
+    connection on iOS, 20 MB for 40 paused downloads. The app is on the same device, a fraction of a millisecond
+    away: 32 KB is hundreds of megabits, and an app that has read 1 MB gets four times that, out of a budget.
+    WireGuard's stack is the same code over the Internet and keeps its sizes."""
+    package = own_copy(core, "github.com/sagernet/sing-tun")
+    replace(package / "stack_go_profile.go", "\tgoFullProfile = goProfile{", "\tgoLocalProfile = func() goProfile {\n"
+            f"\t\tprofile := goCompactProfile\n\t\tprofile.receiveMax = {2 * LOCAL}\n\t\tprofile.transmitMax = {LOCAL}\n"
+            "\t\treturn profile\n\t}()\n\tgoFullProfile = goProfile{")
+    replace(package / "stack_go_conn.go", "\ttransmitCapacity   uint64\n",
+            "\ttransmitCapacity   uint64\n\tgrowthHeld         *growthToken // growth.go\n")
+    replace(package / "stack_go_tcp_input.go", "\tc.transmitStore.releaseBelow(edge)\n\tif edge ==",
+            f"\tif edge >= growthAfter && c.growthHeld == nil && c.engine.stack.profile.transmitMax == {LOCAL} {{\n"
+            f"\t\tif held, ok := takeGrowth({LOCAL_FAST - LOCAL}, nil); ok {{\n"
+            f"\t\t\tc.growthHeld = held\n\t\t\tc.access.Lock()\n\t\t\tc.transmitCapacity = {LOCAL_FAST}\n\t\t\tc.access.Unlock()\n"
+            "\t\t}\n\t}\n\tc.transmitStore.releaseBelow(edge)\n\tif edge ==")
+    growth(package, "tun", paced=False, early=False, budget=1 * MB)
+    # What it keeps is counted in bytes, but by whole buffers of 16 KB: a QUIC transport fills them with a packet or
+    # two, and 128 KB took 256. A buffer mostly empty is copied into the stack's own memory instead.
+    replace(package / "stack_go_tcp_output.go", "if !c.transmitStore.adopt(buffered, buffer) {",
+            "if length < buffer.Cap()*3/4 || !c.transmitStore.adopt(buffered, buffer) {")
+    # The checks on a computer (go/memcheck) are about the phone's sizes.
+    replace(package / "stack_go_profile_default.go", "= BufferProfileFull", "= BufferProfileCompact")
+    replace(package / "stack_go.go", "\treturn stack, nil\n}\n\nfunc (s *Go) Start() error {",
+            "\tif !isMemoryTun || MeasureLocal {\n\t\tstack.profile = goLocalProfile\n\t}\n\treturn stack, nil\n}\n\n"
+            "// MeasureLocal gives a WireGuard stack the TUN's sizes: go/memcheck has no TUN and uses one in its place.\n"
+            "var MeasureLocal bool\n\nfunc (s *Go) Start() error {")
+
+
 def netstacks(core: Path):
     """gVisor in the process: qWDTT, CSQTT, MRTT, WDTT Plus, FreeTurn, OpenFlux, WireGuard through Xray, OpenVPN's helper."""
-    tcp = own_copy(core, "gvisor.dev/gvisor") / "pkg/tcpip/transport/tcp/protocol.go"
+    gvisor = own_copy(core, "gvisor.dev/gvisor") / "pkg"
+    tcp = gvisor / "tcpip/transport/tcp/protocol.go"
+    # The window grew eightfold within the first round trips, before a download could be seen to be paused: 40 of them
+    # over SSTP took 65 MB. It grows after 1 MB has been read, and out of a budget.
+    endpoint = tcp.with_name("endpoint.go")
+    replace(endpoint, "\tprevRTTCopied := e.RcvAutoParams.CopiedBytes + copied\n",
+            f"\tif e.readBefore += int64(e.RcvAutoParams.CopiedBytes + copied); e.readBefore < {GROWTH_AFTER} {{\n"
+            "\t\te.RcvAutoParams.MeasureTime, e.RcvAutoParams.CopiedBytes = now, 0\n"
+            "\t\te.rcvQueueMu.Unlock()\n\t\treturn\n\t}\n"
+            "\tprevRTTCopied := e.RcvAutoParams.CopiedBytes + copied\n")
+    replace(endpoint, "\t\tif rcvWnd > rcvBufSize {\n\t\t\tavailBefore",
+            "\t\tif rcvWnd > rcvBufSize {\n"
+            "\t\t\trcvWnd = min(rcvWnd, 2*rcvBufSize)\n"
+            "\t\t\theld, ok := takeGrowth(rcvWnd-rcvBufSize, e.growthHeld)\n"
+            "\t\t\tif !ok {\n"
+            "\t\t\t\te.RcvAutoParams.MeasureTime, e.RcvAutoParams.CopiedBytes = now, 0\n"
+            "\t\t\t\te.rcvQueueMu.Unlock()\n\t\t\t\treturn\n\t\t\t}\n"
+            "\t\t\te.growthHeld = held\n\t\t\tavailBefore")
+    replace(endpoint, "type Endpoint struct {\n", "type Endpoint struct {\n\t// RawlineIOS (growth.go), under rcvQueueMu.\n"
+            "\treadBefore int64\n\tgrowthHeld *growthToken\n\n")
+    growth(tcp.parent, "tcp", paced=False, early=False)
+    # A packet of 1400 bytes in a chunk of 2048.
+    chunk = gvisor / "buffer/chunk.go"
+    replace(chunk, "func getChunkPool(size int) *sync.Pool {\n",
+            "func getChunkPool(size int) *sync.Pool {\n\tif size > 1024 && size <= packetChunk {\n\t\treturn &packetPool\n\t}\n")
+    replace(chunk, "var chunkPools [numPools]sync.Pool\n", "var chunkPools [numPools]sync.Pool\n\n"
+            "// packetPool is for a packet of the usual size.\nconst packetChunk = 1536\n\n"
+            "var packetPool = sync.Pool{New: func() any { return &chunk{data: make([]byte, packetChunk)} }}\n")
     replace(tcp, "DefaultSendBufferSize = 1 << 20", f"DefaultSendBufferSize = {STACK_DEFAULT}")
     replace(tcp, "DefaultReceiveBufferSize = 1 << 20", f"DefaultReceiveBufferSize = {STACK_DEFAULT}")
     replace(tcp, "MaxBufferSize = 4 << 20", f"MaxBufferSize = {STACK_RECEIVE}")
@@ -276,11 +429,11 @@ def netstacks(core: Path):
         replace(tunnel / "tunnel.go", "TCPBufMin     = 4 * 1024 * 1024", f"TCPBufMin     = {64 * KB}")
         replace(tunnel / "tunnel.go", "TCPBufDefault = 16 * 1024 * 1024", f"TCPBufDefault = {STACK_DEFAULT}")
         replace(tunnel / "tunnel.go", "TCPBufMax     = 64 * 1024 * 1024", f"TCPBufMax     = {STACK_RECEIVE}")
-        replace(tunnel / "streamnet.go", "Default: 256 << 10, Max: 4 << 20", f"Default: 256 << 10, Max: {STACK_RECEIVE}", 2)
+        replace(tunnel / "streamnet.go", "Default: 256 << 10, Max: 4 << 20", f"Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}", 2)
     # A carrier's own window hint, which may only grow while it runs: bounded where it is read.
     replace(carriers / "openflux/tunnel/tunnel.go", "\t\treturn w.InflightBytes()\n", f"\t\treturn min(w.InflightBytes(), {STACK_SEND})\n")
     node = carriers / "openfluxkey/nodetunnel/tunnel.go"
-    replace(node, "Default: 262144, Max: 8 * 1024 * 1024", f"Default: 262144, Max: {STACK_RECEIVE}", 2)
+    replace(node, "Default: 262144, Max: 8 * 1024 * 1024", f"Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}", 2)
     replace(node, "\tif bytes < 32768 {\n\t\tbytes = 32768\n\t}\n", f"\tbytes = max(min(bytes, {STACK_RECEIVE}), 32768)\n")
 
 
@@ -288,23 +441,84 @@ def others(core: Path):
     # SSH: 2 MB for each channel.
     replace(own_copy(core, "golang.org/x/crypto") / "ssh/channel.go",
             "channelWindowSize = 64 * channelMaxPacket", f"channelWindowSize = {STREAM // (32 * KB)} * channelMaxPacket")
-    # Mieru: 4096 segments of up to 32 KB for each session. Over TCP a full queue stops the connection it came
+    # Mieru: 4096 segments of up to 32 KB for each session, and 256 more on the way to it. Over TCP a full queue stops the connection it came
     # by, which is this session's own one (groups.go turns multiplexing off).
     session = own_copy(core, "github.com/enfein/mieru/v3") / "pkg/protocol/session.go"
     replace(session, "\tsegmentTreeCapacity = 4096\n", "\tsegmentTreeCapacity = 512\n")
     replace(session, "\tsegmentSendQueueTreeCapacity = 1024\n", "\tsegmentSendQueueTreeCapacity = 256\n")
-    replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 32\n")
+    replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 8\n")
     replace(session, "\t\tif s.recvQueue.Remaining() > 0 {\n\t\t\treturn true\n\t\t}\n",
             "\t\tif s.transportProtocol == common.StreamTransport {\n"
-            "\t\t\t// 1 MB of the largest segments.\n"
-            "\t\t\tif s.recvQueue.Len() < 32 {\n\t\t\t\treturn true\n\t\t\t}\n"
+            "\t\t\t// 256 KB of the largest segments.\n"
+            "\t\t\tif s.recvQueue.Len() < 8 {\n\t\t\t\treturn true\n\t\t\t}\n"
             "\t\t} else if s.recvQueue.Remaining() > 0 {\n\t\t\treturn true\n\t\t}\n")
+    # Over UDP the session tells the server how many more packets it takes: as HTTP/2, few until it is read.
+    protocol = session.parent
+    replace(session, "type Session struct {\n", "type Session struct {\n\tgrowth     streamGrowth // RawlineIOS (growth.go), of Read\n\treadWindow atomic.Int32\n\ttoldWindow atomic.Int32 // what the server last heard\n\n")
+    replace(session, "\treturn mathext.Max(0, segmentTreeCapacity-s.recvBuf.Len()-s.recvQueue.Len())\n}\n",
+            "\treturn mathext.Max(0, s.mostHeld()-s.recvBuf.Len()-s.recvQueue.Len())\n}\n"
+            """
+// mostHeld is the whole window, in packets.
+func (s *Session) mostHeld() int {
+	return mathext.Min(segmentTreeCapacity/2, growthBase/1350+int(s.readWindow.Load()))
+}
+
+func (s *Session) tellWindow() uint16 {
+	window := s.receiveWindowSize()
+	s.toldWindow.Store(int32(window))
+	return uint16(window)
+}
+
+// windowOpened: without it the server heard of the room that Read made with the next heartbeat only, 5 s later.
+func (s *Session) windowOpened() {
+	if half := s.mostHeld() / 2; s.transportProtocol == common.PacketTransport && int(s.toldWindow.Load()) < half && s.receiveWindowSize() >= half {
+		s.requestPacketAck()
+	}
+}
+""")
+    replace(session, "windowSize: uint16(s.receiveWindowSize()),\n", "windowSize: s.tellWindow(),\n", 2)
+    # The server counts no packets on their way: those past the window are taken, as many again.
+    replace(session, "\t\tif s.receiveWindowSize() <= 0 {\n", "\t\tif s.recvBuf.Len()+s.recvQueue.Len() >= 2*s.mostHeld() {\n")
+    replace(session, "\t\t\tcopied := copy(b[n:], seg.payload)\n",
+            "\t\t\ts.readWindow.Add(int32(s.growth.read(len(seg.payload), s.recvQueue.Len() == 0) / 1350))\n"
+            "\t\t\ts.windowOpened()\n"
+            "\t\t\tcopied := copy(b[n:], seg.payload)\n")
+    growth(protocol, "protocol")
+    # The packets seen, against a replay: four million of them, some 200 MB after hours of use. Each session has
+    # sequence numbers besides.
+    replace(protocol / "underlay_packet.go", "replay.NewCache(4*1024*1024,", "replay.NewCache(16*1024,")
+    replace(protocol / "underlay_stream.go", "replay.NewCache(4*1024*1024,", "replay.NewCache(16*1024,")
     # It polls: 10000 times a second for each paused download is battery spent on nothing.
     replace(session, "\t\t\treturn false\n\t\tcase <-time.After(backPressureDelay):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue",
             "\t\t\treturn false\n\t\tcase <-time.After(5 * time.Millisecond):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue")
     carriers = core / "carriers"
     # dnstun: 1 MB for a stream of 4 MB for all of them, so four paused streams stopped the tunnel.
     replace(carriers / "dnstun/client/client.go", "smuxConfig.MaxStreamBuffer = 1 * 1024 * 1024", f"smuxConfig.MaxStreamBuffer = {128 * KB}", 2)
+    session = core / ".rawline/sing-box/transport/dnstt/session.go"
+    replace(session, "maxStreamBuffer   = 1024 * 1024", f"maxStreamBuffer   = {128 * KB}")
+    replace(session, "\tsmuxConfig.MaxStreamBuffer = maxStreamBuffer\n",
+            f"\tsmuxConfig.MaxStreamBuffer = maxStreamBuffer\n\tsmuxConfig.MaxReceiveBuffer = {6 * MB}\n")
+    # FreeTurn (KCP) and olcRTC, the same: four and eight paused ones.
+    mux = carriers / "freeturn/internal/transport/kcpmux/kcpmux.go"
+    replace(mux, "cfg.MaxReceiveBuffer = 4 * 1024 * 1024", f"cfg.MaxReceiveBuffer = {6 * MB}")
+    replace(mux, "cfg.MaxStreamBuffer = 1 * 1024 * 1024", f"cfg.MaxStreamBuffer = {256 * KB}")
+    limits = carriers / "olcrtc/internal/runtime/runtime.go"
+    replace(limits, "smuxConstrainedReceiveBuffer = 4 * 1024 * 1024", f"smuxConstrainedReceiveBuffer = {6 * MB}")
+    replace(limits, "smuxConstrainedStreamBuffer  = 512 * 1024", f"smuxConstrainedStreamBuffer  = {256 * KB}")
+    # OpenFlux: 4096 packets waiting is 6 MB, far more than these ways carry in a round trip.
+    replace(carriers / "openflux/transport/script/transport.go", "const recvQueue = 4096", "const recvQueue = 1024")
+    replace(carriers / "openflux/transport/yandex/vyandex.go", "\tc.QueueSize = 4096\n", "\tc.QueueSize = 1024\n")
+    replace(carriers / "openfluxkey/transport/yandex/vyandex.go", "\tc.QueueSize = 4096\n", "\tc.QueueSize = 1024\n")
+    # UDP through the transports' own SOCKS servers: 64 KB for what the app sends and as much for each address that
+    # answers, some 10 MB for the QUIC and DNS of a few apps. iOS itself lets an app send 9 KB at most.
+    for path, before, count in (("qwdtt/bridge_socks.go", "make([]byte, 65535)", 3), ("mrtt/bridge_socks.go", "make([]byte, 65535)", 3),
+                                ("freeturn/socks5.go", "make([]byte, 65535)", 2), ("sstp/socks5.go", "make([]byte, 65535)", 2),
+                                ("openflux/socks5/socks5.go", "make([]byte, 65535)", 2),
+                                ("openfluxkey/socks5/socks5.go", "make([]byte, 65535)", 2),
+                                ("cottendns/internal/client/socks_manager.go", "make([]byte, 65535)", 1),
+                                ("wdttplus/app_tunnel.go", "make([]byte, 65507)", 1)):
+        replace(carriers / path, before, f"make([]byte, {UDP_PACKET})", count)
+    replace(carriers / "wdttplus/socks5_server.go", "socksMaxUDPDatagram   = 64 * 1024", f"socksMaxUDPDatagram   = {UDP_PACKET}")
     # CottenDNS: two queues of 32768 slots, about 6 MB before the first packet.
     config = carriers / "cottendns/internal/config/client.go"
     text = config.read_text(encoding="utf-8")
@@ -313,6 +527,7 @@ def others(core: Path):
     if (changed, clamped) != (4, 2):
         raise ValueError(f"Pinned source changed; review {config}: {changed} {clamped}")
     config.write_text(text, encoding="utf-8", newline="\n")
+    arq_streams(carriers)
     # olcRTC has a profile for a packet tunnel extension; its command line client never turns it on.
     entry = carriers / "olcrtc/cmd/rawline-olcrtc/rlios_entry.go"
     replace(entry, "\trunMu.Lock()\n\tdefer runMu.Unlock()\n",
@@ -320,7 +535,129 @@ def others(core: Path):
     replace(entry, "\t\"sync\"\n)\n", "\t\"sync\"\n\n\tphone \"RawlineCore/carriers/olcrtc/pkg/olcrtc/client\"\n)\n")
 
 
+ARQ_HELD = """package arq
+
+import (
+	"runtime"
+	"sync/atomic"
+)
+
+// RawlineIOS, written by patch_memory_ios.py: what all streams together hold for their readers. A packet that is not
+// taken comes again and again, so a paused download has its whole window here as long as there is room; without
+// room each keeps its first packets only, which is enough for one that is read.
+const (
+	heldFirst = %(first)d // of one stream, in any case
+	heldMost  = %(most)d // of all
+	writeMost = 64 * 1024 // handed to the reader at a time
+	sendMost  = 1000 // packets on their way from one stream
+)
+
+var heldTotal atomic.Int64
+
+// heldToken goes with its stream, and the cleanup gives back what that held.
+type heldToken struct {
+	held *atomic.Int64
+}
+
+type holding struct {
+	token *heldToken
+}
+
+func (h *holding) hold(n int) {
+	if h.token == nil {
+		h.token = &heldToken{held: new(atomic.Int64)}
+		runtime.AddCleanup(h.token, func(held *atomic.Int64) { heldTotal.Add(-held.Swap(0)) }, h.token.held)
+	}
+	h.token.held.Add(int64(n))
+	heldTotal.Add(int64(n))
+}
+
+func (h *holding) take(n int) {
+	if h.token != nil {
+		h.hold(-n)
+	}
+}
+
+// drop is for all of it at once.
+func (h *holding) drop() {
+	if h.token != nil {
+		heldTotal.Add(-h.token.held.Swap(0))
+	}
+}
+
+// refuses tells whether a packet has to wait at the server, which sends it again.
+func (h *holding) refuses(n int) bool {
+	return heldTotal.Load() > heldMost && h.token != nil && h.token.held.Load()+int64(n) > heldFirst
+}
+"""
+
+
+def arq_held() -> str:
+    return ARQ_HELD % {"first": 64 * KB, "most": 3 * MB}
+
+
+def arq_streams(carriers: Path):
+    """CottenDNS and MasterDNS. A stream had a queue of 20000 slots (640 KB), took a whole window out of the buffer
+    before writing it, and a packet waited for its turn in the 8 or 64 KB buffer it was read into."""
+    for name, size in (("cottendns", "c.runtimeDNSReadBufferSize()"), ("mdtt", "RuntimeUDPReadBufferSize")):
+        arq = carriers / name / "internal/arq/arq.go"
+        (arq.parent / "held.go").write_text(arq_held(), encoding="utf-8", newline="\n")
+        text = arq.read_text(encoding="utf-8")
+        text, queues = re.subn(r"rxChan: make\(chan rxPayload, func\(\) int \{.*?\n\t\t\}\(\)\),",
+                               "rxChan: make(chan rxPayload, 256),", text, flags=re.S)
+        text, cleared = re.subn(r"\ta\.rcvBuf = make\(map\[uint16\]\[\]byte\)\n",
+                                "\ta.holding.drop()\n\ta.rcvBuf = make(map[uint16][]byte)\n", text)
+        text, full = re.subn(r"if (!exists && len\(a\.rcvBuf\) >= a\.\w+ && sn != a\.rcvNxt) \{",
+                             r"if \1 || !exists && sn != a.rcvNxt && (a.closed || a.IsClient && a.holding.refuses(PAYLOAD)) {", text)
+        text, stored = re.subn(r"(\t+)a\.rcvBuf\[sn\] = (pkt\.data|data)\n", r"\1a.rcvBuf[sn] = \2\n\1a.holding.hold(len(\2))\n", text)
+        text = text.replace("PAYLOAD", "len(pkt.data)" if "a.holding.hold(len(pkt.data))" in text else "len(data)")
+        text, taken = re.subn(r"\t\t\ttoWrite = toWrite\[:0\]\n\t\t\tfor \{\n",
+                              "\t\t\ttoWrite = toWrite[:0]\n\t\t\tfor taken := 0; taken < writeMost; {\n", text)
+        text, removed = re.subn(r"(\t+)delete\(a\.rcvBuf, a\.rcvNxt\)\n",
+                                r"\1delete(a.rcvBuf, a.rcvNxt)\n\1a.holding.take(len(data))\n\1taken += len(data)\n", text)
+        if (queues, cleared, full, stored, taken, removed) != (1, 3, 1, 1, 1, 1):
+            raise ValueError(f"Pinned source changed; review {arq}: {(queues, cleared, full, stored, taken, removed)}")
+        arq.write_text(text, encoding="utf-8", newline="\n")
+        replace(arq, "type ARQ struct {\n", "type ARQ struct {\n\tholding holding // held.go\n")
+        replace(arq, "\tlimit := max(int(float64(windowSize)*0.8), 50)\n",
+                "\tlimit := max(int(float64(windowSize)*0.8), 50)\n\tif cfg.IsClient {\n\t\tlimit = min(limit, sendMost)\n\t}\n")
+        runtime = carriers / name / "internal/client/async_runtime.go"
+        text = runtime.read_text(encoding="utf-8")
+        text, copied = re.subn(r"\t\t\tpacketData := buf\[:n\]\n",
+                               "\t\t\tpacketData := append(make([]byte, 0, n), buf[:n]...)\n\t\t\tc.udpBufferPool.Put(buf)\n", text)
+        text, dropped = re.subn(r"(RECYCLE buffer\.\n)\t+c\.udpBufferPool\.Put\(buf\)\n", r"\1", text)
+        text, returned = re.subn(r"(\t+)(c\.udpBufferPool\.Put\(pkt\.data\[:cap\(pkt\.data\)\]\))",
+                                 rf"\1if cap(pkt.data) == {size} {{\n\1\t\2\n\1}}", text)
+        # 2048 packets waiting is 6 MB of the largest: 1.5 MB is as good as a full queue.
+        text, entered = re.subn(r"(\t+)case c\.rxChannel <- asyncReadPacket\{data: packetData,", "\t\t\tcase c.roomFor(n) <- asyncReadPacket{data: packetData,", text)
+        text += """
+// roomFor is the queue for a packet of n bytes, and none (which never takes it) while too much waits there.
+func (c *Client) roomFor(n int) chan asyncReadPacket {
+	if len(c.rxChannel)*n > %d {
+		return nil
+	}
+	return c.rxChannel
+}
+""" % (3 * MB // 2)
+        if (copied, dropped, returned, entered) != (1, 1, 2, 1):
+            raise ValueError(f"Pinned source changed; review {runtime}: {(copied, dropped, returned, entered)}")
+        runtime.write_text(text, encoding="utf-8", newline="\n")
+
+    # sing-box's own MasterDNS: 2000 packets for each stream.
+    arq = carriers.parent / ".rawline/sing-box/transport/masterdns/arq/stream.go"
+    (arq.parent / "held.go").write_text(arq_held(), encoding="utf-8", newline="\n")
+    replace(arq, "maxReadBuffer       = 256 << 10", "maxReadBuffer       = 128 << 10")
+    replace(arq, "type Stream struct {\n", "type Stream struct {\n\tholding holding // held.go\n")
+    replace(arq, "\ts.rcvBuf = make(map[uint16][]byte)\n", "\ts.holding.drop()\n\ts.rcvBuf = make(map[uint16][]byte)\n", 3)
+    replace(arq, "\t\t\t\ts.readBuffered += len(data)\n\t\t\t}\n",
+            "\t\t\t\ts.readBuffered += len(data)\n\t\t\t} else {\n\t\t\t\ts.holding.take(len(data))\n\t\t\t}\n")
+    replace(arq, "\ts.readBuffered -= n\n", "\ts.readBuffered -= n\n\ts.holding.take(n)\n")
+    replace(arq, "if !exists && len(s.rcvBuf) >= s.receiveWindowSize && sequenceNum != s.rcvNxt {",
+            "if !exists && sequenceNum != s.rcvNxt && (len(s.rcvBuf) >= s.receiveWindowSize || s.holding.refuses(len(data))) {")
+    replace(arq, "\t\ts.rcvBuf[sequenceNum] = data\n", "\t\ts.rcvBuf[sequenceNum] = data\n\t\ts.holding.hold(len(data))\n")
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
-    for step in (http2, copying, quic, xray, netstacks, others):
+    for step in (http2, copying, quic, xray, tun_stack, netstacks, others):
         step(root)

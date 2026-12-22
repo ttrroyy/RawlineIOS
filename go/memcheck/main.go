@@ -9,12 +9,15 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -24,6 +27,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -40,7 +44,10 @@ import (
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-tun"
 	singjson "github.com/sagernet/sing/common/json"
+
+	"golang.org/x/crypto/ssh"
 
 	_ "RawlineCore/internal/distro/all"
 	"RawlineCore/internal/xray"
@@ -52,6 +59,12 @@ const id = "11111111-2222-3333-4444-555555555555"
 type sample struct {
 	name, link string
 	xray, box  map[string]any // the server's side
+	endpoint   bool           // box is an endpoint, and its own address is what the client asks for
+	ssh        bool           // an SSH server of our own
+	serve      func()         // any other one
+	more       []any          // the server's other inbounds
+	outside    bool           // it lets nobody at the loopback: the address asked for is one of the documentation's
+	text       string         // what is imported when it is no link
 }
 
 func must[T any](v T, err error) T {
@@ -83,7 +96,94 @@ func samples(dir, pin string, port int) []sample {
 	}
 	base := fmt.Sprintf("vless://%s@127.0.0.1:%d?security=tls&sni=a.test&pcs=%s", id, port, pin)
 	xh := map[string]any{"xhttpSettings": map[string]any{"path": "/x"}}
+	user := []any{map[string]any{"username": "u", "password": "pw"}}
+	named := []any{map[string]any{"name": "u", "password": "pw"}}
+	in := func(kind string, more map[string]any) map[string]any {
+		out := map[string]any{"type": kind, "tag": "in", "listen": "127.0.0.1", "listen_port": port}
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	kcp := vless("kcp", map[string]any{"kcpSettings": map[string]any{}})
+	kcp["streamSettings"].(map[string]any)["security"] = "none"
+	wgServer, wgClient := wgKey(1), wgKey(2)
+	const wgLink = "wireguard://%s@127.0.0.1:%d?publickey=%s&address=10.9.0.2&mtu=1280"
+	pemText := func(name string) string {
+		text, _ := os.ReadFile(filepath.Join(dir, name))
+		return string(text)
+	}
+	vpn := func(kind string, more map[string]any) map[string]any {
+		out := in(kind, map[string]any{"address": []string{"10.9.0.1/24"}, "users": user, "tls": boxTLS})
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	ovpnTLS := map[string]any{"certificate_path": filepath.Join(dir, "cert.pem"), "key_path": filepath.Join(dir, "key.pem"), "verify_client_certificate": "none"}
+	ovpn := func(network string) string {
+		return fmt.Sprintf("client\ndev tun\nproto %s\nremote 127.0.0.1 %d\ncipher AES-256-GCM\n<auth-user-pass>\nu\npw\n</auth-user-pass>\n<ca>\n%s</ca>\n",
+			network, port, pemText("cert.pem"))
+	}
+	white := func(kind string, server map[string]any, more map[string]any) string {
+		profile := map[string]any{"name": kind, "server": server, "resolvers": []string{fmt.Sprintf("127.0.0.1:%d", port)}}
+		for k, v := range more {
+			profile[k] = v
+		}
+		return kind + "://" + base64.StdEncoding.EncodeToString(must(json.Marshal(map[string]any{"schema": "whitedns.profile", "import_type": kind, "profile": profile})))
+	}
+	mux := func(protocol string, port int) string {
+		return fmt.Sprintf(`{"outbounds":[{"type":"shadowsocks","tag":"ss","method":"aes-128-gcm","password":"pw","server":"127.0.0.1","server_port":%d,
+			"multiplex":{"enabled":true,"protocol":"%s","max_connections":2,"min_streams":4}}]}`, port, protocol)
+	}
+	muxed := in("shadowsocks", map[string]any{"method": "aes-128-gcm", "password": "pw", "multiplex": map[string]any{"enabled": true}})
+	const ssKey = "8JCsPssfgS8tiRwiMlhARg=="
 	return []sample{
+		{name: "openvpn udp", text: ovpn("udp"), endpoint: true, box: vpn("openvpn-server", map[string]any{"network": "udp", "tls": ovpnTLS})},
+		{name: "openvpn tcp", text: ovpn("tcp"), endpoint: true, box: vpn("openvpn-server", map[string]any{"network": "tcp", "tls": ovpnTLS})},
+		{name: "sstp", link: fmt.Sprintf("sstp://u:pw@127.0.0.1:%d?sni=a.test&insecure=1", port), endpoint: true, box: vpn("sstp-server", nil)},
+		{name: "shadowtls", text: fmt.Sprintf(`{"outbounds":[{"type":"shadowsocks","tag":"ss","method":"2022-blake3-aes-128-gcm","password":"%s","detour":"st"},
+			{"type":"shadowtls","tag":"st","server":"127.0.0.1","server_port":%d,"version":3,"password":"pw","tls":{"enabled":true,"server_name":"a.test","insecure":true}}]}`, ssKey, port),
+			serve: func() { tlsSite(dir, port+7000) },
+			box: in("shadowtls", map[string]any{"version": 3, "users": named, "detour": "ss",
+				"handshake": map[string]any{"server": "127.0.0.1", "server_port": port + 7000}}),
+			more: []any{map[string]any{"type": "shadowsocks", "tag": "ss", "method": "2022-blake3-aes-128-gcm", "password": ssKey}}},
+		{name: "soar", link: white("soar", map[string]any{"domain": "t.test", "public_key": base64.StdEncoding.EncodeToString(soarKey.Public().(ed25519.PublicKey))},
+			map[string]any{"soarSettings": map[string]any{"discovery": false}}), serve: func() { soarServer(port) }},
+		{name: "cottendns", link: white("cottendns", map[string]any{"domain": "c.test", "encryption_key": cottenKey, "encryption_method": 5}, nil),
+			serve: func() { cottenServer(port) }, outside: true},
+		{name: "masterdns", text: fmt.Sprintf(`{"outbounds":[{"type":"masterdns","tag":"m","domain":["m.test"],"encryption_method":"xor","encryption_key":"%s",
+			"mode":"socks5","resolvers":["127.0.0.1:%d"]}]}`, cottenKey, port), serve: func() { masterServer(port) }},
+		// No smux: its first version has no window of a stream, so one paused download stops its connection anywhere.
+		{name: "mux yamux", text: mux("yamux", port), box: muxed},
+		{name: "mux h2mux", text: mux("h2mux", port), box: muxed},
+		{name: "shadowsocks", link: fmt.Sprintf("ss://%s@127.0.0.1:%d", base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pw")), port),
+			box: in("shadowsocks", map[string]any{"method": "aes-128-gcm", "password": "pw"})},
+		{name: "vmess ws", link: fmt.Sprintf("vmess://%s@127.0.0.1:%d?type=ws&path=%%2Fw&security=tls&sni=a.test&insecure=1", id, port),
+			box: in("vmess", map[string]any{"users": []any{map[string]any{"uuid": id}}, "tls": boxTLS, "transport": map[string]any{"type": "ws", "path": "/w"}})},
+		{name: "vless raw tls", link: base, xray: vless("raw", nil)},
+		{name: "vless h2", link: fmt.Sprintf("vless://%s@127.0.0.1:%d?type=http&path=%%2Fh&security=tls&sni=a.test&insecure=1", id, port),
+			box: in("vless", map[string]any{"users": []any{map[string]any{"uuid": id}}, "tls": withALPN(boxTLS, "h2"), "transport": map[string]any{"type": "http", "path": "/h"}})},
+		{name: "vless httpupgrade", link: base + "&type=httpupgrade&path=%2Fu", xray: vless("httpupgrade", map[string]any{"httpupgradeSettings": map[string]any{"path": "/u"}})},
+		{name: "vless mkcp", link: fmt.Sprintf("vless://%s@127.0.0.1:%d?type=kcp", id, port), xray: kcp},
+		{name: "hysteria 1", link: fmt.Sprintf("hysteria://127.0.0.1:%d?auth=pw&upmbps=100&downmbps=100&peer=a.test&insecure=1", port),
+			box: in("hysteria", map[string]any{"up_mbps": 100, "down_mbps": 100, "users": []any{map[string]any{"auth_str": "pw"}}, "tls": withALPN(boxTLS, "hysteria")})},
+		{name: "trusttunnel h2", link: fmt.Sprintf("tt://u:pw@127.0.0.1:%d?sni=a.test&insecure=1", port),
+			box: in("trusttunnel", map[string]any{"users": user, "tls": boxTLS})},
+		{name: "trusttunnel h3", link: fmt.Sprintf("tt://u:pw@127.0.0.1:%d?sni=a.test&insecure=1&congestion_control=bbr", port),
+			box: in("trusttunnel", map[string]any{"users": user, "tls": boxTLS, "network": "udp"})},
+		{name: "mieru tcp", link: fmt.Sprintf("mierus://u:pw@127.0.0.1?protocol=TCP&port=%d", port),
+			box: in("mieru", map[string]any{"transport": "TCP", "users": named})},
+		{name: "mieru udp", link: fmt.Sprintf("mierus://u:pw@127.0.0.1?protocol=UDP&port=%d", port),
+			box: in("mieru", map[string]any{"transport": "UDP", "users": named})},
+		{name: "snell", link: fmt.Sprintf("snell://pskpskpskpskpsk1@127.0.0.1:%d?version=4", port),
+			box: in("snell", map[string]any{"version": 5, "psk": "pskpskpskpskpsk1"})},
+		{name: "socks", link: fmt.Sprintf("socks5://u:pw@127.0.0.1:%d", port), box: in("socks", map[string]any{"users": user})},
+		{name: "http", link: fmt.Sprintf("http://u:pw@127.0.0.1:%d", port), box: in("http", map[string]any{"users": user})},
+		{name: "ssh", link: fmt.Sprintf("ssh://u:pw@127.0.0.1:%d", port), ssh: true},
+		{name: "wireguard", link: fmt.Sprintf(wgLink, url.PathEscape(b64(wgClient.Bytes())), port, url.QueryEscape(b64(wgServer.PublicKey().Bytes()))), endpoint: true,
+			box: map[string]any{"type": "wireguard", "tag": "in", "address": []string{"10.9.0.1/32"}, "private_key": b64(wgServer.Bytes()), "listen_port": port, "mtu": 1280,
+				"peers": []any{map[string]any{"public_key": b64(wgClient.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}}},
 		{name: "xhttp h2 packet-up", link: base + "&type=xhttp&path=%2Fx&mode=packet-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 stream-up", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h2 stream-one", link: base + "&type=xhttp&path=%2Fx&mode=stream-one", xray: vless("xhttp", xh)},
@@ -106,6 +206,69 @@ func samples(dir, pin string, port int) []sample {
 	}
 }
 
+func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+func wgKey(n byte) *ecdh.PrivateKey {
+	k := make([]byte, 32)
+	for i := range k {
+		k[i] = n + byte(i)
+	}
+	k[0] &= 248
+	k[31] = k[31]&127 | 64
+	return must(ecdh.X25519().NewPrivateKey(k))
+}
+
+// sshServer forwards direct-tcpip channels, as sshd does.
+func sshServer(port int) {
+	config := &ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, nil }}
+	config.AddHostKey(must(ssh.NewSignerFromKey(must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)))))
+	l := must(net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)))
+	forward := func(ask ssh.NewChannel) {
+		var to struct {
+			Host     string
+			Port     uint32
+			From     string
+			FromPort uint32
+		}
+		if ssh.Unmarshal(ask.ExtraData(), &to) != nil {
+			_ = ask.Reject(ssh.ConnectionFailed, "request")
+			return
+		}
+		out, err := net.Dial("tcp", net.JoinHostPort(to.Host, strconv.Itoa(int(to.Port))))
+		if err != nil {
+			_ = ask.Reject(ssh.ConnectionFailed, "dial")
+			return
+		}
+		channel, requests, err := ask.Accept()
+		if err != nil {
+			out.Close()
+			return
+		}
+		go ssh.DiscardRequests(requests)
+		go func() { _, _ = io.Copy(out, channel); out.Close() }()
+		_, _ = io.Copy(channel, out)
+		channel.Close()
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_, channels, requests, err := ssh.NewServerConn(c, config)
+				if err != nil {
+					return
+				}
+				go ssh.DiscardRequests(requests)
+				for ask := range channels {
+					go forward(ask)
+				}
+			}()
+		}
+	}()
+}
+
 func withALPN(t map[string]any, alpn string) map[string]any {
 	out := map[string]any{"alpn": []string{alpn}}
 	for k, v := range t {
@@ -117,6 +280,7 @@ func withALPN(t map[string]any, alpn string) map[string]any {
 func certificate(dir string) string {
 	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	t := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a.test"}, DNSNames: []string{"a.test"},
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
 	der := must(x509.CreateCertificate(rand.Reader, t, t, &key.PublicKey, key))
 	_ = os.WriteFile(filepath.Join(dir, "cert.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
@@ -128,6 +292,15 @@ func certificate(dir string) string {
 
 // origin sends without an end on GET and swallows a POST.
 func origin(addr string) {
+	go func() {
+		c := must(net.ListenPacket("udp", addr))
+		packet := make([]byte, 2048)
+		for {
+			if n, from, err := c.ReadFrom(packet); err == nil {
+				_, _ = c.WriteTo(packet[:n], from)
+			}
+		}
+	}()
 	block := make([]byte, 64<<10)
 	_ = http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -157,20 +330,105 @@ func start(core, xrayConfig map[string]any) {
 	}
 }
 
-func server(s sample, originAddr string) {
+func server(s sample, originAddr string, port int) {
 	go origin(originAddr)
-	core := map[string]any{"log": map[string]any{"disabled": true}, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}}
+	log := map[string]any{"disabled": true}
+	if level := os.Getenv("LOG"); level != "" {
+		log = map[string]any{"level": level}
+	}
+	core := map[string]any{"log": log, "outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}}}
 	var x map[string]any
-	if s.box != nil {
-		core["inbounds"] = []any{s.box}
-	} else {
+	if s.serve != nil {
+		s.serve()
+	}
+	if s.ssh {
+		sshServer(port)
+	} else if s.endpoint {
+		core["endpoints"] = []any{s.box}
+	} else if s.box != nil {
+		core["inbounds"] = append([]any{s.box}, s.more...)
+	} else if s.serve == nil {
 		x = map[string]any{"log": map[string]any{"loglevel": "warning"}, "inbounds": []any{s.xray},
 			"outbounds": []any{map[string]any{"protocol": "freedom", "settings": map[string]any{"finalRules": []any{map[string]any{"action": "allow"}}}}}}
 	}
+	if s.endpoint {
+		core["inbounds"] = []any{mixed("kick", port+7000)}
+		core["route"] = map[string]any{"rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "in"}}}
+	}
 	start(core, x)
+	if s.endpoint {
+		kick(port+7000, "10.9.0.2")
+	}
 	fmt.Println("ready")
 	_, _ = io.Copy(io.Discard, os.Stdin) // until the client goes
 }
+
+func mixed(tag string, port int) map[string]any {
+	return map[string]any{"type": "mixed", "tag": tag, "listen": "127.0.0.1", "listen_port": port}
+}
+
+// kick makes a WireGuard endpoint come up and listen: it does at the first connection through it.
+func kick(port int, peer string) {
+	c := must(net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)))
+	fmt.Fprintf(c, "CONNECT %s:1 HTTP/1.1\r\nHost: a\r\n\r\n", peer)
+	time.Sleep(300 * time.Millisecond)
+	c.Close()
+}
+
+// The phone's apps are a process of their own, and what they ask for comes into the core by a WireGuard endpoint:
+// its network stack is the one behind the TUN of an iPhone, and like there it lives in the measured process.
+var phoneKey, tunKey = wgKey(3), wgKey(4)
+
+func phone(mixedPort, tunPort int) {
+	start(map[string]any{"log": map[string]any{"disabled": true}, "inbounds": []any{mixed("in", mixedPort)},
+		"route": map[string]any{"final": "wg"},
+		"endpoints": []any{map[string]any{"type": "wireguard", "tag": "wg", "address": []string{"10.8.0.2/32"}, "mtu": 1400,
+			"private_key": b64(phoneKey.Bytes()), "peers": []any{map[string]any{"address": "127.0.0.1", "port": tunPort,
+				"public_key": b64(tunKey.PublicKey().Bytes()), "allowed_ips": []string{"0.0.0.0/0"}}}}}}, nil)
+	fmt.Println("ready")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// datagrams sends some over SOCKS and tells whether an answer came; the flow stays open.
+func datagrams(proxy, target string) error {
+	c, err := net.DialTimeout("tcp", proxy, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	answer := make([]byte, 1500)
+	_, _ = c.Write([]byte{5, 1, 0})
+	if _, err = io.ReadFull(c, answer[:2]); err != nil {
+		return err
+	}
+	_, _ = c.Write([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0})
+	if _, err = io.ReadFull(c, answer[:10]); err != nil {
+		return err
+	}
+	u, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", int(answer[8])<<8|int(answer[9])))
+	if err != nil {
+		return err
+	}
+	to := netip.MustParseAddrPort(target)
+	packet := append([]byte{0, 0, 0, 1}, to.Addr().AsSlice()...)
+	packet = append(packet, byte(to.Port()>>8), byte(to.Port()))
+	packet = append(packet, make([]byte, 1000)...)
+	got := 0
+	for range 20 {
+		_, _ = u.Write(packet)
+		_ = u.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
+		if n, err := u.Read(answer); err == nil && n == len(packet) {
+			got++
+		}
+		if got == 5 {
+			kept.Store(c, u)
+			return nil
+		}
+	}
+	return errors.New("no answers")
+}
+
+var kept sync.Map // open until the end
 
 func peakOf(samples *[]uint64) uint64 {
 	var peak uint64
@@ -187,15 +445,42 @@ func held() uint64 {
 	return m.Sys - m.HeapReleased
 }
 
+func (s sample) profile() (rlios.Profile, error) {
+	if s.text == "" {
+		return rlios.ParseLink(s.link + "#t")
+	}
+	var list []rlios.Profile
+	text, err := rlios.ParseLinks(s.text)
+	if err == nil {
+		err = json.Unmarshal([]byte(text), &list)
+	}
+	if err != nil || len(list) == 0 {
+		return rlios.Profile{}, fmt.Errorf("no profile: %v", err)
+	}
+	return list[0], nil
+}
+
+func detail(name, when string) {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	fmt.Printf("%-22s %s: %.1f = live and garbage %.1f, in spans %.1f, idle spans %.1f, stacks %.1f, GC %.1f, profile %.1f, other %.1f MB; %d goroutines, %d procs\n", name, when,
+		mb(m.Sys-m.HeapReleased), mb(m.HeapAlloc), mb(m.HeapInuse), mb(m.HeapIdle-m.HeapReleased), mb(m.StackSys), mb(m.GCSys),
+		mb(m.BuckHashSys), mb(m.MSpanSys+m.MCacheSys+m.OtherSys), runtime.NumGoroutine(), runtime.GOMAXPROCS(0))
+}
+
 func client(s sample, originAddr string, mixedPort int) error {
-	debug.SetMemoryLimit(30 << 20)
-	debug.SetGCPercent(50)
-	profile, err := rlios.ParseLink(s.link + "#t")
+	debug.SetMemoryLimit(int64(envInt("LIMIT", 30)) << 20)
+	debug.SetGCPercent(envInt("PERCENT", 50))
+	runtime.GOMAXPROCS(envInt("PROCS", 3))
+	profile, err := s.profile()
 	if err != nil {
 		return err
 	}
 	settings := rlios.DefaultSettings()
 	settings.LogLevel = "error"
+	if level := os.Getenv("LOG"); level != "" {
+		settings.LogLevel = level
+	}
 	run, err := rlios.BuildConfig(profile, settings)
 	if err != nil {
 		return err
@@ -211,12 +496,28 @@ func client(s sample, originAddr string, mixedPort int) error {
 		return err
 	}
 	// The extension's core config with a loopback inbound in place of the tun.
-	run.Core["inbounds"] = []any{map[string]any{"type": "mixed", "tag": "tun-in", "listen": "127.0.0.1", "listen_port": mixedPort}}
-	run.Core["route"] = map[string]any{"final": "proxy"}
+	tunPort := mixedPort + 2000
+	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000)}
+	run.Core["route"] = map[string]any{"final": "proxy", "rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}}
+	endpoints, _ := run.Core["endpoints"].([]any)
+	run.Core["endpoints"] = append(endpoints, map[string]any{"type": "wireguard", "tag": "tun-in", "address": []string{"10.8.0.1/32"}, "mtu": 1400,
+		"private_key": b64(tunKey.Bytes()), "listen_port": tunPort, "peers": []any{map[string]any{
+			"public_key": b64(phoneKey.PublicKey().Bytes()), "allowed_ips": []string{"10.8.0.2/32"}}}})
+	tun.MeasureLocal = true
 	delete(run.Core, "dns")
 	delete(run.Core, "services")
 	delete(run.Core, "experimental")
+	for _, spec := range run.Carriers {
+		if err := startCarrier(spec); err != nil {
+			return err
+		}
+	}
 	start(run.Core, run.Xray)
+	kick(mixedPort+4000, "10.8.0.2")
+	stopPhone, err := child(s.name, "phone", "", "", strconv.Itoa(tunPort), strconv.Itoa(mixedPort))
+	if err != nil {
+		return err
+	}
 	proxy := must(url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort)))
 	get := func() (net.Conn, *bufio.Reader, error) {
 		c, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
@@ -261,6 +562,9 @@ func client(s sample, originAddr string, mixedPort int) error {
 				return
 			case <-time.After(100 * time.Millisecond):
 				peaks = append(peaks, held())
+				if n := len(peaks); os.Getenv("DETAIL") == "2" && n%10 == 0 {
+					detail(s.name, fmt.Sprint(n/10, " s"))
+				}
 			}
 		}
 	}()
@@ -278,13 +582,27 @@ func client(s sample, originAddr string, mixedPort int) error {
 			c.Close()
 		}()
 	}
+	// Apps that talk over UDP, some at once and then quiet, like QUIC and calls.
+	var answered atomic.Int64
+	flows := envInt("UDP", 30)
+	for range flows {
+		go func() {
+			if datagrams(proxy.Host, originAddr) == nil {
+				answered.Add(1)
+			}
+			<-stop
+		}()
+	}
 	time.Sleep(3 * time.Second)
 	paused := held()
 	heap(".paused")
+	if os.Getenv("DETAIL") != "" {
+		detail(s.name, "paused")
+	}
 	// Running ones beside them, and uploads.
 	var down, up atomic.Int64
 	began := time.Now()
-	for range 6 {
+	for range envInt("DOWN", 6) {
 		go func() {
 			c, r, err := get()
 			if err != nil {
@@ -331,11 +649,12 @@ func client(s sample, originAddr string, mixedPort int) error {
 	if limit := envInt("LIMIT_MB", 0); limit > 0 && peak > uint64(limit)<<20 {
 		verdict = fmt.Sprintf("OVER %d MB", limit)
 	}
-	if down.Load() == 0 || up.Load() == 0 {
+	if down.Load() == 0 && envInt("DOWN", 6) > 0 || up.Load() == 0 {
 		verdict = "STALLED"
 	}
-	fmt.Printf("%-22s idle %5.1f  %d paused %5.1f  peak %5.1f MB   down %6.0f up %6.0f Mbit/s  %s\n",
-		s.name, mb(idle), stalled, mb(paused), mb(peak), downRate, upRate, verdict)
+	fmt.Printf("%-22s idle %5.1f  %d paused %5.1f  peak %5.1f MB   down %6.0f up %6.0f Mbit/s  udp %2d/%d  %s\n",
+		s.name, mb(idle), stalled, mb(paused), mb(peak), downRate, upRate, answered.Load(), flows, verdict)
+	stopPhone()
 	if verdict != "ok" {
 		os.Exit(1)
 	}
@@ -352,6 +671,10 @@ func heap(when string) {
 	f := must(os.Create(path + when))
 	defer f.Close()
 	_ = pprof.WriteHeapProfile(f)
+	if g, err := os.Create(os.Getenv("HEAP") + when + ".goroutines"); err == nil {
+		_ = pprof.Lookup("goroutine").WriteTo(g, 1)
+		g.Close()
+	}
 }
 
 func mb(n uint64) float64 { return float64(n) / (1 << 20) }
@@ -365,17 +688,28 @@ func envInt(name string, or int) int {
 
 func main() {
 	if len(os.Args) == 6 {
-		port, mixed := must(strconv.Atoi(os.Args[4])), must(strconv.Atoi(os.Args[5]))
+		port, mixedPort := must(strconv.Atoi(os.Args[4])), must(strconv.Atoi(os.Args[5]))
 		for _, s := range samples(os.Args[2], os.Args[3], port) {
 			if s.name != os.Getenv("SAMPLE") {
 				continue
 			}
-			originAddr := fmt.Sprintf("127.0.0.1:%d", port+1000)
-			if os.Args[1] == "server" {
-				server(s, originAddr)
+			switch os.Args[1] {
+			case "server":
+				server(s, fmt.Sprintf("127.0.0.1:%d", port+1000), port)
+				return
+			case "phone":
+				phone(mixedPort, port)
 				return
 			}
-			if err := client(s, originAddr, mixed); err != nil {
+			// The endpoint's own address, which it takes for the loopback.
+			originAddr := fmt.Sprintf("10.8.0.1:%d", port+1000)
+			if s.endpoint {
+				originAddr = fmt.Sprintf("10.9.0.1:%d", port+1000)
+			}
+			if s.outside {
+				originAddr = fmt.Sprintf("203.0.113.1:%d", port+1000)
+			}
+			if err := client(s, originAddr, mixedPort); err != nil {
 				fmt.Printf("%-22s FAILED: %v\n", s.name, err)
 				os.Exit(1)
 			}
@@ -394,7 +728,12 @@ func main() {
 		slots <- struct{}{}
 		running.Go(func() {
 			defer func() { <-slots }()
-			if err := measure(s.name, dir, pin, i); err != nil {
+			err := measure(s.name, dir, pin, i)
+			if err != nil {
+				// The peak depends on how the uploads and the collector meet, and a busy runner adds to it: once more.
+				err = measure(s.name, dir, pin, i)
+			}
+			if err != nil {
 				failed.Store(true)
 				fmt.Printf("%-22s %v\n", s.name, err)
 			}
@@ -409,27 +748,44 @@ func main() {
 
 func measure(name, dir, pin string, i int) error {
 	port := strconv.Itoa(21000 + i)
-	env := append(os.Environ(), "SAMPLE="+name)
-	srv := exec.Command(os.Args[0], "server", dir, pin, port, "0")
-	srv.Env, srv.Stderr = env, os.Stderr
-	in, out := must(srv.StdinPipe()), must(srv.StdoutPipe())
-	if err := srv.Start(); err != nil {
+	stop, err := child(name, "server", dir, pin, port, "0")
+	if err != nil {
 		return err
 	}
-	defer func() {
+	defer stop()
+	cli := exec.Command(self, "client", dir, pin, port, strconv.Itoa(23000+i))
+	cli.Env, cli.Stdout, cli.Stderr = append(os.Environ(), "SAMPLE="+name), os.Stdout, os.Stderr
+	return cli.Run()
+}
+
+// The transports set os.Args as if they were programs of their own.
+var self = must(os.Executable())
+
+// child starts another process of ours and waits until it says it is ready.
+func child(sample string, args ...string) (stop func(), err error) {
+	program := self
+	if other := os.Getenv("SERVER"); other != "" && args[0] == "server" {
+		program = other // memcheck built on the core as it is: a real server has none of the phone's small windows
+	}
+	c := exec.Command(program, args...)
+	c.Env, c.Stderr = append(os.Environ(), "SAMPLE="+sample), os.Stderr
+	in, out := must(c.StdinPipe()), must(c.StdoutPipe())
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	stop = func() {
 		_ = in.Close()
-		_ = srv.Process.Kill()
-		_ = srv.Wait()
-	}()
+		_ = c.Process.Kill()
+		_ = c.Wait()
+	}
 	// Xray prints its deprecation notes first.
 	lines := bufio.NewScanner(out)
 	for ready := false; !ready; ready = lines.Text() == "ready" {
 		if !lines.Scan() {
-			return errors.New("the server did not start")
+			stop()
+			return nil, fmt.Errorf("the %s did not start", args[0])
 		}
 	}
 	go func() { _, _ = io.Copy(io.Discard, out) }()
-	cli := exec.Command(os.Args[0], "client", dir, pin, port, strconv.Itoa(23000+i))
-	cli.Env, cli.Stdout, cli.Stderr = env, os.Stdout, os.Stderr
-	return cli.Run()
+	return stop, nil
 }

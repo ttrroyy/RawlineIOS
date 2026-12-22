@@ -1045,6 +1045,9 @@ func parseWireGuard(link string) (Profile, error) {
 	if mtu, _ := strconv.Atoi(q.Get("mtu")); mtu > 0 {
 		out["mtu"] = mtu
 	}
+	if dns := splitList(strings.ReplaceAll(q.Get("dns"), " ", "")); len(dns) > 0 {
+		out["dns"] = dns // tunnelResolvers
+	}
 	// AmneziaWG parameters (the throneproj sing-box fork's amnezia_wg block).
 	awg := map[string]any{}
 	for _, k := range []string{"jc", "jmin", "jmax", "s1", "s2", "s3", "s4"} {

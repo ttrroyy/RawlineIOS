@@ -341,6 +341,9 @@ func clashLink(p map[string]any) (string, error) {
 		if r := clashList(p, "reserved"); len(r) > 0 {
 			wq.Set("reserved", strings.Join(r, ","))
 		}
+		if dns := clashList(p, "dns"); len(dns) > 0 && truthy(clashString(p, "remote-dns-resolve")) {
+			wq.Set("dns", strings.Join(dns, ","))
+		}
 		if mtu := clashString(p, "mtu"); mtu != "" {
 			wq.Set("mtu", mtu)
 		}

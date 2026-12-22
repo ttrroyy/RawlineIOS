@@ -148,7 +148,7 @@ struct ImportAccountsIntent: AppIntent {
             return .result(dialog: dialog)
         }
         if profile.hasPrefix("AUTHORIZE:") {
-            let text = String(localized: "В Safari открылась страница выдачи доступа. Нажмите «Разрешить», затем на открывшейся странице снова «Поделиться» → «rawline_account».")
+            let text = String(localized: "В Safari открылась страница выдачи доступа. Нажмите «Разрешить», затем на открывшейся странице снова «Поделиться» → «rawline_account». Если вместо неё ошибка, тоже запустите «rawline_account» ещё раз.")
             AccountImportInbox.shared.tell(text, delay: 0.3)
             let dialog: IntentDialog = "\(text)"
             return .result(dialog: dialog)

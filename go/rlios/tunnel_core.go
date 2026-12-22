@@ -58,6 +58,10 @@ type HTTPProxy struct {
 // The extension's jetsam limit is ~50 MB; keep the Go heap well below it.
 const extensionMemoryLimit = 30 << 20
 
+// coreProcs: each processor of the Go runtime keeps pools of buffers of its own, 2 to 5 MB at the peak with an iPhone's
+// six. Three still carry hundreds of megabits.
+const coreProcs = 3
+
 type Tunnel struct {
 	host     TunnelHost
 	access   sync.Mutex
@@ -90,6 +94,7 @@ func NewTunnel(host TunnelHost, basePath, workingPath, tempPath string, debugLog
 	}
 	debug.SetMemoryLimit(extensionMemoryLimit)
 	debug.SetGCPercent(50)
+	runtime.GOMAXPROCS(min(runtime.NumCPU(), coreProcs))
 	if err := mobile.Setup(&mobile.SetupOptions{
 		BasePath: basePath, WorkingPath: workingPath, TempPath: tempPath, LogMaxLines: 2048, Debug: debugLog,
 	}); err != nil {

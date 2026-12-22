@@ -84,6 +84,14 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		// with others, or holds megabytes (patch_memory_ios.py). Each gets its own.
 		out["multiplexing"] = "MULTIPLEXING_OFF"
 	}
+	if out["type"] == "naive" && out["stream_receive_window"] == nil && out["connection_receive_window"] == nil && out["quic_session_receive_window"] == nil {
+		// Chromium's stack, outside the Go heap: by default two paused HTTP/2 downloads fill the connection's window
+		// and stop the rest, and QUIC holds up to 15 MB. The same limits as the core's own transports, 32 paused ones.
+		out["stream_receive_window"], out["connection_receive_window"] = "384 KB", "12 MB"
+	}
+	if out["type"] == "wireguard" {
+		delete(out, "dns") // the profile's own, not the core's: tunnelResolvers
+	}
 	if p.Endpoint {
 		s.endpoints = append(s.endpoints, out)
 	} else {

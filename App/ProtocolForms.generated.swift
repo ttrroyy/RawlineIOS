@@ -476,7 +476,7 @@ extension ProtocolForms {
             Section(title: "Настройки сервера", fields: [
                 Field(key: "peer.address", path: "peers.0.address", title: "Сервер", kind: .text),
                 Field(key: "peer.port", path: "peers.0.port", title: "Удаленный порт", kind: .number),
-                Field(key: "dns", path: "dns", title: "DNS", kind: .text),
+                Field(key: "dns", path: "dns", title: "DNS", kind: .list),
                 Field(key: "address", path: "address", title: "Частный адрес", kind: .list),
                 Field(key: "private_key", path: "private_key", title: "Закрытый ключ", kind: .secret),
                 Field(key: "peer.public_key", path: "peers.0.public_key", title: "Открытый ключ сервера", kind: .text),

@@ -83,7 +83,7 @@ var awgTextKeys = map[string]string{"h1": "h1", "h2": "h2", "h3": "h3", "h4": "h
 func parseWGConf(text, name string) (Profile, error) {
 	section, target := "", ""
 	peers := 0
-	var addresses, allowed []string
+	var addresses, allowed, dns []string
 	privateKey, mtu := "", 0
 	peer := map[string]any{}
 	awg := map[string]any{}
@@ -127,6 +127,8 @@ func parseWGConf(text, name string) (Profile, error) {
 			privateKey = value
 		case key == "address":
 			addresses = append(addresses, splitList(strings.ReplaceAll(value, " ", ""))...)
+		case key == "dns":
+			dns = append(dns, splitList(strings.ReplaceAll(value, " ", ""))...)
 		case key == "mtu":
 			mtu, _ = strconv.Atoi(value)
 		case key == "publickey":
@@ -188,6 +190,9 @@ func parseWGConf(text, name string) (Profile, error) {
 		mtu = 1280 // the Android WireGuard fallback
 	}
 	out := map[string]any{"type": "wireguard", "address": good, "private_key": privateKey, "peers": []any{peer}, "mtu": mtu}
+	if len(dns) > 0 {
+		out["dns"] = dns // tunnelResolvers
+	}
 	typ := "wireguard"
 	if len(awg) > 0 {
 		out["amnezia_wg"] = awg

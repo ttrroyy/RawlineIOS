@@ -63,7 +63,7 @@ jobs:
           mkdir -p "$CORE_DIR/core/cmd/carriercheck"
           cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
           mkdir -p "$CORE_DIR/core/cmd/memcheck"
-          cp go/memcheck/main.go "$CORE_DIR/core/cmd/memcheck/"
+          cp go/memcheck/*.go "$CORE_DIR/core/cmd/memcheck/"
           echo "CORE_DIR=$CORE_DIR" >> "$GITHUB_ENV"
       - name: Check every sample link's config
         working-directory: ${{ env.CORE_DIR }}/core
@@ -78,7 +78,7 @@ jobs:
           LIMIT_MB: 50
           PARALLEL: 2
         run: |
-          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
+          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp -o "$RUNNER_TEMP/memcheck" ./cmd/memcheck
           "$RUNNER_TEMP/memcheck"
 
   core:

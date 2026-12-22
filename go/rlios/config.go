@@ -295,7 +295,12 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if err != nil {
 		return RunConfig{}, err
 	}
-	if throughXray {
+	resolvers := tunnelResolvers(profile)
+	if len(resolvers) > 0 {
+		if remoteDNS, err = dnsServer(tagDNSRemote, resolvers[0], tagProxy); err != nil {
+			return RunConfig{}, err
+		}
+	} else if throughXray {
 		remoteDNS = xrayDNSServer(remoteDNS)
 	}
 	directDNS, err := dnsServer(tagDNSDirect, settings.DirectDNS, "")
@@ -447,6 +452,9 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	dns := map[string]any{"servers": []any{remoteDNS, directDNS, bootstrapDNS}, "rules": dnsRules, "strategy": strategy}
 	dnsSets, err := applyDNSSettings(dns, settings, throughXray)
 	if err != nil {
+		return RunConfig{}, err
+	}
+	if err := orderResolvers(dns, resolvers); err != nil {
 		return RunConfig{}, err
 	}
 	for _, tag := range dnsSets {
