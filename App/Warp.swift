@@ -4,7 +4,7 @@ import SwiftUI
 /// WARP identities of their own (RawlineMobile's WarpProfiles): ordinary WireGuard and MASQUE profiles, for chains
 /// and as the target of routing rules.
 enum WarpProfiles {
-    static let modes: [(id: String, title: String)] = [("wireguard", "WireGuard"), ("amnezia", "AmneziaWG"), ("masque", "MASQUE")]
+    static let modes: [(id: String, title: String)] = [("wireguard", "WARP WireGuard"), ("amnezia", "WARP AmneziaWG"), ("masque", "WARP MASQUE")]
 
     /// Cloudflare's own key and address (the key up to its first slash, which JSON may escape).
     private static let marks = ["bmXOC+F1FxEMF9dyiK2H5", ".cloudflareclient.com"]
@@ -96,7 +96,7 @@ struct WarpView: View {
             }.mobileRow()
             Section {
                 TextField(WarpProfiles.nextName(list.map(\.name)), text: $name)
-                Picker("Режим", selection: $mode) {
+                Picker("Вид WARP", selection: $mode) {
                     ForEach(WarpProfiles.modes, id: \.id) { Text(verbatim: $0.title).tag($0.id) }
                 }
                 Picker("Группа", selection: $group) {
