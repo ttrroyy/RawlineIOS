@@ -31,14 +31,16 @@ func csqttLinkVersion(q url.Values) string {
 	return ""
 }
 
-// decryptCsqtt opens CSQTT 2.5.0's encrypted link payload: AES-256-GCM, key sha256("csqtt-chiper-key"), nonce first.
+const csqttShareKey = "csqtt-chiper-key"
+
+// decryptCsqtt opens CSQTT 2.5.0's encrypted link payload: AES-256-GCM, key sha256(csqttShareKey), nonce first.
 func decryptCsqtt(payload string) (string, bool) {
 	clean := strings.NewReplacer("\n", "", "\r", "", " ", "").Replace(strings.TrimSpace(payload))
 	raw, ok := decodeBase64(clean)
 	if !ok || len(raw) < 28 {
 		return "", false
 	}
-	key := sha256.Sum256([]byte("csqtt-chiper-key"))
+	key := sha256.Sum256([]byte(csqttShareKey))
 	block, _ := aes.NewCipher(key[:])
 	gcm, _ := cipher.NewGCM(block)
 	plain, err := gcm.Open(nil, []byte(raw[:12]), []byte(raw[12:]), nil)
@@ -46,6 +48,37 @@ func decryptCsqtt(payload string) (string, bool) {
 		return "", false
 	}
 	return string(plain), true
+}
+
+// csqttVersionedLink is a CSQTT link that names the server's version: without it whoever imports the link takes the
+// version chosen as their own default. Its form, encrypted or not, stays.
+func csqttVersionedLink(p Profile) string {
+	version := str(p.Carrier["csqtt_version"])
+	if csqttVariants[version] == "" {
+		return p.Link
+	}
+	link := changeLinkQuery(p.Link, func(query string) string {
+		q, _ := url.ParseQuery(strings.ReplaceAll(strings.ReplaceAll(query, "&amp;", "&"), ";", "&"))
+		if csqttLinkVersion(q) == version {
+			return query
+		}
+		return setLinkParam(query, "csqtt_version", version)
+	})
+	if link == "" { // csqtt://password@host:port
+		u, err := url.Parse(strings.TrimSpace(p.Link))
+		if err != nil || u.User == nil {
+			return p.Link
+		}
+		enc := func(v string) string { return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") }
+		link = "csqtt://connect?v=2&host=" + enc(u.Hostname()) + "&peer=" + u.Port() + "&password=" + enc(str(p.Carrier["password"])) + "&csqtt_version=" + version
+		if u.Fragment != "" {
+			link += "#" + url.PathEscape(u.Fragment)
+		}
+	}
+	if again, err := ParseLink(link); err != nil || again.Carrier["csqtt_version"] != version || again.Carrier["peer"] != p.Carrier["peer"] {
+		return p.Link
+	}
+	return link
 }
 
 // parseCsqtt reads csqtt://<encrypted>, csqtt://connect?v=2&host=&peer=&password=&hashes=|token= and

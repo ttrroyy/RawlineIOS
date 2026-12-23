@@ -251,16 +251,100 @@ func TestWDTTPlusLinkParams(t *testing.T) {
 		text, _ := json.Marshal(p)
 		p = mustParse(t, ShareLink(string(text)))
 	}
-	// A new profile's link is as short as it was.
+	// Every setting goes by name, whatever it is, and an untouched import says what it runs with.
 	p = mustParse(t, base)
-	p.Link = ""
-	text, _ := json.Marshal(p)
-	if got := ShareLink(string(text)); got != base {
-		t.Errorf("%s\nwant %s", got, base)
+	full := base + "&workers=18&turn_sni=ya.ru&fingerprint=firefox&client_ids=6287487%2C8202606&tcp_only=0&rt_masque=0&rt_masque_server_bootstrap=0&vkcalls_preflight=1"
+	for _, link := range []string{"", p.Link} {
+		p.Link = link
+		text, _ := json.Marshal(p)
+		if got := ShareLink(string(text)); got != full {
+			t.Errorf("%s\nwant %s", got, full)
+		}
 	}
-	for _, bad := range []string{"&fingerprint=x", "&client_ids=a", "&turn_sni=a%20b", "&workers=x"} {
+	for _, bad := range []string{"&fingerprint=x", "&client_ids=a", "&turn_sni=a%20b", "&turn_sni=localhost", "&turn_sni=192.0.2.1", "&turn_sni=-a.example",
+		"&workers=x", "&tcp_only=yes", "&rt_masque=", "&vkcalls_preflight=2"} {
 		if _, err := ParseLink(base + bad); err == nil {
 			t.Error(bad)
+		}
+	}
+	for params, want := range map[string]int{"&workers=17": 18, "&workers=13": 9, "&workers=14": 18, "&workers=1": 9, "&workers=500": 108,
+		"&max_workers=27&workers=90": 27, "&max_workers=27": 27} {
+		if got := mustParse(t, base+params).Carrier["workers"]; got != want {
+			t.Errorf("%s: %v", params, got)
+		}
+	}
+	p = mustParse(t, base+"&fingerprint=&client_ids=&tcp_only=true&vkcalls_preflight=false&turn_sni=A.Example")
+	if c := p.Carrier; c["fingerprint"] != "firefox" || c["client_ids"] != "6287487,8202606" || c["tcp_only"] != true || c["vkcalls_preflight"] != false || c["turn_sni"] != "a.example" {
+		t.Errorf("%v", c)
+	}
+}
+
+// The importer's own default modes must not replace the sender's settings.
+func TestSharedRelayIgnoresOwnDefaults(t *testing.T) {
+	hash := strings.Repeat("a", 43)
+	plus := mustParse(t, "wdtt://connect?v=1&host=203.0.113.7&dtls=56000&wg=56001&local=9000&password=p&hashes=abc&name=n")
+	links := []string{"csqtt://connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&hashes=" + hash + "#n",
+		"csqtt://" + sealShare(csqttShareKey, "connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&hashes="+hash+"&name=n"),
+		"csqtt://p%2Bw@vpn.example.com:46000#n"}
+	var cs []Profile
+	for _, link := range links {
+		cs = append(cs, mustParse(t, link))
+	}
+	share := func(p Profile) string {
+		text, _ := json.Marshal(p)
+		return ShareLink(string(text))
+	}
+	out := share(plus)
+	var shared []string
+	for i := range cs {
+		cs[i].Link = links[i]
+		shared = append(shared, share(cs[i]))
+	}
+	if got := csqttVersionedLink(Profile{Link: links[0] + "", Carrier: map[string]any{}}); got != links[0] {
+		t.Error(got)
+	}
+	_ = SetRelayImportDefaults(`{"wdttplus":{"workers":36,"tcp_only":true,"fingerprint":"chrome","rt_masque":true,"vkcalls_preflight":false},"csqtt":{"csqtt_version":"2.6.0"}}`)
+	defer func() { _ = SetRelayImportDefaults("{}") }()
+	if mustParse(t, links[0]).Carrier["csqtt_version"] != "2.6.0" {
+		t.Fatal("the defaults are not in force")
+	}
+	c := mustParse(t, out).Carrier
+	if c["workers"] != 18 || c["tcp_only"] != false || c["fingerprint"] != "firefox" || c["rt_masque"] != false || c["vkcalls_preflight"] != true {
+		t.Errorf("%s: %v", out, c)
+	}
+	for i, link := range shared {
+		p := mustParse(t, link)
+		if p.Carrier["csqtt_version"] != "2.5.0" || p.Carrier["password"] != "p+w" || p.Name != "n" || p.Carrier["peer"] != "vpn.example.com:46000" {
+			t.Errorf("%s from %s: %+v", link, links[i], p)
+		}
+	}
+}
+
+// Every form of link takes the new name and keeps the rest.
+func TestShareAfterRenameEverywhere(t *testing.T) {
+	hash := strings.Repeat("a", 43)
+	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	links := []string{
+		"qwdtt://config?peer=203.0.113.7:56000&pass=pw&hashes=abc&name=old&mode=wg#old",
+		"csqtt://connect?v=2&host=vpn.example.com&peer=46000&password=pw&hashes=" + hash + "&name=old",
+		"csqtt://" + sealShare(csqttShareKey, "connect?v=2&host=vpn.example.com&peer=46000&password=pw&name=old&hashes="+hash),
+		"mrtt://" + mrttSeal("connect?v=2&host=203.0.113.5&peer=56000&password=pw1&name=old"),
+		"vmess://" + b64(`{"v":"2","ps":"old","add":"a.example","port":"443","id":"11111111-1111-4111-8111-111111111111","net":"tcp"}`),
+		"dnst://" + b64(`{"tag":"old","transport":{"type":"masterdns","domain":"s.example.com","mkey":"k","encryption":1},"backend":{"type":"socks"},"resolvers":["1.1.1.1"]}`),
+		"ssr://" + b64("192.0.2.1:443:origin:aes-256-cfb:plain:"+b64("pw")+"/?remarks="+b64("old")),
+		"trojan://p@a.example:443?sni=a.example#old",
+	}
+	for _, link := range formLinks(t) {
+		links = append(links, link)
+	}
+	for _, link := range links {
+		p := mustParse(t, link)
+		was := p
+		p.Link, p.Name = link, "Новое & имя+1"
+		text, _ := json.Marshal(p)
+		again, err := ParseText(ShareLink(string(text)))
+		if err != nil || len(again) != 1 || again[0].Name != p.Name || !sameServer(again[0], was) {
+			t.Errorf("%s %s: %+v %v", p.Type, ShareLink(string(text)), again, err)
 		}
 	}
 }

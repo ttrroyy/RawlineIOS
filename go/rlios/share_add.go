@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -47,6 +48,15 @@ func ShareLink(profileJSON string) string {
 	if json.Unmarshal([]byte(profileJSON), &p) != nil {
 		return ""
 	}
+	// Settings a link leaves out are the defaults of whoever imports it, so these two always name theirs.
+	if plus := strings.ToLower(p.Link); p.Type == "wdttplus" && p.Carrier != nil && (strings.HasPrefix(plus, "wdtt://connect?") || isAddLink(p.Link)) {
+		if link := wdttPlusLink(p); link != "" {
+			return link
+		}
+	}
+	if p.Type == "csqtt" && p.Carrier != nil && p.Link != "" {
+		p.Link = csqttVersionedLink(p)
+	}
 	if p.Link != "" {
 		if link := shareHTTPSProxy(p); link != "" {
 			return link
@@ -77,18 +87,116 @@ func addLink(out map[string]any) string {
 }
 
 // namedLink is the profile's link under the name it has now: a native transport keeps its link when only the name
-// was changed.
+// was changed. The name goes where the link has it: after "#", in a parameter, inside an encrypted payload or in JSON.
 func namedLink(p Profile) string {
 	was, err := ParseLink(p.Link)
 	if err != nil || was.Name == p.Name || p.Name == "" {
 		return p.Link
 	}
 	body, _, _ := strings.Cut(p.Link, "#")
-	link := body + "#" + url.PathEscape(p.Name)
-	if again, err := ParseLink(link); err == nil && again.Name == p.Name && again.Type == was.Type {
-		return link
+	named := body + "#" + url.PathEscape(p.Name)
+	rename := func(query string) string { return setLinkParam(query, "name", p.Name) }
+	links := []string{named, changeLinkQuery(named, rename), changeLinkQuery(body, rename), jsonNamed(body, p.Name)}
+	if was.Type == "olcrtc" {
+		start, _, _ := strings.Cut(p.Link, "$")
+		links = append(links, start+"$"+url.PathEscape(p.Name))
+	}
+	for _, link := range links {
+		if again, err := ParseLink(link); err == nil && again.Name == p.Name && sameServer(again, was) {
+			return link
+		}
+	}
+	if p.Outbound != nil && p.Carrier == nil && len(p.Members) == 0 {
+		out := toStored(p.Outbound)
+		out["tag"] = p.Name
+		return addLink(out)
 	}
 	return p.Link
+}
+
+// sameServer: two readings differ in the name alone (a device id is made anew each time).
+func sameServer(a, b Profile) bool {
+	settings := func(p Profile) string {
+		carrier := copyMap(p.Carrier)
+		delete(carrier, "device_id")
+		text, _ := json.Marshal([]any{p.Type, p.Outbound, p.Xray, carrier})
+		return string(text)
+	}
+	return settings(a) == settings(b)
+}
+
+// changeLinkQuery passes the link's parameters through change, inside MRTT's and CSQTT's encrypted payloads too. Empty
+// for a link without parameters.
+func changeLinkQuery(link string, change func(string) string) string {
+	link = strings.TrimSpace(link)
+	scheme, rest, _ := strings.Cut(link, "://")
+	body, fragment, named := strings.Cut(rest, "#")
+	seal := func(string) string { return "" }
+	plain, sealed := "", false
+	switch strings.ToLower(scheme) {
+	case "mrtt":
+		text, err := mrttDecrypt(body)
+		plain, sealed, seal = text, err == nil, mrttSeal
+	case "csqtt":
+		plain, sealed = decryptCsqtt(body)
+		seal = func(text string) string { return sealShare(csqttShareKey, text) }
+	}
+	out := ""
+	if sealed {
+		at := 0
+		if i := strings.Index(plain, "connect?"); i >= 0 {
+			at = i + len("connect?")
+		}
+		out = scheme + "://" + seal(plain[:at]+change(plain[at:]))
+	} else if path, query, ok := strings.Cut(body, "?"); ok {
+		out = scheme + "://" + path + "?" + change(query)
+	} else {
+		return ""
+	}
+	if named {
+		out += "#" + fragment
+	}
+	return out
+}
+
+// setLinkParam sets one parameter of a query and leaves the others as they are written.
+func setLinkParam(query, key, value string) string {
+	param := key + "=" + strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+	if at := regexp.MustCompile(`(?:^|[&;])(` + key + `=[^&;]*)`).FindStringSubmatchIndex(query); at != nil {
+		return query[:at[2]] + param + query[at[3]:]
+	}
+	if query == "" {
+		return param
+	}
+	return query + "&" + param
+}
+
+// jsonNamed renames a link that is base64 of JSON with the name inside.
+func jsonNamed(body, name string) string {
+	scheme, payload, _ := strings.Cut(body, "://")
+	text, ok := decodeBase64(payload)
+	var v map[string]any
+	numbers := json.NewDecoder(strings.NewReader(text))
+	numbers.UseNumber()
+	if !ok || numbers.Decode(&v) != nil {
+		return ""
+	}
+	if profile, ok := v["profile"].(map[string]any); ok {
+		profile["name"] = name
+	} else if key := map[string]string{"vmess": "ps", "dnst": "tag"}[strings.ToLower(scheme)]; key != "" {
+		v[key] = name
+	} else {
+		v["name"] = name
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	encoding := base64.RawURLEncoding // the alphabet the link came in
+	if strings.EqualFold(scheme, "vmess") || strings.ContainsAny(payload, "+/=") {
+		encoding = base64.StdEncoding
+	}
+	return scheme + "://" + encoding.EncodeToString(out)
 }
 
 // ownProfile reads what this app copies as a profile's JSON (Profile itself). A whole config comes in by its own way
