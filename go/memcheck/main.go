@@ -360,6 +360,15 @@ func server(s sample, originAddr string, port int) {
 	start(core, x)
 	if s.endpoint {
 		kick(port+7000, "10.9.0.2")
+	} else if warpToo {
+		// Cloudflare's side of the WARP behind the server.
+		start(map[string]any{"log": log, "inbounds": []any{mixed("kick", port+10000)},
+			"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
+			"route":     map[string]any{"rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "in"}}},
+			"endpoints": []any{map[string]any{"type": "wireguard", "tag": "in", "address": []string{"10.9.0.1/32"}, "private_key": b64(warpServer.Bytes()),
+				"listen_port": port + 9000, "mtu": 1280, "peers": []any{map[string]any{
+					"public_key": b64(warpClient.PublicKey().Bytes()), "allowed_ips": []string{"10.9.0.2/32"}}}}}}, nil)
+		kick(port+10000, "10.9.0.2")
 	}
 	fmt.Println("ready")
 	_, _ = io.Copy(io.Discard, os.Stdin) // until the client goes
@@ -447,6 +456,32 @@ func held() uint64 {
 	return m.Sys - m.HeapReleased
 }
 
+// WARP=1 measures every sample with WARP for all traffic behind it (the app's setting): WireGuard inside the server.
+var (
+	warpToo                = os.Getenv("WARP") != ""
+	warpServer, warpClient = wgKey(90), wgKey(130)
+)
+
+// warpProfile leads to the test's own WireGuard server. Its second peer, which nothing goes to, has Cloudflare's key:
+// by that the profile is known for a WARP. It goes once the config is made (onlyPeer): a real one has a single peer.
+func warpProfile(server string, port int) *rlios.Profile {
+	return &rlios.Profile{Name: "WARP", Type: "wireguard", Supported: true, Outbound: map[string]any{"type": "wireguard",
+		"address": []any{"10.9.0.2/32"}, "private_key": b64(warpClient.Bytes()), "mtu": 1280, "peers": []any{
+			map[string]any{"address": server, "port": port, "public_key": b64(warpServer.PublicKey().Bytes()), "allowed_ips": []any{"0.0.0.0/0"}},
+			map[string]any{"address": "127.0.0.1", "port": 9, "public_key": "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", "allowed_ips": []any{"10.77.0.1/32"}}}}}
+}
+
+func onlyPeer(core map[string]any) {
+	endpoints, _ := core["endpoints"].([]any)
+	for _, item := range endpoints {
+		if e, _ := item.(map[string]any); e["tag"] == "proxy" {
+			if peers, _ := e["peers"].([]any); len(peers) > 1 {
+				e["peers"] = peers[:1]
+			}
+		}
+	}
+}
+
 func (s sample) profile() (rlios.Profile, error) {
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")
@@ -483,6 +518,12 @@ func client(s sample, originAddr string, mixedPort int) error {
 	if level := os.Getenv("LOG"); level != "" {
 		settings.LogLevel = level
 	}
+	if warpToo && !s.endpoint {
+		settings.Warp = warpProfile("127.0.0.1", mixedPort-2000+9000)
+		if s.outside {
+			settings.Warp = warpProfile("203.0.113.1", mixedPort-2000+9000)
+		}
+	}
 	run, err := rlios.BuildConfig(profile, settings)
 	if err != nil {
 		return err
@@ -496,6 +537,9 @@ func client(s sample, originAddr string, mixedPort int) error {
 		return l.Addr().(*net.TCPAddr).Port, nil
 	}); err != nil {
 		return err
+	}
+	if warpToo {
+		onlyPeer(run.Core)
 	}
 	// The extension's core config with a loopback inbound in place of the tun.
 	tunPort := mixedPort + 2000
@@ -706,7 +750,7 @@ func main() {
 			}
 			// The endpoint's own address, which it takes for the loopback.
 			originAddr := fmt.Sprintf("10.8.0.1:%d", port+1000)
-			if s.endpoint {
+			if s.endpoint || warpToo {
 				originAddr = fmt.Sprintf("10.9.0.1:%d", port+1000)
 			}
 			if s.outside {

@@ -73,12 +73,50 @@ func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 
 // carriesTCPOnly: a server, or one of its hops or members, that carries no UDP.
 func carriesTCPOnly(p Profile) bool {
-	for _, m := range p.Members {
+	for i, m := range p.Members {
+		// ShadowTLS is a stream: what follows it brings UDP only when it wraps it in one.
+		if m.Outbound != nil && m.Outbound["type"] == "shadowtls" && i+1 < len(p.Members) && udpInStream(p.Members[i+1].Outbound) {
+			continue
+		}
 		if carriesTCPOnly(m) {
 			return true
 		}
 	}
-	return p.TCPOnly && p.Type != "aivpn" || p.Outbound != nil && (p.Outbound["type"] == "ssh" || p.Outbound["network"] == "tcp")
+	if p.TCPOnly && p.Type != "aivpn" {
+		return true
+	}
+	// Rawline's IsTcpOnlyTransport.
+	switch p.Type {
+	case "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar":
+		return true
+	}
+	switch p.Outbound["type"] {
+	case "ssh", "masterdns", "shadowtls":
+		return true
+	}
+	return p.Outbound["network"] == "tcp"
+}
+
+// udpInStream: the outbound sends UDP inside its TCP connection.
+func udpInStream(out map[string]any) bool {
+	for _, key := range []string{"udp_over_tcp", "multiplex"} {
+		switch v := out[key].(type) {
+		case bool:
+			if v {
+				return true
+			}
+		case map[string]any:
+			if on, _ := v["enabled"].(bool); on {
+				return true
+			}
+		}
+	}
+	// These carry it in the stream by themselves.
+	switch out["type"] {
+	case "vless", "vmess", "trojan", "anytls":
+		return true
+	}
+	return false
 }
 
 // visionWithQUIC lets Xray's Vision carry UDP to port 443, where MASQUE runs: plain Vision refuses it.

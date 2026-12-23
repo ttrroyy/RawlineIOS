@@ -245,3 +245,27 @@ func TestBundledRuleSets(t *testing.T) {
 	}
 	t.Fatal("no geoip-ru")
 }
+
+func TestTCPOnlyServersRefuseWireGuardWarp(t *testing.T) {
+	hop := func(out map[string]any) Profile { return Profile{Type: str(out["type"]), Supported: true, Outbound: out} }
+	tls, plain := hop(map[string]any{"type": "shadowtls"}), hop(map[string]any{"type": "shadowsocks"})
+	wrapped := hop(map[string]any{"type": "shadowsocks", "udp_over_tcp": map[string]any{"enabled": true}})
+	for _, c := range []struct {
+		name string
+		p    Profile
+		want bool
+	}{
+		{"soar", Profile{Type: "soar", Supported: true, Carrier: map[string]any{}}, true},
+		{"cottendns", Profile{Type: "cottendns", Supported: true, Carrier: map[string]any{}}, true},
+		{"masterdns", hop(map[string]any{"type": "masterdns"}), true},
+		{"shadowtls and shadowsocks", Profile{Type: "chain", Members: []Profile{tls, plain}}, true},
+		{"shadowtls and UDP over TCP", Profile{Type: "chain", Members: []Profile{tls, wrapped}}, false},
+		{"shadowtls and vless", Profile{Type: "chain", Members: []Profile{tls, hop(map[string]any{"type": "vless"})}}, false},
+		{"shadowsocks", plain, false},
+		{"aivpn", Profile{Type: "aivpn", TCPOnly: true}, false},
+	} {
+		if got := carriesTCPOnly(c.p); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
