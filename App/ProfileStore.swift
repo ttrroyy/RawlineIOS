@@ -277,7 +277,9 @@ final class ProfileStore: ObservableObject {
             let routing = headers.first { $0.key.caseInsensitiveCompare("routing") == .orderedSame }?.value ?? ""
             var routeError: NSError?
             let route = RliosParseProviderRouteJSON(routing, text, &routeError)
-            var output = RliosParseLinks(text, &error)
+            // Its servers so far: a certificate check the user keeps on stays on.
+            let before = db.profiles.filter { $0.group == sub.id.uuidString }.map(\.json).joined(separator: ",")
+            var output = RliosParseSubscription(text, "[" + before + "]", &error)
             if let error { throw error }
             if sub.ignoreFilters != true, !(sub.include ?? "").isEmpty || !(sub.exclude ?? "").isEmpty {
                 output = RliosFilterProfiles(output, sub.include ?? "", sub.exclude ?? "", &error)

@@ -48,6 +48,9 @@ func ShareLink(profileJSON string) string {
 		return ""
 	}
 	if p.Link != "" {
+		if link := shareHTTPSProxy(p); link != "" {
+			return link
+		}
 		return namedLink(p)
 	}
 	if p.Type == "wdttplus" && p.Carrier != nil {

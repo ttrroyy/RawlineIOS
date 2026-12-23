@@ -314,6 +314,9 @@ func clashLink(p map[string]any) (string, error) {
 			auth = url.UserPassword(u, clashString(p, "password")).String() + "@"
 		}
 		if scheme == "https" {
+			if !q.Has("allowInsecure") && net.ParseIP(strings.Trim(server, "[]")) != nil {
+				q.Set("allowInsecure", "0") // Clash checks the certificate against the address
+			}
 			return scheme + "://" + auth + host + "?" + queryString(q) + frag, nil
 		}
 		return scheme + "://" + auth + host + frag, nil

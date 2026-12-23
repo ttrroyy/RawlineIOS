@@ -44,6 +44,8 @@ type Profile struct {
 	Account string `json:"account,omitempty"`
 
 	needsAccount bool
+	// insecureAssumed: the import turned the certificate check off by itself (https_proxy_check.go).
+	insecureAssumed bool
 }
 
 // Schemes RawlineMobile imports that run through a native client process on Android. On iOS each
@@ -1039,7 +1041,11 @@ func parseHTTP(link, scheme string) (Profile, error) {
 		}
 		out["headers"] = headers
 	}
-	return Profile{Name: fragmentName(link, ""), Type: "http", Outbound: out}, nil
+	assumed := false
+	if !saysInsecure(q) {
+		out, assumed = assumedInsecure(out)
+	}
+	return Profile{Name: fragmentName(link, ""), Type: "http", Outbound: out, insecureAssumed: assumed}, nil
 }
 
 func parseWireGuard(link string) (Profile, error) {
@@ -1244,6 +1250,10 @@ func parseJSON(text string) ([]Profile, error) {
 		if _, own := obj["supported"].(bool); !ok || own {
 			continue
 		}
+		obj, assumed := assumedInsecure(obj)
+		if assumed {
+			obj[assumedKey] = true
+		}
 		if obj["protocol"] != nil && obj["type"] == nil {
 			items[i] = xrayFromStored(obj)
 		} else if stored, err := fromStored(obj); err != nil {
@@ -1262,12 +1272,14 @@ func parseJSON(text string) ([]Profile, error) {
 	server := func(obj map[string]any) Profile {
 		typ, own := str(obj["type"]), copyMap(obj)
 		delete(own, "tag")
+		assumed := own[assumedKey] == true
+		delete(own, assumedKey)
 		for k := range own {
 			if strings.EqualFold(k, "detour") {
 				delete(own, k)
 			}
 		}
-		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true}
+		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true, insecureAssumed: assumed}
 	}
 	for _, item := range items {
 		obj, ok := item.(map[string]any)
