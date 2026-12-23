@@ -90,6 +90,13 @@ func carriesTCPOnly(p Profile) bool {
 	case "ssh", "masterdns", "shadowtls", "http":
 		return true
 	}
+	// The core's own limit, whatever the transport below: such an outbound refuses UDP. A word or a list.
+	switch network := p.Outbound["network"].(type) {
+	case []any:
+		return len(network) == 1 && network[0] == "tcp"
+	case []string:
+		return len(network) == 1 && network[0] == "tcp"
+	}
 	return p.Outbound["network"] == "tcp"
 }
 
@@ -133,14 +140,14 @@ func udpInStream(p Profile) bool {
 		}
 	}
 	switch p.Outbound["type"] {
-	case "vless", "vmess", "trojan", "anytls":
-		transport, _ := p.Outbound["transport"].(map[string]any)
-		return transport["type"] != "quic"
+	case "vless", "vmess", "trojan", "anytls", "mieru", "trusttunnel":
+		return !runsOverUDP(p)
 	}
 	return false
 }
 
-// overTCP is the WARP for a server that carries no UDP: MASQUE over HTTP/2; WireGuard has no such way.
+// overTCP is the WARP for a server that carries no UDP: MASQUE over HTTP/2, even one set to HTTP/3 alone, which could
+// not connect there at all (Rawline does the same, for the connection only); WireGuard has no such way.
 func overTCP(warp Profile, server string) (Profile, error) {
 	if warp.Outbound["type"] != "masque" {
 		return warp, fmt.Errorf("WARP в режиме WireGuard работает по UDP, а «%s» передаёт только TCP: выберите WARP в режиме MASQUE", server)
@@ -152,7 +159,7 @@ func overTCP(warp Profile, server string) (Profile, error) {
 	return warp, nil
 }
 
-// chainWithWarp is a chain's servers with a WARP among them able to run over those before it.
+// chainWithWarp is a chain's servers, a WARP or a QUIC server among them able to run over those before it.
 func chainWithWarp(members []Profile) ([]Profile, error) {
 	members = append([]Profile(nil), members...)
 	for i := 1; i < len(members); i++ {
@@ -165,7 +172,10 @@ func chainWithWarp(members []Profile) ([]Profile, error) {
 				return nil, err
 			}
 			members[i] = warp
-		} else if members[i].Outbound["type"] == "masque" {
+		}
+	}
+	for i := 1; i < len(members); i++ {
+		if runsOverUDP(members[i]) {
 			for j := range i {
 				members[j] = visionWithQUIC(members[j])
 			}
@@ -174,7 +184,26 @@ func chainWithWarp(members []Profile) ([]Profile, error) {
 	return members, nil
 }
 
-// visionWithQUIC lets Xray's Vision carry UDP to port 443, where MASQUE runs: plain Vision refuses it.
+// runsOverUDP: the server itself is reached by UDP, which is QUIC to port 443 for most.
+func runsOverUDP(p Profile) bool {
+	if p.Xray != nil {
+		return !udpInStream(p) && str(p.Xray["protocol"]) != "shadowsocks" && str(p.Xray["protocol"]) != "socks" && str(p.Xray["protocol"]) != "http"
+	}
+	out := p.Outbound
+	transport, _ := out["transport"].(map[string]any)
+	if out["quic"] == true || strings.EqualFold(str(out["transport"]), "udp") || transport["type"] == "quic" {
+		return true
+	}
+	switch out["type"] {
+	case "masque":
+		return out["http_version"] != 2
+	case "masque-client", "hysteria", "hysteria2", "tuic", "juicity":
+		return true
+	}
+	return false
+}
+
+// visionWithQUIC lets Xray's Vision carry UDP to port 443, where QUIC runs: plain Vision refuses it.
 func visionWithQUIC(p Profile) Profile {
 	if len(p.Members) > 0 {
 		members := make([]Profile, len(p.Members))

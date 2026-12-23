@@ -443,8 +443,8 @@ def netstacks(core: Path):
 def openconnect(core: Path):
     """Not about memory: pion/dtls 3.1.14 passes over a stored session without the data it was authenticated with, and
     AnyConnect's older DTLS (Cisco ASA) is such a session: its number and secret come over the TLS connection. The
-    server's certificate was checked there; here it proves itself with the secret, and connectInjectedResume refuses
-    a handshake that did not resume this very session."""
+    server's certificate was checked there; here it proves itself with the secret. A server that starts a full handshake
+    instead has to show a certificate, and any is refused."""
     client = own_copy(core, "github.com/sagernet/sing-openconnect") / "dtls_client.go"
     replace(client, "\ts.session = dtls.Session{\n\t\tID:     append([]byte(nil), session.ID...),\n"
                     "\t\tSecret: append([]byte(nil), session.Secret...),\n\t}\n\treturn nil\n", "\ts.session = session\n\treturn nil\n")
@@ -457,8 +457,12 @@ def openconnect(core: Path):
             "\t\tCipherSuiteID:    cipherSuite,\n\t\tPeerCertificates: [][]byte{{0}}, // there is none to show again\n"
             "\t\tPSKHash:          sha256.Sum256(c.negotiation.MasterSecret),\n\t}}\n")
     replace(client, "\t\tdtls.WithSessionStore(sessionStore),\n",
-            "\t\tdtls.WithSessionStore(sessionStore),\n\t\tdtls.WithInsecureSkipVerify(true),\n")
-    replace(client, "\t\"context\"\n", "\t\"context\"\n\t\"crypto/sha256\"\n")
+            "\t\tdtls.WithSessionStore(sessionStore),\n\t\tdtls.WithInsecureSkipVerify(true),\n"
+            "\t\tdtls.WithVerifyPeerCertificate(func(certificates [][]byte, _ [][]*x509.Certificate) error {\n"
+            "\t\t\tif len(certificates) != 1 || len(certificates[0]) != 1 {\n"
+            "\t\t\t\treturn E.New(\"DTLS server started a full handshake instead of resuming the session\")\n"
+            "\t\t\t}\n\t\t\treturn nil // the stored session's own mark\n\t\t}),\n")
+    replace(client, "\t\"crypto/tls\"\n", "\t\"crypto/sha256\"\n\t\"crypto/tls\"\n\t\"crypto/x509\"\n")
 
 
 def others(core: Path):

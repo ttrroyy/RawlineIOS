@@ -32,8 +32,14 @@ func TestFirstHopIsNeverDropped(t *testing.T) {
 		"sing-box direct":   {sing(`,{"type":"direct","tag":"front"}`), "", true},
 		"sing-box selector": {sing(`,{"type":"selector","tag":"front","outbounds":["x"]}`), "", false},
 		"sing-box missing":  {sing(``), "", false},
-		"clash server":      {clash("  - {name: front, type: trojan, server: b.example, port: 443, password: p}\n"), "front>exit", false},
-		"clash group":       {clash("proxy-groups:\n  - {name: front, type: select, proxies: [exit]}\n"), "", false},
+		"sing-box object": {strings.Replace(sing(`,{"type":"http","tag":"front","server":"b.example","server_port":80}`),
+			`"detour":"front"`, `"detour":{"tag":"front"}`, 1), "front>exit", false},
+		"sing-box object with more": {strings.Replace(sing(`,{"type":"http","tag":"front","server":"b.example","server_port":80}`),
+			`"detour":"front"`, `"detour":{"tag":"front","peer":"a"}`, 1), "", false},
+		"sing-box other case": {strings.Replace(sing(`,{"type":"http","tag":"front","server":"b.example","server_port":80}`),
+			`"detour"`, `"Detour"`, 1), "front>exit", false},
+		"clash server": {clash("  - {name: front, type: trojan, server: b.example, port: 443, password: p}\n"), "front>exit", false},
+		"clash group":  {clash("proxy-groups:\n  - {name: front, type: select, proxies: [exit]}\n"), "", false},
 	} {
 		var list []Profile
 		var err error

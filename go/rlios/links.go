@@ -935,6 +935,14 @@ func parseSocks(link, scheme string) (Profile, error) {
 // ErrSubscriptionURL marks an http(s) link with a path: a subscription to fetch, not a proxy.
 var ErrSubscriptionURL = errors.New("subscription URL")
 
+// proxyLinkKeys is what Rawline writes into the link of an HTTP proxy, besides tls_… and ech_…; any other key (a
+// token) means a subscription. The dial fields have no counterpart here.
+var proxyLinkKeys = map[string]bool{"path": true, "headers": true,
+	"security": true, "sni": true, "peer": true, "disable_sni": true, "alpn": true, "fp": true, "insecure": true,
+	"allowInsecure": true, "allow_insecure": true, "http_version": true, "disable_version_fallback": true, "cs": true, "pcs": true, "ech": true, "pbk": true, "sid": true,
+	"reuse_addr": true, "connect_timeout": true, "tcp_fast_open": true, "tcp_multi_path": true, "udp_fragment": true,
+	"quic_opener": true, "bind_interface": true, "inet4_bind_address": true, "inet6_bind_address": true}
+
 func parseHTTP(link, scheme string) (Profile, error) {
 	u, err := parseURL(link)
 	if err != nil {
@@ -943,10 +951,9 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	if (u.Path != "" && u.Path != "/") || u.Port() == "" {
 		return Profile{}, ErrSubscriptionURL
 	}
-	for k := range u.Query() {
-		switch k {
-		case "security", "sni", "peer", "alpn", "fp", "insecure", "allowInsecure", "allow_insecure", "pcs", "ech", "headers":
-		default:
+	q := u.Query()
+	for k := range q {
+		if !proxyLinkKeys[k] && !strings.HasPrefix(k, "tls_") && !strings.HasPrefix(k, "ech_") {
 			return Profile{}, ErrSubscriptionURL
 		}
 	}
@@ -972,11 +979,33 @@ func parseHTTP(link, scheme string) (Profile, error) {
 			out["password"] = pw
 		}
 	}
-	if scheme == "https" || linkSecurity(u.Query()) == "tls" {
-		out["tls"] = tlsOptions(u.Query(), server, true)
+	if scheme == "https" || linkSecurity(q) == "tls" {
+		out["tls"] = tlsOptions(q, server, true)
+	}
+	// As in a MASQUE link. A wrong value refuses it: "HTTP/3 only" must not turn into any version.
+	if q.Has("http_version") {
+		version, known := map[string]int{"0": 0, "1": 1, "2": 2, "3": 3}[q.Get("http_version")]
+		if !known {
+			return Profile{}, fmt.Errorf("bad http_version %q", q.Get("http_version"))
+		}
+		if version != 0 {
+			out["version"] = version
+		}
+	}
+	if q.Has("disable_version_fallback") {
+		off, err := linkSwitch(q, "disable_version_fallback")
+		if err != nil {
+			return Profile{}, err
+		}
+		if off {
+			out["disable_version_fallback"] = true
+		}
+	}
+	if path := q.Get("path"); path != "" {
+		out["path"] = path
 	}
 	// name,value,name,value: each part percent-encoded once more, so a comma inside one is %2C.
-	if parts := strings.Split(u.Query().Get("headers"), ","); len(parts) > 1 && len(parts)%2 == 0 {
+	if parts := strings.Split(q.Get("headers"), ","); len(parts) > 1 && len(parts)%2 == 0 {
 		headers := map[string]any{}
 		for i := 0; i < len(parts); i += 2 {
 			headers[unescape(parts[i])] = unescape(parts[i+1])
@@ -1190,7 +1219,11 @@ func parseJSON(text string) ([]Profile, error) {
 	server := func(obj map[string]any) Profile {
 		typ, own := str(obj["type"]), copyMap(obj)
 		delete(own, "tag")
-		delete(own, "detour")
+		for k := range own {
+			if strings.EqualFold(k, "detour") {
+				delete(own, k)
+			}
+		}
 		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true}
 	}
 	for _, item := range items {
@@ -1237,12 +1270,12 @@ func parseJSON(text string) ([]Profile, error) {
 		if !proxyTypes[typ] {
 			continue
 		}
-		profiles = append(profiles, throughFront(server(obj), str(obj["detour"]), func(tag string) (frontHop, bool) {
+		profiles = append(profiles, throughFront(server(obj), singBoxDetour(obj), func(tag string) (frontHop, bool) {
 			hop := byTag[tag]
 			if isPassThrough(str(hop["type"])) {
-				return frontHop{pass: true, next: str(hop["detour"])}, true
+				return frontHop{pass: true, next: singBoxDetour(hop)}, true
 			}
-			return frontHop{profile: server(hop), next: str(hop["detour"])}, proxyTypes[str(hop["type"])] && tag != str(obj["tag"])
+			return frontHop{profile: server(hop), next: singBoxDetour(hop)}, proxyTypes[str(hop["type"])] && tag != str(obj["tag"])
 		}))
 	}
 	if len(profiles) == 0 {

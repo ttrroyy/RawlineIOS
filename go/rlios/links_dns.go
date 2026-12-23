@@ -303,6 +303,18 @@ func nonEmptyMap(kv ...string) map[string]any {
 	return m
 }
 
+// linkSwitch reads an on/off parameter that must not be guessed.
+func linkSwitch(q url.Values, key string) (bool, error) {
+	switch v := q.Get(key); v {
+	case "true", "1":
+		return true, nil
+	case "false", "0":
+		return false, nil
+	default:
+		return false, fmt.Errorf("bad %s %q", key, v)
+	}
+}
+
 // parseMasque: masque://<private key>@host[:port]?publickey=&address=&mtu=&network=h2|h3 — a WARP
 // MASQUE endpoint.
 func parseMasque(link string) (Profile, error) {
@@ -318,6 +330,11 @@ func parseMasque(link string) (Profile, error) {
 		return Profile{}, errors.New("malformed masque link")
 	}
 	q := u.Query()
+	for k, values := range q {
+		if len(values) > 1 {
+			return Profile{}, fmt.Errorf("%s is given twice", k)
+		}
+	}
 	key := u.User.Username()
 	if key == "" {
 		return Profile{}, errors.New("missing private key")
@@ -347,26 +364,31 @@ func parseMasque(link string) (Profile, error) {
 	if pk := q.Get("publickey"); pk != "" {
 		out["peer_public_key"] = pk
 	}
-	if mtu, err := strconv.Atoi(q.Get("mtu")); err == nil && mtu >= 576 {
+	// As Rawline: a wrong value refuses the link, it is not left out in silence.
+	if q.Has("mtu") {
+		mtu, err := strconv.Atoi(q.Get("mtu"))
+		if err != nil || mtu < 576 || mtu > 65535 {
+			return Profile{}, fmt.Errorf("bad mtu %q", q.Get("mtu"))
+		}
 		out["mtu"] = mtu
 	}
-	version := 0
-	if v := q.Get("http_version"); v != "" {
-		version, _ = strconv.Atoi(v)
+	version, known := 0, false
+	if q.Has("http_version") {
+		version, known = map[string]int{"0": 0, "2": 2, "3": 3}[q.Get("http_version")]
 	} else {
-		switch q.Get("network") {
-		case "h2":
-			version = 2
-		case "h3":
-			version = 3
-		}
+		version, known = map[string]int{"": 0, "h2": 2, "h3": 3}[q.Get("network")]
 	}
-	if version == 2 || version == 3 {
+	if !known {
+		return Profile{}, fmt.Errorf("bad HTTP version %q", firstNonEmpty(q.Get("http_version"), q.Get("network")))
+	}
+	if version != 0 {
 		out["http_version"] = version
 	}
 	fallback := version == 3
-	if v := q.Get("disable_version_fallback"); v != "" {
-		fallback = v == "true" || v == "1"
+	if q.Has("disable_version_fallback") {
+		if fallback, err = linkSwitch(q, "disable_version_fallback"); err != nil {
+			return Profile{}, err
+		}
 	}
 	if fallback {
 		out["disable_version_fallback"] = true

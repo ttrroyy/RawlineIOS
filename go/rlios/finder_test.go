@@ -268,6 +268,9 @@ func TestTCPOnlyServersRefuseWireGuardWarp(t *testing.T) {
 		{"ssh and Xray's trojan", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}),
 			{Type: "trojan", Xray: map[string]any{"protocol": "trojan", "streamSettings": map[string]any{"network": "raw"}}}}}, false},
 		{"ssh and hysteria2", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "hysteria2"})}}, true},
+		{"ssh and mieru", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "mieru", "transport": "TCP"})}}, false},
+		{"ssh and mieru over UDP", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "mieru", "transport": "UDP"})}}, true},
+		{"ssh and trusttunnel over QUIC", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "trusttunnel", "quic": true})}}, true},
 		{"vless and ssh", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "vless"}), hop(map[string]any{"type": "ssh"})}}, true},
 		{"shadowsocks", plain, false},
 		{"aivpn", Profile{Type: "aivpn", TCPOnly: true}, false},
@@ -295,6 +298,13 @@ func TestWarpInsideChain(t *testing.T) {
 	got, err := chainWithWarp([]Profile{vision, masque})
 	if err != nil || got[0].Xray["settings"].(map[string]any)["flow"] != "xtls-rprx-vision-udp443" || got[1].Outbound["http_version"] != 3 {
 		t.Errorf("MASQUE over Vision: %v %v", got, err)
+	}
+	for kind, want := range map[string]string{"hysteria2": "xtls-rprx-vision-udp443", "tuic": "xtls-rprx-vision-udp443", "trojan": "xtls-rprx-vision"} {
+		top := Profile{Type: kind, Supported: true, Outbound: map[string]any{"type": kind}}
+		got, err = chainWithWarp([]Profile{vision, ssh, top})
+		if err != nil || got[0].Xray["settings"].(map[string]any)["flow"] != want {
+			t.Errorf("%s over Vision: %v %v", kind, got, err)
+		}
 	}
 	if _, err := chainWithWarp([]Profile{wg, ssh}); err != nil {
 		t.Errorf("WARP first: %v", err)

@@ -186,9 +186,82 @@ func TestHTTPSubscriptionURLIsNotAProxy(t *testing.T) {
 	if _, err := ParseLink("https://sub.example.com/api/v1/client/subscribe?token=x"); !errors.Is(err, ErrSubscriptionURL) {
 		t.Fatalf("got %v", err)
 	}
+	if _, err := ParseLink("https://sub.example.com:8443/?path=%2Fx&token=abc"); !errors.Is(err, ErrSubscriptionURL) {
+		t.Fatalf("got %v", err)
+	}
 	p := mustParse(t, "http://user:pw@proxy.example.com:3128")
-	if p.Outbound["username"] != "user" {
+	if p.Outbound["username"] != "user" || p.Outbound["path"] != nil {
 		t.Fatalf("bad http %v", p.Outbound)
+	}
+	p = mustParse(t, "http://proxy.example.com:3128?path=%2Fproxy")
+	if p.Type != "http" || p.Outbound["path"] != "/proxy" || p.Outbound["tls"] != nil {
+		t.Fatalf("path: %v", p.Outbound)
+	}
+	p = mustParse(t, "https://proxy.example.com:443?path=%2Fp&security=tls&tls_fragment=true&tcp_fast_open=true#a")
+	if p.Outbound["path"] != "/p" || get(p.Outbound, "tls", "fragment") != true {
+		t.Fatalf("exported: %v", p.Outbound)
+	}
+}
+
+func TestHTTPProxyLinkVersion(t *testing.T) {
+	p := mustParse(t, "https://192.0.2.1:4443/?http_version=3&disable_version_fallback=true")
+	if p.Outbound["version"] != 3 || p.Outbound["disable_version_fallback"] != true {
+		t.Fatalf("%v", p.Outbound)
+	}
+	if p = mustParse(t, "https://192.0.2.1:4443/?http_version=0&disable_version_fallback=0"); p.Outbound["version"] != nil || p.Outbound["disable_version_fallback"] != nil {
+		t.Fatalf("%v", p.Outbound)
+	}
+	p = mustParse(t, "https://192.0.2.1:4443/?http_version=3&fp=chrome")
+	var set proxySet
+	if err := set.add(p, tagProxy, ""); err != nil {
+		t.Fatal(err)
+	}
+	if built := set.outbounds[0].(map[string]any); get(built, "tls", "utls") != nil || get(built, "tls", "enabled") != true || get(p.Outbound, "tls", "utls") == nil {
+		t.Fatalf("%v", built)
+	}
+	for _, bad := range []string{"http_version=9", "http_version=", "disable_version_fallback=typo"} {
+		if p, err := ParseLink("https://192.0.2.1:4443/?" + bad); err == nil {
+			t.Errorf("%s accepted: %v", bad, p.Outbound)
+		}
+	}
+}
+
+func TestMasqueLinkValues(t *testing.T) {
+	link := func(query string) string { return "masque://KEY@1.2.3.4?address=172.16.0.2" + query }
+	for _, bad := range []string{"&mtu=65536", "&mtu=575", "&mtu=x", "&mtu=", "&http_version=9", "&http_version=", "&http_version=1",
+		"&network=h4", "&disable_version_fallback=typo", "&disable_version_fallback=", "&mtu=1280&mtu=1400"} {
+		if p, err := ParseLink(link(bad)); err == nil {
+			t.Errorf("%s accepted: %v", bad, p.Outbound)
+		}
+	}
+	for query, want := range map[string][3]any{
+		"":                                       {nil, nil, nil},
+		"&mtu=65535&network=h2":                  {65535, 2, nil},
+		"&mtu=576&http_version=3":                {576, 3, true},
+		"&http_version=0":                        {nil, nil, nil},
+		"&network=h3&disable_version_fallback=0": {nil, 3, nil},
+		"&network=h2&disable_version_fallback=true": {nil, 2, true},
+	} {
+		o := mustParse(t, link(query)).Outbound
+		if o["mtu"] != want[0] || o["http_version"] != want[1] || o["disable_version_fallback"] != want[2] {
+			t.Errorf("%q: %v", query, o)
+		}
+	}
+}
+
+func TestNetworkLimitIsTCPOnly(t *testing.T) {
+	server := func(network any) Profile {
+		return Profile{Type: "vless", Outbound: map[string]any{"type": "vless", "network": network, "transport": map[string]any{"type": "ws"}}}
+	}
+	for _, only := range []any{"tcp", []any{"tcp"}, []string{"tcp"}} {
+		if !carriesTCPOnly(server(only)) {
+			t.Errorf("%v carries UDP", only)
+		}
+	}
+	for _, both := range []any{nil, "", "udp", []any{"tcp", "udp"}} {
+		if carriesTCPOnly(server(both)) {
+			t.Errorf("%v refuses UDP", both)
+		}
 	}
 }
 
