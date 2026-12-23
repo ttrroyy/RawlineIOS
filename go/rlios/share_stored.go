@@ -313,6 +313,12 @@ func toStored(in map[string]any) map[string]any {
 			out["phobos_masking"] = strings.ToUpper(m)
 		}
 	}
+	if tls, ok := out["tls"].(map[string]any); ok && out["type"] == "http" && tls["insecure"] == nil {
+		// Said outright: without it Rawline once took a proxy by a bare address as not to be checked.
+		tls = copyMap(tls)
+		tls["insecure"] = false
+		out["tls"] = tls
+	}
 	// Their own names, which their earlier versions read too.
 	if out["type"] == "openvpn-client" {
 		out["type"] = "openvpn"
@@ -324,49 +330,35 @@ func toStored(in map[string]any) map[string]any {
 	return out
 }
 
-// wdttPlusShared are the settings its usual link has no place for. The device id stays here: a server counts
-// devices by it.
-var wdttPlusShared = []string{"workers", "tcp_only", "turn_sni", "rt_masque", "rt_masque_server_bootstrap", "fingerprint",
-	"client_ids", "vkcalls_preflight", "captcha_mode"}
-
+// wdttPlusFromStored reads WDTT Plus's settings as Rawline stores them, by way of its link; the device id is left out.
 func wdttPlusFromStored(obj map[string]any) (Profile, error) {
 	hashes, _ := textLines(obj["hashes"])
 	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {strings.Join(hashes, ",")},
 		"name": {str(obj["tag"])}}
-	for param, key := range map[string]string{"dtls": "server_port", "wg": "wg_port", "local": "local_port", "max_workers": "max_workers"} {
+	for param, key := range map[string]string{"dtls": "server_port", "wg": "wg_port", "local": "local_port", "max_workers": "max_workers", "workers": "workers"} {
 		if n := int(num(obj[key])); n > 0 {
 			q.Set(param, strconv.Itoa(n))
+		}
+	}
+	for _, k := range []string{"turn_sni", "fingerprint", "client_ids"} {
+		if v, ok := obj[k].(string); ok {
+			q.Set(k, v)
+		}
+	}
+	for _, k := range wdttPlusFlags {
+		if on, ok := obj[k].(bool); ok {
+			q.Set(k, map[bool]string{true: "1", false: "0"}[on])
 		}
 	}
 	p, err := parseTarvis("wdtt://connect?" + q.Encode())
 	if err != nil {
 		return p, err
 	}
-	for _, k := range wdttPlusShared {
-		if v, ok := obj[k]; ok && v != nil && v != "" {
-			p.Carrier[k] = v
-		}
+	if mode := str(obj["captcha_mode"]); mode == "auto" || mode == "wv" || mode == "rjs" {
+		p.Carrier["captcha_mode"] = mode
 	}
-	workers := int(num(p.Carrier["workers"]))
-	limit := int(num(p.Carrier["max_workers"]))
-	if limit == 0 {
-		limit = 108
-	}
-	p.Carrier["workers"] = min(max(workers/9*9, 9), limit)
 	p.Supported = carrierLinked(p.Type)
 	return p, nil
-}
-
-func wdttPlusToStored(p Profile) map[string]any {
-	host, port, _ := net.SplitHostPort(str(p.Carrier["peer"]))
-	n, _ := strconv.Atoi(port)
-	out := map[string]any{"type": "wdttplus", "tag": p.Name, "server": host, "server_port": n}
-	for _, k := range append([]string{"wg_port", "local_port", "password", "hashes", "max_workers"}, wdttPlusShared...) {
-		if v, ok := p.Carrier[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 func errOwnLink(typ string) error {

@@ -205,9 +205,8 @@ func TestShareWDTTPlus(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := ShareLink(edited)
-	sent, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "rawline://add/"))
-	if strings.Contains(string(sent), "device_id") {
-		t.Errorf("%s", sent)
+	if !strings.HasPrefix(link, "wdtt://connect?v=1&") || strings.Contains(link, "device_id") || !strings.Contains(link, "&vkcalls_preflight=0") {
+		t.Error(link)
 	}
 	again, err := ParseText(link)
 	if err != nil || again[0].Name != "b" || again[0].Carrier["peer"] != "203.0.113.7:56000" || again[0].Carrier["tcp_only"] != true || again[0].Carrier["password"] != "x" || again[0].Carrier["workers"] != 27 {
@@ -230,6 +229,69 @@ func TestShareAfterRename(t *testing.T) {
 		text, _ = json.Marshal(p)
 		if ShareLink(string(text)) != p.Link {
 			t.Error("an unchanged profile's link changed")
+		}
+	}
+}
+
+func TestWDTTPlusLinkParams(t *testing.T) {
+	base := "wdtt://connect?v=1&host=203.0.113.7&dtls=56000&wg=56001&local=9000&password=p%2Bw&hashes=abc&name=a%20b"
+	p := mustParse(t, base+"&max_workers=54&workers=27&turn_sni=&fingerprint=ios&client_ids=1,2&tcp_only=1&rt_masque=1&rt_masque_server_bootstrap=1&vkcalls_preflight=0&unknown=1")
+	want := map[string]any{"workers": 27, "max_workers": 54, "turn_sni": "", "fingerprint": "ios", "client_ids": "1,2", "tcp_only": true,
+		"rt_masque": true, "rt_masque_server_bootstrap": true, "vkcalls_preflight": false, "password": "p+w"}
+	for round := 0; round < 2; round++ {
+		for k, v := range want {
+			if p.Carrier[k] != v {
+				t.Errorf("round %d: %s = %v, want %v", round, k, p.Carrier[k], v)
+			}
+		}
+		if p.Name != "a b" {
+			t.Error(p.Name)
+		}
+		p.Link = ""
+		text, _ := json.Marshal(p)
+		p = mustParse(t, ShareLink(string(text)))
+	}
+	// A new profile's link is as short as it was.
+	p = mustParse(t, base)
+	p.Link = ""
+	text, _ := json.Marshal(p)
+	if got := ShareLink(string(text)); got != base {
+		t.Errorf("%s\nwant %s", got, base)
+	}
+	for _, bad := range []string{"&fingerprint=x", "&client_ids=a", "&turn_sni=a%20b", "&workers=x"} {
+		if _, err := ParseLink(base + bad); err == nil {
+			t.Error(bad)
+		}
+	}
+}
+
+func TestDnstLinkKeepsResolvers(t *testing.T) {
+	for _, kind := range []string{"masterdns", "dnstt", "vaydns"} {
+		p := mustParse(t, "dnst://"+base64.RawURLEncoding.EncodeToString([]byte(`{"tag":"n","transport":{"type":"`+kind+`","domain":"t.example.com","pubkey":"`+
+			strings.Repeat("ab", 32)+`","mkey":"k","encryption":1},"backend":{"type":"socks"},"resolvers":["1.1.1.1","9.9.9.9:5353"]}`)))
+		list, _ := roundTrip(p.Outbound)["resolvers"].([]any)
+		if p.Name != "n" || len(list) != 2 || !strings.Contains(jsonText(list[1]), "9.9.9.9") || !strings.Contains(jsonText(list[1]), "5353") {
+			t.Errorf("%s: %v", kind, p.Outbound)
+		}
+	}
+}
+
+func jsonText(v any) string {
+	text, _ := json.Marshal(v)
+	return string(text)
+}
+
+func TestInsecureOfHTTPSProxy(t *testing.T) {
+	for value, want := range map[string]bool{"true": true, "false": false, "1": true, "0": false} {
+		p := mustParse(t, "https://u:p@203.0.113.7:443?allowInsecure="+value+"#n")
+		if got, _ := get(p.Outbound, "tls", "insecure").(bool); got != want {
+			t.Errorf("%s: %v", value, p.Outbound)
+		}
+		p.Link = "" // edited: what is shared says it either way
+		text, _ := json.Marshal(p)
+		sent, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(ShareLink(string(text)), "rawline://add/"))
+		if !strings.Contains(string(sent), map[bool]string{true: `"insecure":true`, false: `"insecure":false`}[want]) {
+			t.Errorf("%s", sent)
 		}
 	}
 }

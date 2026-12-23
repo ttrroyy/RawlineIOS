@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -364,6 +365,93 @@ func fmt0(v any) string {
 	return ""
 }
 
+var (
+	wdttPlusClients = regexp.MustCompile(`^[0-9]+(?:,[0-9]+){0,15}$`)
+	wdttPlusSNI     = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)?$`)
+)
+
+// wdttPlusOwn reads what Rawline adds to the link, under names WDTT Plus itself skips. An empty turn_sni turns it off.
+func wdttPlusOwn(q url.Values, cfg map[string]any, limit int) error {
+	if v := q.Get("workers"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return errors.New("bad WDTT Plus workers")
+		}
+		cfg["workers"] = min(max(n/9*9, 9), limit)
+	}
+	if q.Has("turn_sni") {
+		sni := strings.ToLower(strings.TrimSpace(q.Get("turn_sni")))
+		if len(sni) > 253 || !wdttPlusSNI.MatchString(sni) {
+			return errors.New("bad WDTT Plus turn_sni")
+		}
+		cfg["turn_sni"] = sni
+	}
+	if q.Has("fingerprint") {
+		if !slices.Contains([]string{"firefox", "chrome", "safari", "ios", "android", "random"}, q.Get("fingerprint")) {
+			return errors.New("bad WDTT Plus fingerprint")
+		}
+		cfg["fingerprint"] = q.Get("fingerprint")
+	}
+	if q.Has("client_ids") {
+		if !wdttPlusClients.MatchString(q.Get("client_ids")) {
+			return errors.New("bad WDTT Plus client_ids")
+		}
+		cfg["client_ids"] = q.Get("client_ids")
+	}
+	for _, k := range wdttPlusFlags {
+		if q.Has(k) {
+			cfg[k] = q.Get(k) == "1"
+		}
+	}
+	return nil
+}
+
+var wdttPlusFlags = []string{"tcp_only", "rt_masque", "rt_masque_server_bootstrap", "vkcalls_preflight"}
+
+// wdttPlusLink is the profile's own link, as Rawline writes it: what differs from a new profile goes with it. The
+// device id stays here, a server counts devices by it.
+func wdttPlusLink(p Profile) string {
+	c := p.Carrier
+	host, port, err := net.SplitHostPort(str(c["peer"]))
+	if err != nil {
+		return ""
+	}
+	var hashes []string
+	switch list := c["hashes"].(type) {
+	case []any:
+		for _, h := range list {
+			hashes = append(hashes, str(h))
+		}
+	case []string:
+		hashes = list
+	}
+	add := func(k, v string) string { return "&" + k + "=" + strings.ReplaceAll(url.QueryEscape(v), "+", "%20") }
+	link := "wdtt://connect?v=1" + add("host", host) + add("dtls", port) + add("wg", strconv.Itoa(int(num(c["wg_port"])))) +
+		add("local", strconv.Itoa(int(num(c["local_port"])))) + add("password", str(c["password"])) + add("hashes", strings.Join(hashes, ","))
+	if p.Name != "" {
+		link += add("name", p.Name)
+	}
+	usual := 18
+	if limit := int(num(c["max_workers"])); limit >= 9 && limit <= 108 {
+		link += add("max_workers", strconv.Itoa(limit))
+		usual = limit
+	}
+	if n := int(num(c["workers"])); n > 0 && n != usual {
+		link += add("workers", strconv.Itoa(n))
+	}
+	for _, kv := range [][2]string{{"turn_sni", "ya.ru"}, {"fingerprint", "firefox"}, {"client_ids", "6287487,8202606"}} {
+		if v, ok := c[kv[0]].(string); ok && v != kv[1] && (v != "" || kv[0] == "turn_sni") {
+			link += add(kv[0], v)
+		}
+	}
+	for _, k := range wdttPlusFlags {
+		if on, ok := c[k].(bool); ok && on != (k == "vkcalls_preflight") {
+			link += add(k, map[bool]string{true: "1", false: "0"}[on])
+		}
+	}
+	return link
+}
+
 // parseTarvis reads WDTT Plus's own link, wdtt://connect?v=1&host&dtls&wg&local&password&hashes[&name]
 // [&max_workers] (its TransferCodec), as WdttPlus.readTarvisLink does.
 func parseTarvis(link string) (Profile, error) {
@@ -406,6 +494,9 @@ func parseTarvis(link string) (Profile, error) {
 		"rt_masque":         relayBool("wdttplus", "rt_masque", false)}
 	if q.Get("max_workers") != "" {
 		cfg["max_workers"] = limit // the server's own limit: the profile's form offers no more
+	}
+	if err := wdttPlusOwn(q, cfg, limit); err != nil {
+		return Profile{}, err
 	}
 	p := Profile{Name: firstNonEmpty(q.Get("name"), u.Fragment, "WDTT Plus "+host), Type: "wdttplus", Carrier: cfg, Native: true}
 	if len(hashes) == 0 {

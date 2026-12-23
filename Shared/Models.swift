@@ -67,6 +67,8 @@ struct Subscription: Codable, Identifiable, Hashable {
     var timeoutSeconds: Int?
     var userAgent: String?
     var updateMinutes: Int?
+    /// Loaded without checking its site's certificate; the servers' own TLS settings stay as they are.
+    var allowInsecureRequests: Bool?
     var showInfoCard: Bool?
 
     /// Seconds between automatic updates: the period set here, else the provider's interval, else 12 hours.

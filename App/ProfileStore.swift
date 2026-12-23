@@ -265,7 +265,8 @@ final class ProfileStore: ObservableObject {
         do {
             let (body, headers, finalURL) = try await Self.fetch(url, hwid: settings.subscriptionHWID,
                                                                   timeout: sub.timeoutSeconds ?? settings.subscriptionTimeout,
-                                                                  userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent)
+                                                                  userAgent: sub.userAgent.flatMap { $0.isEmpty ? nil : $0 } ?? settings.userAgent,
+                                                                  insecure: sub.allowInsecureRequests == true)
             var error: NSError?
             let headerJSON = String(decoding: (try? JSONSerialization.data(withJSONObject: headers)) ?? Data("{}".utf8), as: UTF8.self)
             let tag = headers.first { $0.key.caseInsensitiveCompare("Encrypt-Tag") == .orderedSame }?.value ?? ""
@@ -364,7 +365,7 @@ final class ProfileStore: ObservableObject {
     }
 
     /// The body (at most 64 MB), the response headers and the final URL after redirects.
-    nonisolated static func fetch(_ url: URL, hwid: Bool, timeout: Int? = nil, userAgent: String? = nil) async throws -> (String, [String: String], String) {
+    nonisolated static func fetch(_ url: URL, hwid: Bool, timeout: Int? = nil, userAgent: String? = nil, insecure: Bool = false) async throws -> (String, [String: String], String) {
         var request = URLRequest(url: url, timeoutInterval: TimeInterval(min(300, max(5, timeout ?? 30))))
         // Panels serving Happ's full Xray JSON otherwise leave out protocols such as Hysteria2.
         let agent = (userAgent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -380,6 +381,7 @@ final class ProfileStore: ObservableObject {
                 request.setValue(value, forHTTPHeaderField: name)
             }
         }
+        if insecure, url.scheme?.lowercased() == "https" { return try await fetchUnverified(request, url) }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
@@ -392,6 +394,25 @@ final class ProfileStore: ObservableObject {
             if let key = key as? String { headers[key] = "\(value)" }
         }
         return (String(decoding: data, as: UTF8.self), headers, http.url?.absoluteString ?? url.absoluteString)
+    }
+
+    /// The same request for a subscription whose settings turn the certificate check off: iOS does not let an app skip
+    /// it, so the core's client makes this one.
+    private nonisolated static func fetchUnverified(_ request: URLRequest, _ url: URL) async throws -> (String, [String: String], String) {
+        let headers = String(decoding: try JSONSerialization.data(withJSONObject: request.allHTTPHeaderFields ?? [:]), as: UTF8.self)
+        let timeout = Int(request.timeoutInterval)
+        let text = try await Task.detached { () throws -> String in
+            var error: NSError?
+            let text = RliosFetchUnverified(url.absoluteString, headers, timeout, &error)
+            if let error { throw error }
+            return text
+        }.value
+        guard let answer = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let status = answer["status"] as? Int else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(status) else {
+            throw NSError(domain: "Rawline", code: status, userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
+        }
+        return (answer["body"] as? String ?? "", answer["headers"] as? [String: String] ?? [:], answer["url"] as? String ?? url.absoluteString)
     }
 
     func updateSubscription(_ sub: Subscription) {

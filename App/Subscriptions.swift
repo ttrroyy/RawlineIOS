@@ -93,6 +93,11 @@ struct SubscriptionView: View {
                 TextField("UserAgent", text: Binding(get: { sub.userAgent ?? "" }, set: { sub.userAgent = $0.isEmpty ? nil : $0 }))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Период автообновления (мин)", text: $minutes).keyboardType(.numberPad)
+                Toggle(isOn: Binding(get: { sub.allowInsecureRequests == true }, set: { sub.allowInsecureRequests = $0 ? true : nil })) {
+                    Text("Разрешать недействительный TLS-сертификат подписки")
+                    Text("Не проверять сертификат сайта при загрузке этой подписки. Настройки TLS серверов не изменяются.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             } header: { Text("Запрос") } footer: {
                 Text("Пусто — по умолчанию: 30 с, UserAgent Happ, период от провайдера (иначе 12 ч). Период — не меньше 15 минут.")
             }

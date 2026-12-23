@@ -51,7 +51,7 @@ func ShareLink(profileJSON string) string {
 		return namedLink(p)
 	}
 	if p.Type == "wdttplus" && p.Carrier != nil {
-		return addLink(wdttPlusToStored(p))
+		return wdttPlusLink(p)
 	}
 	out := p.Outbound
 	if p.Xray != nil {
