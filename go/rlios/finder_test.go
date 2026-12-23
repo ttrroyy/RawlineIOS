@@ -247,7 +247,9 @@ func TestBundledRuleSets(t *testing.T) {
 }
 
 func TestTCPOnlyServersRefuseWireGuardWarp(t *testing.T) {
-	hop := func(out map[string]any) Profile { return Profile{Type: str(out["type"]), Supported: true, Outbound: out} }
+	hop := func(out map[string]any) Profile {
+		return Profile{Type: str(out["type"]), Supported: true, Outbound: out}
+	}
 	tls, plain := hop(map[string]any{"type": "shadowtls"}), hop(map[string]any{"type": "shadowsocks"})
 	wrapped := hop(map[string]any{"type": "shadowsocks", "udp_over_tcp": map[string]any{"enabled": true}})
 	for _, c := range []struct {
