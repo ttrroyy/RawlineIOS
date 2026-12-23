@@ -1314,6 +1314,14 @@ func parseJSON(text string) ([]Profile, error) {
 			profiles = append(profiles, p)
 			continue
 		}
+		if typ == "wdttplus" && obj["legacy"] != true {
+			p, err := wdttPlusFromStored(obj)
+			if err != nil {
+				return nil, err
+			}
+			profiles = append(profiles, p)
+			continue
+		}
 		if !proxyTypes[typ] {
 			if ownLinkTypes[typ] != "" {
 				unread = errOwnLink(typ)

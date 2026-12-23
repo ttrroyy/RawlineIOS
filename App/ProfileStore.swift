@@ -186,6 +186,11 @@ final class ProfileStore: ObservableObject {
             // An edited server stays in its subscription.
             profile.group = old.group
             profile.local = old.local
+            // An edit drops the link, and the chosen account is remembered by it.
+            if profile.link != old.link {
+                VKAccountChoice.set(VKAccountChoice.slot(for: old), for: profile)
+                MAXAccountChoice.set(MAXAccountChoice.slot(for: old), for: profile)
+            }
             db.profiles[i] = profile
         } else {
             profile.group = group
@@ -750,8 +755,7 @@ final class IPTestCallback: NSObject, RliosIPTestCallbackProtocol {
 extension StoredProfile {
     /// What the profile is shared by: its link, or Rawline's rawline://add form for a server made or changed here.
     var shareLink: String? {
-        if let link { return link }
         let made = RliosShareLink(json)
-        return made.isEmpty ? nil : made
+        return made.isEmpty ? link : made
     }
 }

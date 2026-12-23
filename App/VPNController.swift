@@ -33,6 +33,7 @@ final class VPNController: ObservableObject {
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             manager = managers.first
+            ruleMayHold = manager?.isOnDemandEnabled ?? false
             observe()
             status = manager?.connection.status ?? .invalid
             if let connection = manager?.connection { readDate(connection) }
@@ -69,6 +70,7 @@ final class VPNController: ObservableObject {
             launching = false
             recallRunning()
         case .disconnected, .invalid:
+            if pendingStops == 0 { stopping = nil }
             guard !launching || launched else { return }
             // Down for whatever reason (the start failed, iOS or the user in Settings stopped it): no server's
             // session is held any more, and a reason, if there is one, goes on the home screen.
@@ -124,8 +126,10 @@ final class VPNController: ObservableObject {
     func applyKillSwitch(_ on: Bool) async {
         guard let manager, on ? isActive : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
         Self.setKillSwitch(on, manager)
+        if on { ruleMayHold = true }
         do {
             try await manager.saveToPreferences()
+            ruleMayHold = on
             try await manager.loadFromPreferences()
         } catch { lastError = error.localizedDescription }
     }
@@ -133,17 +137,36 @@ final class VPNController: ObservableObject {
     /// Stops the tunnel for good: with the kill switch on, iOS would start it again at once.
     private func stopTunnel() {
         guard let manager else { return }
-        guard manager.isOnDemandEnabled else { return manager.connection.stopVPNTunnel() }
-        manager.isOnDemandEnabled = false
+        let before = stopping
+        guard ruleMayHold || before != nil else { return manager.connection.stopVPNTunnel() }
+        pendingStops += 1
         stopping = Task { [weak self] in
-            // Not saved, the rule still holds and iOS brings the tunnel back: the user has to know.
-            do { try await manager.saveToPreferences() } catch { self?.lastError = error.localizedDescription }
+            // A second press while the first one still saves: its turn comes after that.
+            await before?.value
+            guard let self else { return }
+            if self.ruleMayHold {
+                manager.isOnDemandEnabled = false
+                do {
+                    try await manager.saveToPreferences()
+                    self.ruleMayHold = false
+                } catch {
+                    // Not saved, the rule still holds and iOS brings the tunnel back: the user has to know.
+                    self.lastError = error.localizedDescription
+                }
+            }
             manager.connection.stopVPNTunnel()
+            self.pendingStops -= 1
+            let status = manager.connection.status
+            if self.pendingStops == 0, status == .disconnected || status == .invalid { self.stopping = nil }
         }
     }
 
-    /// A stop that first turns the kill switch off. The next start waits for it, or it would stop that one.
+    /// A stop that first turns the kill switch off, until the tunnel is down. The next start waits for it, or it
+    /// would stop that one.
     private var stopping: Task<Void, Never>?
+    private var pendingStops = 0
+    /// Whether iOS may still have the kill switch's rule: what was saved last, not what the manager holds here.
+    private var ruleMayHold = false
 
     private func prepareManager(killSwitch: Bool) async throws -> NETunnelProviderManager {
         let manager = self.manager ?? NETunnelProviderManager()
@@ -155,7 +178,9 @@ final class VPNController: ObservableObject {
         manager.localizedDescription = "Rawline"
         manager.isEnabled = true
         Self.setKillSwitch(killSwitch, manager)
+        if killSwitch { ruleMayHold = true }
         try await manager.saveToPreferences()
+        ruleMayHold = killSwitch
         try await manager.loadFromPreferences()
         self.manager = manager
         observe()
@@ -177,13 +202,22 @@ final class VPNController: ObservableObject {
         let stopped = stopping
         await stopped?.value
         if mine != switchGeneration { return }
-        stopping = nil
+        let notStopped = lastError // the kill switch could not be turned off
         lastError = nil
-        for _ in 0..<100 {
+        func goingDown() -> Bool {
             let status = manager?.connection.status ?? .invalid
-            guard status == .disconnecting || stopped != nil && status != .disconnected && status != .invalid else { break }
+            return status == .disconnecting || stopped != nil && status != .disconnected && status != .invalid
+        }
+        for _ in 0..<200 where goingDown() {
             try? await Task.sleep(nanoseconds: 100_000_000)
             if mine != switchGeneration { return }
+        }
+        if goingDown() {
+            // iOS would drop the start without a word.
+            launching = false
+            Self.tunnelProfileJSON = nil
+            lastError = notStopped ?? String(localized: "Прежнее подключение не завершилось вовремя. Подключитесь ещё раз.")
+            return
         }
         do {
             var settings = settings

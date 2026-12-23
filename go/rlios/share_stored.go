@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -310,6 +311,59 @@ func toStored(in map[string]any) map[string]any {
 		}
 		if m := str(out["phobos_masking"]); m != "" {
 			out["phobos_masking"] = strings.ToUpper(m)
+		}
+	}
+	// Their own names, which their earlier versions read too.
+	if out["type"] == "openvpn-client" {
+		out["type"] = "openvpn"
+	}
+	if n, ok := out["workers"]; ok && out["type"] == "wireguard" {
+		out["worker_count"] = n
+		delete(out, "workers")
+	}
+	return out
+}
+
+// wdttPlusShared are the settings its usual link has no place for. The device id stays here: a server counts
+// devices by it.
+var wdttPlusShared = []string{"workers", "tcp_only", "turn_sni", "rt_masque", "rt_masque_server_bootstrap", "fingerprint",
+	"client_ids", "vkcalls_preflight", "captcha_mode"}
+
+func wdttPlusFromStored(obj map[string]any) (Profile, error) {
+	hashes, _ := textLines(obj["hashes"])
+	q := url.Values{"v": {"1"}, "host": {str(obj["server"])}, "password": {str(obj["password"])}, "hashes": {strings.Join(hashes, ",")},
+		"name": {str(obj["tag"])}}
+	for param, key := range map[string]string{"dtls": "server_port", "wg": "wg_port", "local": "local_port", "max_workers": "max_workers"} {
+		if n := int(num(obj[key])); n > 0 {
+			q.Set(param, strconv.Itoa(n))
+		}
+	}
+	p, err := parseTarvis("wdtt://connect?" + q.Encode())
+	if err != nil {
+		return p, err
+	}
+	for _, k := range wdttPlusShared {
+		if v, ok := obj[k]; ok && v != nil && v != "" {
+			p.Carrier[k] = v
+		}
+	}
+	workers := int(num(p.Carrier["workers"]))
+	limit := int(num(p.Carrier["max_workers"]))
+	if limit == 0 {
+		limit = 108
+	}
+	p.Carrier["workers"] = min(max(workers/9*9, 9), limit)
+	p.Supported = carrierLinked(p.Type)
+	return p, nil
+}
+
+func wdttPlusToStored(p Profile) map[string]any {
+	host, port, _ := net.SplitHostPort(str(p.Carrier["peer"]))
+	n, _ := strconv.Atoi(port)
+	out := map[string]any{"type": "wdttplus", "tag": p.Name, "server": host, "server_port": n}
+	for _, k := range append([]string{"wg_port", "local_port", "password", "hashes", "max_workers"}, wdttPlusShared...) {
+		if v, ok := p.Carrier[k]; ok {
+			out[k] = v
 		}
 	}
 	return out

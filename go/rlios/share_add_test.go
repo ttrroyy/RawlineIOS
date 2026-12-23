@@ -104,14 +104,14 @@ func TestMasqueServerVersion(t *testing.T) {
 	}
 }
 
-func addLink(text string) string {
+func addText(text string) string {
 	return "rawline://add/" + base64.RawURLEncoding.EncodeToString([]byte(text))
 }
 
 func TestAddLinkOfStoredProfile(t *testing.T) {
 	one := func(text string) map[string]any {
 		t.Helper()
-		list, err := ParseText(addLink(text))
+		list, err := ParseText(addText(text))
 		if err != nil || len(list) != 1 {
 			t.Fatalf("%s: %v %v", text, list, err)
 		}
@@ -140,7 +140,7 @@ func TestAddLinkOfStoredProfile(t *testing.T) {
 			t.Errorf("%s:\n%v\nwant %v", c.in, got, want)
 		}
 	}
-	if _, err := ParseText(addLink(`{"type":"mrtt","tag":"a","server":"h"}`)); err == nil || !strings.Contains(err.Error(), "MRTT: скопируйте") {
+	if _, err := ParseText(addText(`{"type":"mrtt","tag":"a","server":"h"}`)); err == nil || !strings.Contains(err.Error(), "MRTT: скопируйте") {
 		t.Error(err)
 	}
 	// A Phobos SOCKS server goes out as Rawline stores it, and comes back.
@@ -152,5 +152,84 @@ func TestAddLinkOfStoredProfile(t *testing.T) {
 	}
 	if list, err := ParseText(link); err != nil || list[0].Type != "phobos" || list[0].Outbound["masking"] != "stun" || list[0].Outbound["key"] != "k" {
 		t.Error(list, err)
+	}
+}
+
+func TestShareGoesOutInStoredNames(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"name":"n","type":"openvpn","outbound":{"type":"openvpn-client","servers":[{"server":"h","server_port":1}]}}`: `"type":"openvpn"`,
+		`{"name":"n","type":"wireguard","outbound":{"type":"wireguard","workers":3}}`:                                   `"worker_count":3`,
+	} {
+		link := ShareLink(in)
+		sent, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "rawline://add/"))
+		if !strings.Contains(string(sent), want) || strings.Contains(string(sent), `"workers"`) {
+			t.Errorf("%s", sent)
+		}
+		var was Profile
+		_ = json.Unmarshal([]byte(in), &was)
+		if list, err := ParseText(link); err != nil || !reflect.DeepEqual(roundTrip(list[0].Outbound), was.Outbound) {
+			t.Errorf("%v %v", list, err)
+		}
+	}
+}
+
+func TestShareWDTTPlus(t *testing.T) {
+	list, err := ParseText(addText(`{"type":"wdttplus","tag":"a","server":"203.0.113.7","server_port":56000,"wg_port":56001,"local_port":9000,` +
+		`"password":"p:w","hashes":["abc","def"],"workers":27,"max_workers":54,"device_id":"theirs","tcp_only":true,"turn_sni":"b.example",` +
+		`"rt_masque":true,"rt_masque_server_bootstrap":true,"fingerprint":"chrome","client_ids":"1","vkcalls_preflight":false,"captcha_mode":"auto"}`))
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	p := list[0]
+	for k, want := range map[string]any{"tcp_only": true, "turn_sni": "b.example", "rt_masque": true, "rt_masque_server_bootstrap": true,
+		"fingerprint": "chrome", "vkcalls_preflight": false, "workers": 27, "max_workers": 54, "peer": "203.0.113.7:56000", "password": "p:w"} {
+		if p.Carrier[k] != want {
+			t.Errorf("%s = %v", k, p.Carrier[k])
+		}
+	}
+	if p.Name != "a" || p.Carrier["device_id"] == "theirs" || p.Carrier["device_id"] == "" {
+		t.Errorf("%+v", p)
+	}
+	// Changed here.
+	own, _ := json.Marshal(p)
+	form, err := CarrierEditable(string(own))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	_ = json.Unmarshal([]byte(form), &fields)
+	fields["password"] = "x"
+	text, _ := json.Marshal(fields)
+	edited, err := ProfileWithCarrier(string(own), "b", string(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := ShareLink(edited)
+	sent, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(link, "rawline://add/"))
+	if strings.Contains(string(sent), "device_id") {
+		t.Errorf("%s", sent)
+	}
+	again, err := ParseText(link)
+	if err != nil || again[0].Name != "b" || again[0].Carrier["peer"] != "203.0.113.7:56000" || again[0].Carrier["tcp_only"] != true || again[0].Carrier["password"] != "x" || again[0].Carrier["workers"] != 27 {
+		t.Errorf("%+v %v", again, err)
+	}
+	if _, err := ParseText(addText(`{"type":"wdttplus","legacy":true,"server":"h"}`)); err == nil {
+		t.Error("legacy")
+	}
+}
+
+func TestShareAfterRename(t *testing.T) {
+	p := mustParse(t, "qwdtt://config?peer=203.0.113.7:56000&pass=pw&hashes=abc&mode=wg&workers=27#old")
+	p.Name = "Новое имя"
+	text, _ := json.Marshal(p)
+	again, err := ParseLink(ShareLink(string(text)))
+	if err != nil || again.Name != p.Name || again.Carrier["peer"] != p.Carrier["peer"] {
+		t.Errorf("%s: %+v %v", ShareLink(string(text)), again, err)
+	}
+	if p.Name = "old"; true {
+		text, _ = json.Marshal(p)
+		if ShareLink(string(text)) != p.Link {
+			t.Error("an unchanged profile's link changed")
+		}
 	}
 }

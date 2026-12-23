@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -47,7 +48,10 @@ func ShareLink(profileJSON string) string {
 		return ""
 	}
 	if p.Link != "" {
-		return p.Link
+		return namedLink(p)
+	}
+	if p.Type == "wdttplus" && p.Carrier != nil {
+		return addLink(wdttPlusToStored(p))
 	}
 	out := p.Outbound
 	if p.Xray != nil {
@@ -58,11 +62,30 @@ func ShareLink(profileJSON string) string {
 	}
 	out = toStored(out)
 	out["tag"] = p.Name
+	return addLink(out)
+}
+
+func addLink(out map[string]any) string {
 	text, err := json.Marshal(out)
 	if err != nil {
 		return ""
 	}
 	return addLinkPrefixes[0] + base64.RawURLEncoding.EncodeToString(text)
+}
+
+// namedLink is the profile's link under the name it has now: a native transport keeps its link when only the name
+// was changed.
+func namedLink(p Profile) string {
+	was, err := ParseLink(p.Link)
+	if err != nil || was.Name == p.Name || p.Name == "" {
+		return p.Link
+	}
+	body, _, _ := strings.Cut(p.Link, "#")
+	link := body + "#" + url.PathEscape(p.Name)
+	if again, err := ParseLink(link); err == nil && again.Name == p.Name && again.Type == was.Type {
+		return link
+	}
+	return p.Link
 }
 
 // ownProfile reads what this app copies as a profile's JSON (Profile itself). A whole config comes in by its own way
