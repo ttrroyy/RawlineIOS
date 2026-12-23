@@ -440,6 +440,27 @@ def netstacks(core: Path):
     replace(node, "\tif bytes < 32768 {\n\t\tbytes = 32768\n\t}\n", f"\tbytes = max(min(bytes, {STACK_RECEIVE}), 32768)\n")
 
 
+def openconnect(core: Path):
+    """Not about memory: pion/dtls 3.1.14 passes over a stored session without the data it was authenticated with, and
+    AnyConnect's older DTLS (Cisco ASA) is such a session: its number and secret come over the TLS connection. The
+    server's certificate was checked there; here it proves itself with the secret, and connectInjectedResume refuses
+    a handshake that did not resume this very session."""
+    client = own_copy(core, "github.com/sagernet/sing-openconnect") / "dtls_client.go"
+    replace(client, "\ts.session = dtls.Session{\n\t\tID:     append([]byte(nil), session.ID...),\n"
+                    "\t\tSecret: append([]byte(nil), session.Secret...),\n\t}\n\treturn nil\n", "\ts.session = session\n\treturn nil\n")
+    replace(client, "\treturn dtls.Session{\n\t\tID:     append([]byte(nil), s.session.ID...),\n"
+                    "\t\tSecret: append([]byte(nil), s.session.Secret...),\n\t}, nil\n",
+            "\tsession := s.session\n\tsession.ID = append([]byte(nil), session.ID...)\n"
+            "\tsession.Secret = append([]byte(nil), session.Secret...)\n\treturn session, nil\n")
+    replace(client, "\t\tSecret: append([]byte(nil), c.negotiation.MasterSecret...),\n\t}}\n",
+            "\t\tSecret: append([]byte(nil), c.negotiation.MasterSecret...),\n\n\t\tVersion:          1,\n\t\tIsClient:         true,\n"
+            "\t\tCipherSuiteID:    cipherSuite,\n\t\tPeerCertificates: [][]byte{{0}}, // there is none to show again\n"
+            "\t\tPSKHash:          sha256.Sum256(c.negotiation.MasterSecret),\n\t}}\n")
+    replace(client, "\t\tdtls.WithSessionStore(sessionStore),\n",
+            "\t\tdtls.WithSessionStore(sessionStore),\n\t\tdtls.WithInsecureSkipVerify(true),\n")
+    replace(client, "\t\"context\"\n", "\t\"context\"\n\t\"crypto/sha256\"\n")
+
+
 def others(core: Path):
     # OpenVPN over UDP: 64 KB for every packet that comes in, garbage at once, faster than it is collected. One
     # buffer for the connection, under the lock its reader holds.
@@ -935,5 +956,5 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
 
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
-    for step in (http2, copying, quic, xray, tun_stack, netstacks, others, relays):
+    for step in (http2, copying, quic, xray, tun_stack, netstacks, openconnect, others, relays):
         step(root)
