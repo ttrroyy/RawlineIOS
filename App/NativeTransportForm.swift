@@ -58,6 +58,12 @@ enum NativeForms {
     }
 
     private static let backend = ["backend.type", "backend.user", "backend.password", "backend.pk", "backend.method"]
+    /// RawlineMobile's words under WDTT Plus's switches; no WDTT Plus server's SSH access is saved here.
+    static let wdttPlusSummaries = [
+        "tcp_only": "Отключить внешний UDP и использовать TCP/TLS",
+        "rt_masque": "Резерв через Cloudflare. При первом включении потребуется регистрация Cloudflare",
+        "rt_masque_server_bootstrap": "Для других устройств с сохранённым SSH-доступом к серверу. На iOS регистрация идёт напрямую",
+    ]
     /// olcRTC and the rest (the activity's `else` branch).
     private static let other = ["name", "provider", "transport", "room", "key", "token", "channel", "dns", "device_id"]
         + ["vp8-fps", "vp8-batch", "fps", "batch", "frag", "ack-ms", "video-w", "video-h", "video-fps", "video-qr-size", "video-tile-module",
@@ -73,7 +79,7 @@ enum NativeForms {
         "csqtt_version": "Версия CSQTT", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS «Первый мессенджер Пашки»",
         "dpi_split": "Дробление TCP/TLS",
         "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация «Первый мессенджер Пашки»", "captcha_mode": "Режим капчи",
-        "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Резерв MASQUE с сервера",
+        "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Регистрация MASQUE по SSH",
         "transport_yandex": "Документ Яндекс", "transport_mailru": "Документ Mail.ru", "transport_cupsonline": "Документ Cups.online",
         "transport_vyandex": "Документ Яндекс (Volga)", "transport_boards": "Доска Яндекс", "transport_telemost": "Конференция Телемост",
         "transport_avito": "Комната Авито", "transport_direct": "Сервер (адрес:порт)",
@@ -280,7 +286,14 @@ struct NativeTransportFields: View {
             : type == "aivpn" && field.key == "dns" ? "DNS внутри туннеля (до четырёх IPv4 через запятую; пусто — как в оригинале)"
             : NativeForms.labels[field.key] ?? field.key
         if field.key != "turn_tcp", JSONKind.isBool(current), let flag = current as? Bool {
-            Toggle(title, isOn: Binding(get: { flag }, set: { write(field.path, $0) }))
+            Toggle(isOn: Binding(get: { flag }, set: { write(field.path, $0) })) {
+                if type == "wdttplus", let summary = NativeForms.wdttPlusSummaries[field.key] {
+                    PrefLabel(title: title, summary: summary)
+                } else {
+                    Text(title)
+                }
+            }
+            .disabled(field.key == "rt_masque_server_bootstrap" && object["rt_masque"] as? Bool != true)
         } else if type == "mrtt", field.key == "workers", let count = current as? Int {
             PrefSliderRow(title: title, range: 1...max(1, min(100, object["max_workers"] as? Int ?? 100)), value: Binding(get: { count }, set: { write(field.path, $0) }))
         } else if let base = NativeForms.choices(field.key, type: type, object: object) {
