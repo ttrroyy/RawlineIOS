@@ -11,9 +11,11 @@ permissions:
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
+# Built in RawlineIOS alone: Rawline_IOS_Code keeps a spare copy of this code, and its Mac minutes are paid.
 jobs:
   go-test:
     name: Go tests (rlios)
+    if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -40,6 +42,7 @@ jobs:
 
   config-check:
     name: Configs pass the RawlineCore checkers
+    if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -83,6 +86,7 @@ jobs:
 
   core:
     name: RawlineCore xcframework
+    if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -137,6 +141,7 @@ jobs:
 
   aivpn:
     name: AivpnCore xcframework (Rust)
+    if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -158,6 +163,7 @@ jobs:
 
   rust:
     name: Rust transport ${{ matrix.lib }}
+    if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
