@@ -84,6 +84,12 @@ def wdttplus_hook(stage: Path, client: Path):
     spec.loader.exec_module(module)
     module.prepare("wdttplus", stage)
     shutil.copyfile(vendored / "netstack_tuning.go", stage / "netstack_tuning.go")
+    # Its proxy was made for one browser: it closed every connection past the 64th, UDP ones included, and here the
+    # whole phone comes through it. A few dozen paused downloads and calls, and nothing else opened any more.
+    proxy = stage / "proxy_server.go"
+    text = proxy.read_text(encoding="utf-8")
+    assert text.count("const proxyMaxClients = 64\n") == 1, "WDTT Plus proxy_server.go changed"
+    proxy.write_text(text.replace("const proxyMaxClients = 64\n", "const proxyMaxClients = 1024\n"), encoding="utf-8", newline="\n")
     # Rawline desktop's account patch: TURN of a bound VK/MAX account from the loopback helper (qwdtt.ServeAccountTURN),
     # as WdttPlus.privateConfig's turn_account asks for (RawlineMobile's TurnAccountHelper).
     account = Path(__file__).resolve().parents[2] / "third_party" / "rawline-desktop" / "prepare_wdttplus_account.py"
