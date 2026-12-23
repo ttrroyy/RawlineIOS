@@ -87,6 +87,11 @@ func wdttPlusLaunch(cfg map[string]any) ([]string, string, error) {
 		"-vkcalls-preflight=" + boolFlag("vkcalls_preflight", true), "-turn-stream-first=" + boolFlag("tcp_only", false),
 		"-connection-udp-backoff=0", "-rt-masque=" + boolFlag("rt_masque", false),
 		"-device-id", device, "-device-info", string(info), "-config-first-start=true"}
+	masque, err := wdttPlusMasqueArgs(cfg, ".") // the working directory, like the Teams state below
+	if err != nil {
+		return nil, "", err
+	}
+	args = append(args, masque...)
 	if teams {
 		args = append(args, "-vk-teams=true")
 	}
