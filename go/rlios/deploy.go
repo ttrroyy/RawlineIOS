@@ -680,7 +680,7 @@ func mrttEnvironment(s deployServer, dir string) string {
 
 // encryptCsqtt: CSQTT 2.5.0's link payload, AES-256-GCM with the nonce from HMAC-SHA256 of the text.
 func encryptCsqtt(plain string) string {
-	key := sha256.Sum256([]byte("csqtt-chiper-key"))
+	key := sha256.Sum256([]byte(csqttShareKey))
 	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte(plain))
 	nonce := mac.Sum(nil)[:12]
@@ -696,7 +696,7 @@ func deployLink(s deployServer) string {
 	host := s["host"]
 	if s["kind"] == "csqtt" {
 		q := "connect?v=2&host=" + csqttQueryEscape(host) + "&peer=" + strconv.Itoa(s.mustPort("peerPort")) +
-			"&password=" + csqttQueryEscape(s["password"])
+			"&password=" + csqttQueryEscape(s["password"]) + "&csqtt_version=2.5.0" // what the installer sets up (v2.5.0-legacy)
 		if s["name"] != "" {
 			q += "&name=" + csqttQueryEscape(s["name"])
 		}
@@ -717,6 +717,7 @@ func deployLink(s deployServer) string {
 	v.Set("pass", s["password"])
 	if s["deviceId"] != "" {
 		v.Set("device_id", s["deviceId"])
+		v.Set(ownDeviceMark, "1")
 	}
 	return link + "&" + v.Encode()
 }

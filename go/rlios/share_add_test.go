@@ -284,7 +284,7 @@ func TestSharedRelayIgnoresOwnDefaults(t *testing.T) {
 	hash := strings.Repeat("a", 43)
 	plus := mustParse(t, "wdtt://connect?v=1&host=203.0.113.7&dtls=56000&wg=56001&local=9000&password=p&hashes=abc&name=n")
 	links := []string{"csqtt://connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&hashes=" + hash + "#n",
-		"csqtt://" + sealShare(csqttShareKey, "connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&hashes="+hash+"&name=n"),
+		"csqtt://" + encryptCsqtt("connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&hashes="+hash+"&name=n"),
 		"csqtt://p%2Bw@vpn.example.com:46000#n"}
 	var cs []Profile
 	for _, link := range links {
@@ -327,7 +327,7 @@ func TestShareAfterRenameEverywhere(t *testing.T) {
 	links := []string{
 		"qwdtt://config?peer=203.0.113.7:56000&pass=pw&hashes=abc&name=old&mode=wg#old",
 		"csqtt://connect?v=2&host=vpn.example.com&peer=46000&password=pw&hashes=" + hash + "&name=old",
-		"csqtt://" + sealShare(csqttShareKey, "connect?v=2&host=vpn.example.com&peer=46000&password=pw&name=old&hashes="+hash),
+		"csqtt://" + encryptCsqtt("connect?v=2&host=vpn.example.com&peer=46000&password=pw&name=old&hashes="+hash),
 		"mrtt://" + mrttSeal("connect?v=2&host=203.0.113.5&peer=56000&password=pw1&name=old"),
 		"vmess://" + b64(`{"v":"2","ps":"old","add":"a.example","port":"443","id":"11111111-1111-4111-8111-111111111111","net":"tcp"}`),
 		"dnst://" + b64(`{"tag":"old","transport":{"type":"masterdns","domain":"s.example.com","mkey":"k","encryption":1},"backend":{"type":"socks"},"resolvers":["1.1.1.1"]}`),
@@ -377,5 +377,56 @@ func TestInsecureOfHTTPSProxy(t *testing.T) {
 		if !strings.Contains(string(sent), map[bool]string{true: `"insecure":true`, false: `"insecure":false`}[want]) {
 			t.Errorf("%s", sent)
 		}
+	}
+}
+
+func TestShareWithoutOwnDevice(t *testing.T) {
+	own := newDeployServer("qwdtt")
+	own["host"], own["password"], own["name"] = "203.0.113.7", "pw", "мой + сервер"
+	id := own["deviceId"]
+	share := func(link, name, ids string) (string, Profile) {
+		p := mustParse(t, link)
+		if p.Link = link; name != "" {
+			p.Name = name
+		}
+		text, _ := json.Marshal(p)
+		out := ShareLinkWithout(string(text), ids)
+		return out, mustParse(t, out)
+	}
+	deployed := deployLink(own)
+	if mustParse(t, deployed).Carrier["device_id"] != id || id == "" {
+		t.Fatal("the installed server's profile runs under its id")
+	}
+	for _, name := range []string{"", "новое имя"} {
+		link, p := share(deployed, name, "")
+		if strings.Contains(link, id) || strings.Contains(link, "device") || p.Carrier["device_id"] == id || p.Carrier["password"] != "pw" || p.Name != firstNonEmpty(name, own["name"]) {
+			t.Errorf("%s %+v", link, p)
+		}
+	}
+	// Installed by an earlier version: the link has no mark, the saved server names the id.
+	older := strings.Replace(deployed, "&"+ownDeviceMark+"=1", "", 1)
+	if older == deployed {
+		t.Fatal(deployed)
+	}
+	if link, _ := share(older, "", "x,"+id); strings.Contains(link, id) {
+		t.Error(link)
+	}
+	// Somebody else's stays, whatever servers are saved here.
+	const theirs = "qwdtt://config?peer=203.0.113.7:56000&pass=pw&hashes=&device_id=their-device&name=n"
+	if link, p := share(theirs, "", id); link != theirs || p.Carrier["device_id"] != "their-device" {
+		t.Error(link)
+	}
+	if link, _ := share(theirs, "", ""); link != theirs {
+		t.Error(link)
+	}
+}
+
+func TestDeployedCSQTTNamesItsVersion(t *testing.T) {
+	_ = SetRelayImportDefaults(`{"csqtt":{"csqtt_version":"2.6.0"}}`)
+	defer func() { _ = SetRelayImportDefaults("{}") }()
+	s := newDeployServer("csqtt")
+	s["host"], s["password"] = "203.0.113.7", "pw"
+	if p := mustParse(t, deployLink(s)); p.Carrier["csqtt_version"] != "2.5.0" || p.Carrier["protocol_variant"] != "legacy" {
+		t.Errorf("%+v", p)
 	}
 }

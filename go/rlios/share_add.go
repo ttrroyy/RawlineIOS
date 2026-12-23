@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -43,10 +44,29 @@ func parseAddLink(link string) ([]Profile, error) {
 
 // ShareLink is the profile's link: the one it came by, else, for a server made or changed here, Rawline's own form.
 // Empty for what only this app describes (groups, native transports): their JSON is copied instead.
-func ShareLink(profileJSON string) string {
+func ShareLink(profileJSON string) string { return ShareLinkWithout(profileJSON, "") }
+
+// ownDeviceMark stands in a link made by this app's installer: its device_id is this device's own.
+const ownDeviceMark = "own_device"
+
+// ShareLinkWithout is ShareLink without this device's own qWDTT ids: ownDevices (a comma between them) and marked ones.
+// Two people with one id are one device to the server. An id that came in somebody's link stays: an older server is
+// bound to it and accepts no other.
+func ShareLinkWithout(profileJSON, ownDevices string) string {
 	var p Profile
 	if json.Unmarshal([]byte(profileJSON), &p) != nil {
 		return ""
+	}
+	if p.Type == "qwdtt" && p.Link != "" {
+		link := changeLinkQuery(p.Link, func(query string) string {
+			q, _ := url.ParseQuery(query)
+			id := q.Get("device_id")
+			if id == "" || !q.Has(ownDeviceMark) && !slices.Contains(strings.Split(ownDevices, ","), id) {
+				return query
+			}
+			return dropLinkParams(query, "device_id", ownDeviceMark)
+		})
+		p.Link = firstNonEmpty(link, p.Link)
 	}
 	// Settings a link leaves out are the defaults of whoever imports it, so these two always name theirs.
 	if plus := strings.ToLower(p.Link); p.Type == "wdttplus" && p.Carrier != nil && (strings.HasPrefix(plus, "wdtt://connect?") || isAddLink(p.Link)) {
@@ -139,7 +159,7 @@ func changeLinkQuery(link string, change func(string) string) string {
 		plain, sealed, seal = text, err == nil, mrttSeal
 	case "csqtt":
 		plain, sealed = decryptCsqtt(body)
-		seal = func(text string) string { return sealShare(csqttShareKey, text) }
+		seal = encryptCsqtt
 	}
 	out := ""
 	if sealed {
@@ -169,6 +189,14 @@ func setLinkParam(query, key, value string) string {
 		return param
 	}
 	return query + "&" + param
+}
+
+// dropLinkParams leaves the other parameters of a query as they are written.
+func dropLinkParams(query string, keys ...string) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(query, "&"), func(part string) bool {
+		key, _, _ := strings.Cut(part, "=")
+		return slices.Contains(keys, key)
+	}), "&")
 }
 
 // jsonNamed renames a link that is base64 of JSON with the name inside.

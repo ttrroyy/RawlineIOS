@@ -46,11 +46,8 @@ func mrttDecrypt(payload string) (string, error) {
 	return string(plain), nil
 }
 
-func mrttSeal(plain string) string { return sealShare("mrtt-chiper-key", plain) }
-
-// sealShare encrypts a link's payload as the MRTT and CSQTT apps do: AES-256-GCM, the nonce first.
-func sealShare(secret, plain string) string {
-	key := sha256.Sum256([]byte(secret))
+func mrttSeal(plain string) string {
+	key := sha256.Sum256([]byte("mrtt-chiper-key"))
 	block, _ := aes.NewCipher(key[:])
 	gcm, _ := cipher.NewGCM(block)
 	nonce := make([]byte, gcm.NonceSize())

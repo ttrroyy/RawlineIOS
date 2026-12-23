@@ -778,7 +778,9 @@ final class IPTestCallback: NSObject, RliosIPTestCallbackProtocol {
 extension StoredProfile {
     /// What the profile is shared by: its link, or Rawline's rawline://add form for a server made or changed here.
     var shareLink: String? {
-        let made = RliosShareLink(json)
+        // The ids this app gave its own installed qWDTT servers stay here.
+        let own = type == "qwdtt" ? DeployStore.all().compactMap { $0["deviceId"] }.joined(separator: ",") : ""
+        let made = RliosShareLinkWithout(json, own)
         return made.isEmpty ? link : made
     }
 }
