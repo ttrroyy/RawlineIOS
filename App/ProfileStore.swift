@@ -87,9 +87,14 @@ final class ProfileStore: ObservableObject {
         persist()
     }
 
-    func remove(_ ids: Set<UUID>) {
-        db.profiles.removeAll { ids.contains($0.id) }
+    /// Drops what a test found unfit, except the server the tunnel runs through now. Returns how many went.
+    @discardableResult
+    func remove(_ ids: Set<UUID>) -> Int {
+        let kept = VPNController.tunnelProfileJSON == nil ? nil : db.selected
+        let before = db.profiles.count
+        db.profiles.removeAll { ids.contains($0.id) && $0.id != kept }
         persist()
+        return before - db.profiles.count
     }
 
     /// Puts a server into another group ("" is the server list). In a subscription it counts as made here, so the

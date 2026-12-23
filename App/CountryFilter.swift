@@ -122,7 +122,6 @@ extension ProfileStore {
         guard out.count < tested.count else {
             return out.isEmpty ? 0 : nil
         }
-        remove(Set(out.map(\.id)))
-        return out.count
+        return out.isEmpty ? 0 : remove(Set(out.map(\.id)))
     }
 }

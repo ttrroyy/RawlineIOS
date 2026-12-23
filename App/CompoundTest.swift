@@ -122,8 +122,7 @@ final class CompoundTest: ObservableObject {
             if !error.isEmpty { log.append(error) }
         }
         if !gone.isEmpty, !Task.isCancelled {
-            store.remove(gone)
-            log.append(String(localized: "Удалено недоступных: \(gone.count)"))
+            log.append(String(localized: "Удалено недоступных: \(store.remove(gone))"))
         }
         log.append(Task.isCancelled ? String(localized: "Тест остановлен") : String(localized: "Комплексный тест завершён"))
     }
