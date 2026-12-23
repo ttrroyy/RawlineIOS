@@ -83,7 +83,7 @@ jobs:
 
   core:
     name: RawlineCore xcframework
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +103,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/RawlineCore.xcframework
-          key: rawline-xcframework-xcode26-${{ env.RAWLINE_CORE_REF }}-${{ hashFiles('go/rlios/**', 'go/patches/**', 'scripts/*_core_ios.sh', 'core.properties', 'third_party/rawlinemobile/**', 'third_party/rawline-desktop/**') }}
+          key: rawline-xcframework-xcode27-${{ env.RAWLINE_CORE_REF }}-${{ hashFiles('go/rlios/**', 'go/patches/**', 'scripts/*_core_ios.sh', 'core.properties', 'third_party/rawlinemobile/**', 'third_party/rawline-desktop/**') }}
       - uses: actions/setup-go@v7
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -137,7 +137,7 @@ jobs:
 
   aivpn:
     name: AivpnCore xcframework (Rust)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -146,7 +146,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/AivpnCore.xcframework
-          key: aivpn-xcframework-xcode26-${{ hashFiles('scripts/build_aivpn_ios.sh') }}
+          key: aivpn-xcframework-xcode27-${{ hashFiles('scripts/build_aivpn_ios.sh') }}
       - name: Build AivpnCore.xcframework
         if: steps.cache.outputs.cache-hit != 'true'
         run: bash scripts/build_aivpn_ios.sh "$GITHUB_WORKSPACE/Frameworks"
@@ -158,7 +158,7 @@ jobs:
 
   rust:
     name: Rust transport ${{ matrix.lib }}
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -176,7 +176,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Frameworks/${{ matrix.framework }}.xcframework
-          key: rust-xcode26-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'go/patches/rust_ios.py', 'core.properties') }}
+          key: rust-xcode27-${{ matrix.lib }}-${{ hashFiles('scripts/build_rust_ios.sh', 'go/patches/rust_ios.py', 'core.properties') }}
       - name: Build ${{ matrix.framework }}.xcframework
         if: steps.cache.outputs.cache-hit != 'true'
         run: bash scripts/build_rust_ios.sh ${{ matrix.lib }} "$GITHUB_WORKSPACE/Frameworks"
