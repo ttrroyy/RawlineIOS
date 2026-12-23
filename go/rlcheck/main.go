@@ -45,6 +45,58 @@ func masqueSample() string {
 		"&address=172.16.0.2,2606:4700:110:8a36::2&network=h3"
 }
 
+func storedSamples() map[string]string {
+	const dial = `"tag":"s","server":"h.example.com","server_port":443,"connect_timeout":"5s","udp_fragment":true,"bind_interface":"eth7","inet4_bind_address":"192.0.2.9"`
+	const tls = `"tls":{"enabled":true,"server_name":"a.example.com","fragment":false,"record_fragment":true,"spoof_enabled":true,"spoof":"b.example.com",` +
+		`"spoof_method":"wrong-sequence","tls_tricks":{"mixedcase_sni":true},"utls":{"enabled":true,"fingerprint":"chrome"}}`
+	const quicTLS = `"tls":{"enabled":true,"server_name":"a.example.com","spoof_enabled":false,"ech":{"enabled":true,"query_server_name":"c.example.com","resolver":"1.1.1.1"}}`
+	const quic = `"idle_timeout":"30s","stream_receive_window":"8388608","connection_receive_window":"16 MB","max_concurrent_streams":10`
+	const id = `"11111111-2222-3333-4444-555555555555"`
+	const key = `"YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8="`
+	wg := func(rest string) string {
+		return `{"type":"wireguard","tag":"s","udp_fragment":true,"bind_interface":"eth7","private_key":` + key + `,"address":["10.0.0.2/32"],"mtu":1280,"worker_count":2,"dns":["10.0.0.1"],` + rest +
+			`"peers":[{"address":"h.example.com","port":51820,"public_key":` + key + `,"persistent_keepalive_interval":25}]}`
+	}
+	ovpn, _ := rlios.ParseText(ovpnSample())
+	var stored map[string]any
+	text, _ := json.Marshal(ovpn[0].Outbound)
+	_ = json.Unmarshal(text, &stored)
+	stored["type"], stored["otp_profile_id"], stored["only_advertised_routes"], stored["tunnel_dns"] = "openvpn", 3, false, "strict"
+	text, _ = json.Marshal(stored)
+	return map[string]string{
+		"vless":        `{"type":"vless",` + dial + `,"uuid":` + id + `,"packet_encoding":"","transport":{"type":"ws","path":"/a","headers":{"Host":"c.example.com"},"max_early_data":2048,"early_data_header_name":"Sec-WebSocket-Protocol","service_name":"x","authority":"y"},"multiplex":{"enabled":true,"protocol":"h2mux","max_connections":2},` + tls + `}`,
+		"vless grpc":   `{"type":"vless",` + dial + `,"uuid":` + id + `,"packet_encoding":"xudp","transport":{"type":"grpc","path":"/a","authority":"y","service_name":"x"},` + tls + `}`,
+		"vmess":        `{"type":"vmess",` + dial + `,"uuid":` + id + `,"security":"auto","transport":{"type":"http","host":"a.example.com, b.example.com","path":"/a","method":"GET"},` + tls + `}`,
+		"trojan":       `{"type":"trojan",` + dial + `,"password":"p","tls":{"enabled":true,"server_name":"a.example.com","reality":{"enabled":true,"public_key":"SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc","short_id":"ab"}},"multiplex":{"enabled":false}}`,
+		"shadowsocks":  `{"type":"shadowsocks",` + dial + `,"method":"aes-256-gcm","password":"p","plugin":"obfs-local;obfs=http;obfs-host=a.example.com"}`,
+		"hysteria":     `{"type":"hysteria",` + dial + `,"obfs":"o","auth_str":"p",` + quicTLS + `,` + quic + `}`,
+		"hysteria2":    `{"type":"hysteria2",` + dial + `,"password":"p","server_ports":["2000:3000"],"hop_interval":"20s","hop_interval_max":"40s","obfs":{"type":"salamander","password":"o","min_packet_size":0,"max_packet_size":0},` + quicTLS + `,` + quic + `}`,
+		"gecko":        `{"type":"hysteria2",` + dial + `,"password":"p","hop_interval_max":"40s","obfs":{"type":"gecko","password":"o","min_packet_size":100,"max_packet_size":1200},` + quicTLS + `}`,
+		"tuic":         `{"type":"tuic",` + dial + `,"uuid":` + id + `,"password":"p","congestion_control":"bbr","udp_relay_mode":"native",` + quicTLS + `,` + quic + `}`,
+		"juicity":      `{"type":"juicity",` + dial + `,"uuid":` + id + `,"password":"p",` + quicTLS + `}`,
+		"anytls":       `{"type":"anytls",` + dial + `,"tcp_fast_open":true,"password":"p","min_idle_session":0,` + tls + `}`,
+		"trusttunnel":  `{"type":"trusttunnel",` + dial + `,"username":"u","password":"p","quic":true,"quic_congestion_control":"bbr",` + tls + `}`,
+		"trusttunnel2": `{"type":"trusttunnel",` + dial + `,"username":"u","password":"p","health_check":true,"tls":{"enabled":true,"server_name":"a.example.com"}}`,
+		"http":         `{"type":"http",` + dial + `,"username":"u","password":"p","headers":{"X-A":"b"},"version":3,"disable_version_fallback":true,` + tls + `}`,
+		"socks":        `{"type":"socks",` + dial + `,"username":"u","password":"p","version":"4a","uot":true}`,
+		"phobos socks": `{"type":"socks",` + dial + `,"username":"u","password":"p","phobos_key":"k","phobos_masking":"STUN","phobos_media_ssrc":77}`,
+		"ssh":          `{"type":"ssh",` + dial + `,"user":"u","password":"p"}`,
+		"mieru":        `{"type":"mieru",` + dial + `,"transport":"TCP","username":"u","password":"p","multiplexing":"MULTIPLEXING_LOW"}`,
+		"snell":        `{"type":"snell",` + dial + `,"version":4,"psk":"p","obfs_mode":"http","obfs_host":"a.example.com"}`,
+		"shadowsocksr": `{"type":"shadowsocksr",` + dial + `,"method":"aes-256-cfb","password":"p","protocol":"origin","obfs":"plain"}`,
+		"shadowtls":    `{"type":"shadowtls",` + dial + `,"version":3,"password":"p",` + tls + `}`,
+		"dnstt":        `{"type":"dnstt","tag":"s","mode":"dnstt","domain":"t.example.com","public_key":"` + strings.Repeat("ab", 32) + `","socks":{"username":"u","password":"p"},"resolvers":["1.1.1.1","tls://dns.google","system"],"resolver_list":4,"tcp_fallback":true}`,
+		"masterdns":    `{"type":"masterdns","tag":"s","domain":["t.example.com"],"mode":"socks5","encryption_method":"xor","encryption_key":"k","resolvers":["1.1.1.1","9.9.9.0/30"],"resolver_list":4,"mtu":{"auto_remove_low":false}}`,
+		"wireguard":    wg(""),
+		"amnezia":      wg(`"amnezia_wg":{"jc":4,"jmin":10,"jmax":50},`),
+		"openconnect":  `{"type":"openconnect",` + dial + `,"server_path":"grp","flavor":"anyconnect","username":"u","password":"p","otp_profile_id":1,"only_advertised_routes":true,"tunnel_dns":""}`,
+		"openvpn":      string(text),
+		"xray xdns": `{"tag":"s","protocol":"vless","settings":{"address":"203.0.113.9","port":53,"id":` + id + `,"encryption":"none"},"mux":{"enabled":true,"concurrency":4},` +
+			`"streamSettings":{"network":"kcp","security":"none","sockopt":{"interface":"eth7"},"xdnsResolvers":["9.9.9.9","https://dns.google/dns-query"],"xdnsResolverList":3,` +
+			`"finalmask":{"udp":[{"type":"xdns","settings":{"domains":["t.example.com"],"resolvers":[]}}]}}}`,
+	}
+}
+
 // check builds a tunnel config for p and runs both core checkers on it.
 func check(p rlios.Profile) error {
 	if err := checkWith(p, rlios.DefaultSettings()); err != nil {
@@ -342,6 +394,17 @@ func main() {
 			}
 			return profiles[0], nil
 		},
+	}
+	// As Rawline shares them, by rawline://add: its own storage, with keys the core refuses.
+	for name, text := range storedSamples() {
+		text := text
+		extra["stored "+name] = func() (rlios.Profile, error) {
+			list, err := rlios.ParseText("rawline://add/" + b64(text))
+			if err != nil {
+				return rlios.Profile{}, err
+			}
+			return list[0], nil
+		}
 	}
 	for name, make := range extra {
 		p, err := make()

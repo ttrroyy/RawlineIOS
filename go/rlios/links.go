@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -1235,6 +1236,22 @@ func parseJSON(text string) ([]Profile, error) {
 			items = []any{v}
 		}
 	}
+	// Rawline shares a server as it stores it, not as the core takes it.
+	var unread error
+	items = slices.Clone(items)
+	for i, item := range items {
+		obj, ok := item.(map[string]any)
+		if _, own := obj["supported"].(bool); !ok || own {
+			continue
+		}
+		if obj["protocol"] != nil && obj["type"] == nil {
+			items[i] = xrayFromStored(obj)
+		} else if stored, err := fromStored(obj); err != nil {
+			unread, items[i] = err, nil
+		} else {
+			items[i] = stored
+		}
+	}
 	var profiles []Profile
 	byTag := map[string]map[string]any{}
 	for _, item := range items {
@@ -1298,6 +1315,9 @@ func parseJSON(text string) ([]Profile, error) {
 			continue
 		}
 		if !proxyTypes[typ] {
+			if ownLinkTypes[typ] != "" {
+				unread = errOwnLink(typ)
+			}
 			continue
 		}
 		profiles = append(profiles, throughFront(server(obj), singBoxDetour(obj), func(tag string) (frontHop, bool) {
@@ -1309,6 +1329,9 @@ func parseJSON(text string) ([]Profile, error) {
 		}))
 	}
 	if len(profiles) == 0 {
+		if unread != nil {
+			return nil, unread
+		}
 		return nil, errors.New("no outbounds in JSON")
 	}
 	return profiles, nil

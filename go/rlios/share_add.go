@@ -56,7 +56,7 @@ func ShareLink(profileJSON string) string {
 	if out == nil || len(p.Members) > 0 || p.Carrier != nil || p.Config != nil {
 		return ""
 	}
-	out = copyMap(out)
+	out = toStored(out)
 	out["tag"] = p.Name
 	text, err := json.Marshal(out)
 	if err != nil {
