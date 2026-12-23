@@ -613,6 +613,10 @@ def arq_held() -> str:
 def arq_streams(carriers: Path):
     """CottenDNS and MasterDNS. A stream had a queue of 20000 slots (640 KB), took a whole window out of the buffer
     before writing it, and a packet waited for its turn in the 8 or 64 KB buffer it was read into."""
+    # MRTT and Rawline have it already: a waiting reset picked after a look at stream 0's ping sent that ping under
+    # the reset's stream number.
+    replace(carriers / "cottendns/internal/client/dispatcher.go", "\t\t\tselectedID = -1\n\t\t\tpeekedOK = true\n",
+            "\t\t\tselectedID = -1\n\t\t\tselected = nil\n\t\t\tpeekedOK = true\n")
     for name, size in (("cottendns", "c.runtimeDNSReadBufferSize()"), ("mdtt", "RuntimeUDPReadBufferSize")):
         arq = carriers / name / "internal/arq/arq.go"
         (arq.parent / "held.go").write_text(arq_held(), encoding="utf-8", newline="\n")

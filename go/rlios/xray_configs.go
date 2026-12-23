@@ -139,7 +139,8 @@ func flatXray(out map[string]any) map[string]any {
 }
 
 // withMultiplex moves a VLESS or VMess outbound's "mux" to settings.multiplex, where Xray reads it now (it ignores
-// the old block with a warning). -1 was "not through the mux" and 0 streams Xray's 8.
+// the old block with a warning). -1 was "not through the mux" and 0 streams Xray's 8. UDP without a pool of its own
+// now rides the TCP one, so kept out of a TCP mux it gets a connection per flow: 1.
 func withMultiplex(out map[string]any) map[string]any {
 	mux, ok := out["mux"].(map[string]any)
 	if protocol := strings.ToLower(str(out["protocol"])); !ok || protocol != "vless" && protocol != "vmess" {
@@ -155,11 +156,19 @@ func withMultiplex(out map[string]any) map[string]any {
 	if streams == 0 {
 		streams = 8
 	}
+	if udp < 0 && streams > 0 {
+		udp = 1
+	}
+	if streams < 0 && udp <= 0 {
+		return out // neither goes through it
+	}
 	multiplex := map[string]any{"concurrency": max(streams, 0), "xudpConcurrency": max(udp, 0)}
 	if n := int(num(mux["maxConnections"])); n > 0 {
 		multiplex["maxConnections"] = n
 	}
-	if v := str(mux["xudpProxyUDP443"]); v != "" {
+	stream, _ := out["streamSettings"].(map[string]any)
+	// Xray refuses "skip" on XDRIVE, where nothing may leave the mux.
+	if v := str(mux["xudpProxyUDP443"]); v != "" && (v != "skip" || str(stream["network"]) != "xdrive") {
 		multiplex["xudpProxyUDP443"] = v
 	}
 	settings["multiplex"], out["settings"] = multiplex, settings

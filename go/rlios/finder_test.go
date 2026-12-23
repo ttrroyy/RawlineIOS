@@ -263,11 +263,40 @@ func TestTCPOnlyServersRefuseWireGuardWarp(t *testing.T) {
 		{"shadowtls and shadowsocks", Profile{Type: "chain", Members: []Profile{tls, plain}}, true},
 		{"shadowtls and UDP over TCP", Profile{Type: "chain", Members: []Profile{tls, wrapped}}, false},
 		{"shadowtls and vless", Profile{Type: "chain", Members: []Profile{tls, hop(map[string]any{"type": "vless"})}}, false},
+		{"http", hop(map[string]any{"type": "http"}), true},
+		{"ssh and vless", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "vless"})}}, false},
+		{"ssh and Xray's trojan", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}),
+			{Type: "trojan", Xray: map[string]any{"protocol": "trojan", "streamSettings": map[string]any{"network": "raw"}}}}}, false},
+		{"ssh and hysteria2", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "hysteria2"})}}, true},
+		{"vless and ssh", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "vless"}), hop(map[string]any{"type": "ssh"})}}, true},
 		{"shadowsocks", plain, false},
 		{"aivpn", Profile{Type: "aivpn", TCPOnly: true}, false},
 	} {
 		if got := carriesTCPOnly(c.p); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+func TestWarpInsideChain(t *testing.T) {
+	ssh := Profile{Name: "s", Type: "ssh", Supported: true, Outbound: map[string]any{"type": "ssh"}}
+	vision := Profile{Name: "v", Type: "vless", Supported: true, Xray: map[string]any{"protocol": "vless", "settings": map[string]any{"flow": "xtls-rprx-vision"}}}
+	wg := Profile{Type: "wireguard", Supported: true, Outbound: map[string]any{"type": "wireguard", "server": "engage.cloudflareclient.com"}}
+	masque := Profile{Type: "masque", Supported: true, Outbound: map[string]any{"type": "masque", "http_version": 3}}
+	if _, err := chainWithWarp([]Profile{ssh, wg}); err == nil {
+		t.Error("WireGuard WARP over SSH was let through")
+	}
+	if got, err := chainWithWarp([]Profile{ssh, masque}); err != nil || got[1].Outbound["http_version"] != 2 || masque.Outbound["http_version"] != 3 {
+		t.Errorf("MASQUE over SSH: %v %v", got, err)
+	}
+	if _, err := chainWithWarp([]Profile{ssh, vision, wg}); err != nil {
+		t.Errorf("WireGuard WARP over VLESS over SSH: %v", err)
+	}
+	got, err := chainWithWarp([]Profile{vision, masque})
+	if err != nil || got[0].Xray["settings"].(map[string]any)["flow"] != "xtls-rprx-vision-udp443" || got[1].Outbound["http_version"] != 3 {
+		t.Errorf("MASQUE over Vision: %v %v", got, err)
+	}
+	if _, err := chainWithWarp([]Profile{wg, ssh}); err != nil {
+		t.Errorf("WARP first: %v", err)
 	}
 }

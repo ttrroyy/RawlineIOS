@@ -151,8 +151,12 @@ func (s *proxySet) addChain(p Profile, tag, detour string) error {
 	if len(p.Members) < 2 {
 		return errors.New("a chain needs at least two servers")
 	}
+	members, err := chainWithWarp(p.Members)
+	if err != nil {
+		return err
+	}
 	prev := detour
-	for i, m := range p.Members {
+	for i, m := range members {
 		if len(m.Members) > 0 {
 			return errors.New("groups cannot be nested")
 		}

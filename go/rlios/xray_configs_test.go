@@ -47,6 +47,17 @@ func TestXrayMuxMoves(t *testing.T) {
 	if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, want) || got["mux"] != nil {
 		t.Fatalf("%v", got)
 	}
+	for _, c := range []struct{ tcp, udp, wantTCP, wantUDP int }{{8, -1, 8, 1}, {0, -1, 8, 1}, {8, 0, 8, 0}, {-1, 16, 0, 16}} {
+		got = flatXray(out(map[string]any{"enabled": true, "concurrency": float64(c.tcp), "xudpConcurrency": float64(c.udp)}))
+		want := map[string]any{"concurrency": c.wantTCP, "xudpConcurrency": c.wantUDP}
+		if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, want) {
+			t.Fatalf("%+v: %v", c, have)
+		}
+	}
+	got = flatXray(out(map[string]any{"enabled": true, "concurrency": float64(-1), "xudpConcurrency": float64(-1)}))
+	if got["settings"].(map[string]any)["multiplex"] != nil {
+		t.Fatalf("both off: %v", got)
+	}
 	got = flatXray(out(map[string]any{"enabled": false, "concurrency": float64(8)}))
 	if got["mux"] != nil || got["settings"].(map[string]any)["multiplex"] != nil {
 		t.Fatalf("%v", got)

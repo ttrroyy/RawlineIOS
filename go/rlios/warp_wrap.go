@@ -48,9 +48,12 @@ func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 	if !isWarp(*warp) {
 		return "", errors.New("WARP: выбранный профиль не WARP, выберите другой в настройках WARP")
 	}
-	masque := warp.Outbound != nil && warp.Outbound["type"] == "masque"
-	if carriesTCPOnly(p) && !masque {
-		return "", fmt.Errorf("WARP в режиме WireGuard работает по UDP, а «%s» передаёт только TCP: выберите WARP в режиме MASQUE", firstNonEmpty(p.Name, p.Type))
+	hop, masque := *warp, warp.Outbound["type"] == "masque"
+	if carriesTCPOnly(p) {
+		var err error
+		if hop, err = overTCP(hop, firstNonEmpty(p.Name, p.Type)); err != nil {
+			return "", err
+		}
 	}
 	if masque {
 		p = visionWithQUIC(p)
@@ -58,26 +61,18 @@ func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 	if err := s.add(p, tagNoWarp, ""); err != nil {
 		return "", err
 	}
-	hop := *warp
-	if masque && carriesTCPOnly(p) {
-		out := copyMap(hop.Outbound)
-		out["http_version"] = 2
-		delete(out, "disable_version_fallback")
-		hop.Outbound = out
-	}
 	if err := s.add(hop, tagProxy, tagNoWarp); err != nil {
 		return "", fmt.Errorf("WARP: %w", err)
 	}
 	return tagNoWarp, nil
 }
 
-// carriesTCPOnly: a server, or one of its hops or members, that carries no UDP.
+// carriesTCPOnly: UDP does not get through the server, the chain or, in a group, through one of its members.
 func carriesTCPOnly(p Profile) bool {
-	for i, m := range p.Members {
-		// ShadowTLS is a stream: what follows it brings UDP only when it wraps it in one.
-		if m.Outbound != nil && m.Outbound["type"] == "shadowtls" && i+1 < len(p.Members) && udpInStream(p.Members[i+1].Outbound) {
-			continue
-		}
+	if p.Type == "chain" && len(p.Members) > 0 {
+		return chainTCPOnly(p.Members)
+	}
+	for _, m := range p.Members {
 		if carriesTCPOnly(m) {
 			return true
 		}
@@ -90,17 +85,43 @@ func carriesTCPOnly(p Profile) bool {
 	case "dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar":
 		return true
 	}
+	// An HTTP proxy that knows CONNECT-UDP is the exception.
 	switch p.Outbound["type"] {
-	case "ssh", "masterdns", "shadowtls":
+	case "ssh", "masterdns", "shadowtls", "http":
 		return true
 	}
 	return p.Outbound["network"] == "tcp"
 }
 
-// udpInStream: the outbound sends UDP inside its TCP connection.
-func udpInStream(out map[string]any) bool {
+// chainTCPOnly looks from the chain's exit back: a hop with UDP inside its own stream needs no more than TCP below
+// it, any other sends UDP packets through the hop before.
+func chainTCPOnly(members []Profile) bool {
+	for i := len(members) - 1; i >= 0; i-- {
+		if carriesTCPOnly(members[i]) {
+			return true
+		}
+		if udpInStream(members[i]) {
+			return false
+		}
+	}
+	return false
+}
+
+// udpInStream: the server takes UDP inside a TCP connection.
+func udpInStream(p Profile) bool {
+	if p.Xray != nil {
+		stream, _ := p.Xray["streamSettings"].(map[string]any)
+		switch strings.ToLower(str(p.Xray["protocol"])) {
+		case "vless", "vmess", "trojan":
+			tls, _ := stream["tlsSettings"].(map[string]any)
+			alpn := fmt.Sprint(tls["alpn"])
+			network := normalizeXrayNetwork(str(stream["network"]))
+			return network != "kcp" && network != "mkcp" && network != "quic" && network != "hysteria" && alpn != "[h3]"
+		}
+		return false
+	}
 	for _, key := range []string{"udp_over_tcp", "multiplex"} {
-		switch v := out[key].(type) {
+		switch v := p.Outbound[key].(type) {
 		case bool:
 			if v {
 				return true
@@ -111,12 +132,46 @@ func udpInStream(out map[string]any) bool {
 			}
 		}
 	}
-	// These carry it in the stream by themselves.
-	switch out["type"] {
+	switch p.Outbound["type"] {
 	case "vless", "vmess", "trojan", "anytls":
-		return true
+		transport, _ := p.Outbound["transport"].(map[string]any)
+		return transport["type"] != "quic"
 	}
 	return false
+}
+
+// overTCP is the WARP for a server that carries no UDP: MASQUE over HTTP/2; WireGuard has no such way.
+func overTCP(warp Profile, server string) (Profile, error) {
+	if warp.Outbound["type"] != "masque" {
+		return warp, fmt.Errorf("WARP в режиме WireGuard работает по UDP, а «%s» передаёт только TCP: выберите WARP в режиме MASQUE", server)
+	}
+	out := copyMap(warp.Outbound)
+	out["http_version"] = 2
+	delete(out, "disable_version_fallback")
+	warp.Outbound = out
+	return warp, nil
+}
+
+// chainWithWarp is a chain's servers with a WARP among them able to run over those before it.
+func chainWithWarp(members []Profile) ([]Profile, error) {
+	members = append([]Profile(nil), members...)
+	for i := 1; i < len(members); i++ {
+		if !isWarp(members[i]) {
+			continue
+		}
+		if chainTCPOnly(members[:i]) {
+			warp, err := overTCP(members[i], firstNonEmpty(members[i-1].Name, members[i-1].Type))
+			if err != nil {
+				return nil, err
+			}
+			members[i] = warp
+		} else if members[i].Outbound["type"] == "masque" {
+			for j := range i {
+				members[j] = visionWithQUIC(members[j])
+			}
+		}
+	}
+	return members, nil
 }
 
 // visionWithQUIC lets Xray's Vision carry UDP to port 443, where MASQUE runs: plain Vision refuses it.
