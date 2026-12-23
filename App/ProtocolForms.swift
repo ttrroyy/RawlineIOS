@@ -87,7 +87,8 @@ enum ProtocolForms {
         case ("xray_vless", "streamSetting.ws.ed"), ("xray_vless", "streamSetting.httpupgrade.ed"):
             return earlyData(object, path: earlyDataPath(field)).size
         case ("xray_vless", "streamSetting.xdnsResolvers"):
-            return xdnsMask(object).flatMap { ($0.mask["settings"] as? [String: Any])?["resolvers"] }
+            let settings = xdnsMask(object)?.mask["settings"] as? [String: Any]
+            return RliosXDNSResolverLines(json(settings?["resolvers"])).split(separator: "\n").map(String.init)
         case ("xray_vless", _) where secretRows[field.key] != nil:
             let secrets = ProfileFormFields.value(object, xdriveSecrets) as? [String] ?? [], index = secretRows[field.key] ?? 0
             return secrets.indices.contains(index) && !secrets[index].isEmpty ? secrets[index] : nil
@@ -180,7 +181,9 @@ enum ProtocolForms {
         case ("xray_vless", "streamSetting.xdnsResolvers"):
             guard let found = xdnsMask(object), var masks = ProfileFormFields.value(object, "streamSettings.finalmask.udp") as? [Any] else { return }
             var mask = found.mask, settings = mask["settings"] as? [String: Any] ?? [:]
-            settings["resolvers"] = value
+            // Xray's own shape: objects with their addresses, not the lines typed here.
+            let lines = (value as? [String] ?? []).joined(separator: "\n")
+            settings["resolvers"] = lines.isEmpty ? nil : array(RliosXDNSResolversFromLines(lines, json(settings["resolvers"])))
             mask["settings"] = settings
             masks[found.index] = mask
             ProfileFormFields.set(&object, ["streamSettings", "finalmask", "udp"], masks)
@@ -196,6 +199,13 @@ enum ProtocolForms {
                 if secrets.count == 3, secrets[2].isEmpty { secrets.removeLast() }
             } else { while secrets.count < 3 { secrets.append("") } }
             ProfileFormFields.set(&object, xdriveSecrets.split(separator: ".").map(String.init), secrets.allSatisfy(\.isEmpty) ? nil : secrets)
+            return
+        case ("masque-client", "address"):
+            // Bare addresses get their /32 or /128, as Android saves them.
+            object["address"] = (value as? [Any])?.map { item -> String in
+                let text = "\(item)"
+                return text.contains("/") ? text : text + (text.contains(":") ? "/128" : "/32")
+            }
             return
         case ("wireguard", "enable_amnezia"):
             object["amnezia_wg"] = value as? Bool == true ? (object["amnezia_wg"] ?? [String: Any]()) : nil
@@ -277,7 +287,8 @@ enum ProtocolForms {
     }
 
     /// Menus whose values the core reads as numbers.
-    private static let numericChoices: Set<String> = ["realm_ip_version", "http_version", "shadowtls.version", "snell.version"]
+    private static let numericChoices: Set<String> = ["realm_ip_version", "http_version", "shadowtls.version", "snell.version", "masque-client.version",
+                                                      "http.version"]
 
     private static func json(_ value: Any?) -> String {
         guard let value, JSONSerialization.isValidJSONObject(value), let data = try? JSONSerialization.data(withJSONObject: value) else { return "[]" }
@@ -345,6 +356,16 @@ enum ProtocolForms {
             if ["server", "serverPort", "server_ports", "hop_interval", "hop_interval_max"].contains(key), object["realm"] != nil { return false }
         case "socks":
             if key == "password" || key == "uot", string("version") == "4" { return false }
+            // The network's gateway takes the address's place; the address stays in the profile.
+            if key == "server" { return !on("use_gateway") }
+        case "trusttunnel":
+            if key == "dial.quic_opener" { return on("quic") }
+        case "masque-client":
+            // HTTP/1.1 reads no QUIC or HTTP/2 options, HTTP/2 only its own.
+            let version = string("version")
+            if version == "1", key.hasPrefix("quic.") || key == "http2_connect_mode" { return false }
+            if version == "1" || version == "2",
+               ["quic.initial_packet_size", "quic.disable_path_mtu_discovery", "dial.quic_opener"].contains(key) { return false }
         case "phobos":
             if key == "phobos_media_ssrc" { return string("masking") == "media" }
         case "snell":

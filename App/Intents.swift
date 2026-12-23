@@ -29,6 +29,13 @@ private func connectSelected(_ vpn: VPNController) async -> IntentDialog {
     return "Подключение к \(profile.name)"
 }
 
+/// Waits for the stop: with the kill switch on, iOS first takes the settings that let the tunnel stay down.
+@MainActor
+private func stop(_ vpn: VPNController) async {
+    vpn.disconnect()
+    for _ in 0..<30 where vpn.isActive { try? await Task.sleep(nanoseconds: 100_000_000) }
+}
+
 struct DisconnectIntent: AppIntent {
     static var title: LocalizedStringResource = "Отключить Rawline"
     static var description = IntentDescription("Отключает VPN.")
@@ -37,7 +44,7 @@ struct DisconnectIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let vpn = VPNController()
         await vpn.load()
-        vpn.disconnect()
+        await stop(vpn)
         return .result(dialog: "VPN отключён")
     }
 }
@@ -51,7 +58,7 @@ struct ToggleIntent: AppIntent {
         let vpn = VPNController()
         await vpn.load()
         if vpn.isActive {
-            vpn.disconnect()
+            await stop(vpn)
             return .result(dialog: "VPN отключён")
         }
         return .result(dialog: await connectSelected(vpn))

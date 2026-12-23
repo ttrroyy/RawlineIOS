@@ -56,6 +56,8 @@ struct Subscription: Codable, Identifiable, Hashable {
     /// The link it came from was encrypted: its URL is not shown.
     var hidden: Bool?
     var lastError: String?
+    /// Exit countries by two-letter code: "HK,JP" keeps only those, "!RU" removes one (App/CountryFilter.swift).
+    var countries: String?
     /// RawlineMobile's group settings: the servers' order (0 as listed, 1 by ping, 2 by name), what an update
     /// drops, the request it makes, how often it runs and whether the info card shows.
     var sortRule: Int?
@@ -247,6 +249,14 @@ struct VPNSettings: Codable, Equatable {
     var subscriptionTimeout = 30
     /// Remote route profiles are fetched again this often; 0 only by hand.
     var routeUpdateHours = 24
+    /// Everything leaves through this WARP profile, itself reached through the selected server (rlios.Settings.Warp,
+    /// put in by VPNController).
+    var warpAll = false
+    var warpProfile: UUID?
+    /// iOS brings the tunnel back itself until it is switched off in the app (VPNController.prepareManager).
+    var killSwitch = false
+    /// Set only in the copy the app builds a config from, as dashboardPath: the rule lists the app came with.
+    var bundledRuleSets: [String]?
 
     enum CodingKeys: String, CodingKey {
         case logLevel = "log_level", remoteDNS = "remote_dns", directDNS = "direct_dns", mtu, ipv6
@@ -262,6 +272,7 @@ struct VPNSettings: Codable, Equatable {
         case testURL = "test_url", testTimeout = "test_timeout", updateOnOpen = "update_on_open", pingOnOpen = "ping_on_open"
         case connectOnOpen = "connect_on_open", userAgent = "user_agent", subscriptionTimeout = "subscription_timeout"
         case routeUpdateHours = "route_update_hours"
+        case warpAll = "warp_all", warpProfile = "warp_profile", killSwitch = "kill_switch", bundledRuleSets = "bundled_rule_sets"
     }
 
     init() {}
@@ -307,6 +318,9 @@ struct VPNSettings: Codable, Equatable {
         userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
         subscriptionTimeout = try c.decodeIfPresent(Int.self, forKey: .subscriptionTimeout) ?? d.subscriptionTimeout
         routeUpdateHours = try c.decodeIfPresent(Int.self, forKey: .routeUpdateHours) ?? d.routeUpdateHours
+        warpAll = try c.decodeIfPresent(Bool.self, forKey: .warpAll) ?? false
+        warpProfile = try? c.decodeIfPresent(UUID.self, forKey: .warpProfile)
+        killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? false
     }
 
     /// As ProfileDatabase.unreadable: the settings file exists but could not be read (before the first unlock).

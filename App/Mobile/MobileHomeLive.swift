@@ -193,16 +193,18 @@ struct CurrentConnectionsView: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var model = StatsModel()
     @State private var expanded: Set<String> = []
+    @AppStorage("show-closed-connections") private var showClosed = true
 
     private struct Site: Identifiable {
         let id: String
         let connections: [StatsModel.Connection]
+        var open: Int { connections.filter { $0.closed == nil }.count }
         var up: Int64 { connections.reduce(0) { $0 + $1.up } }
         var down: Int64 { connections.reduce(0) { $0 + $1.down } }
     }
 
     private var sites: [Site] {
-        Dictionary(grouping: model.connections, by: \.site).map { Site(id: $0.key, connections: $0.value) }
+        Dictionary(grouping: model.connections + (showClosed ? model.closed : []), by: \.site).map { Site(id: $0.key, connections: $0.value) }
             .sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
     }
 
@@ -214,7 +216,7 @@ struct CurrentConnectionsView: View {
         guard model.loaded else {
             return model.error == nil ? String(localized: "Подключение…") : String(localized: "Данные о соединениях недоступны")
         }
-        return model.connections.isEmpty ? String(localized: "Нет активных соединений") : nil
+        return model.connections.isEmpty && (!showClosed || model.closed.isEmpty) ? String(localized: "Нет активных соединений") : nil
     }
 
     var body: some View {
@@ -231,6 +233,11 @@ struct CurrentConnectionsView: View {
         .navigationTitle("Соединения")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            Menu {
+                Toggle("Показывать недавно закрытые", isOn: $showClosed)
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
         .onAppear(perform: follow)
         .onDisappear { model.stop() }
         .onChange(of: vpn.status) { _ in follow() }
@@ -252,13 +259,14 @@ struct CurrentConnectionsView: View {
             if open { expanded.remove(site.id) } else { expanded.insert(site.id) }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(open ? "▾" : "▸")  \(site.id) (\(site.connections.count))").font(.geologica(15, .bold)).lineLimit(1)
+                Text("\(open ? "▾" : "▸")  \(site.id) (\(site.open))").font(.geologica(15, .bold)).lineLimit(1)
                 Text([routes.count == 1 ? routes.first ?? "" : "", Self.traffic(site.up, site.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
                 if open {
                     ForEach(site.connections) { c in
                         Rectangle().fill(palette.muted.opacity(0.2)).frame(height: 1).padding(.vertical, 7)
-                        Text(c.host).font(.geologica(14)).lineLimit(1)
+                        Text(c.closed == nil ? c.host : c.host + " · " + String(localized: "закрыто")).font(.geologica(14)).lineLimit(1)
+                            .foregroundStyle(c.closed == nil ? palette.text : palette.muted)
                         Text([c.network, route(c), Self.traffic(c.up, c.down)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
                             .font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(2)
                     }
@@ -268,6 +276,7 @@ struct CurrentConnectionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .glass(MobilePalette.row)
+            .opacity(site.open > 0 ? 1 : 0.5)
         }
         .buttonStyle(PressScale())
         .foregroundStyle(palette.text)

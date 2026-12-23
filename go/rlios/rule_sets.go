@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -84,4 +85,19 @@ func writeEmptyRuleSets(dir string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, emptyRuleSetSource), []byte(`{"version":1,"rules":[]}`), 0o644)
+}
+
+// bundledRuleSetDir is where the app copies the lists it was built with (scripts/fetch_rulesets.sh), under the core's
+// base path.
+const bundledRuleSetDir = "rule-sets"
+
+// startFromBundled gives each list that came with the app its copy to start from: the rules hold from the first
+// start, before anything is downloaded. The core loads it only while it has no newer one of its own.
+func startFromBundled(ruleSets []any, bundled []string) {
+	for _, item := range ruleSets {
+		rs := item.(map[string]any)
+		if tag := str(rs["tag"]); rs["format"] == "binary" && slices.Contains(bundled, tag) {
+			rs["initial_path"] = bundledRuleSetDir + "/" + tag + ".srs"
+		}
+	}
 }

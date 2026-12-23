@@ -190,7 +190,11 @@ func ParseLink(link string) (Profile, error) {
 	case "slipnet":
 		p, err = parseSlipNet(link)
 	case "masque":
-		p, err = parseMasque(link)
+		if isMasqueServerLink(link) {
+			p, err = parseMasqueServer(link)
+		} else {
+			p, err = parseMasque(link)
+		}
 	default:
 		if kind, native := nativeSchemes[scheme]; native {
 			return Profile{
@@ -891,6 +895,7 @@ func parseSocks(link, scheme string) (Profile, error) {
 		version = "4a"
 	}
 	q := u.Query()
+	gateway := truthy(q.Get("gateway"))
 	// socks::ParseFromLink (RawlineMobile Socks.kt): ?version= wins over the scheme; anything but 4 and 4a is 5.
 	if v := strings.ToLower(strings.TrimSpace(q.Get("version"))); q.Has("version") {
 		switch v {
@@ -901,6 +906,10 @@ func parseSocks(link, scheme string) (Profile, error) {
 		}
 	}
 	out := map[string]any{"type": "socks", "server": server, "server_port": port, "version": version}
+	// gateway=1: the core dials the network's gateway, a phone that shares its proxy, whatever its address is.
+	if gateway {
+		out["use_gateway"] = true
+	}
 	// uot=true or a positive number: UDP over TCP, the core's udp_over_tcp (Socks.build). SOCKS4 carries no
 	// UDP at all, so it stays off there.
 	uot := strings.TrimSpace(q.Get("uot"))
@@ -1106,16 +1115,24 @@ var proxyTypes = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "shadowsocksr": true, "hysteria": true,
 	"hysteria2": true, "tuic": true, "socks": true, "http": true, "wireguard": true, "anytls": true,
 	"shadowtls": true, "naive": true, "ssh": true, "mieru": true, "snell": true, "juicity": true,
-	"openvpn-client": true, "openconnect": true, "masque": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
+	"openvpn-client": true, "openconnect": true, "masque": true, "masque-client": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
 	"phobos": true,
 }
 
 // endpointTypes are the ones the core takes under "endpoints": as an outbound they are an unknown type.
-var endpointTypes = map[string]bool{"wireguard": true, "openvpn-client": true, "openconnect": true, "masque": true}
+var endpointTypes = map[string]bool{"wireguard": true, "openvpn-client": true, "openconnect": true, "masque": true, "masque-client": true}
 
 var xrayProxyProtocols = map[string]bool{
 	"vless": true, "vmess": true, "trojan": true, "shadowsocks": true, "socks": true, "http": true,
 	"wireguard": true, "hysteria": true,
+}
+
+// profileType is the profile's type for a core type: "openvpn-client" is "openvpn", but a MASQUE server is not WARP.
+func profileType(typ string) string {
+	if typ == "masque-client" {
+		return typ
+	}
+	return strings.TrimSuffix(typ, "-client")
 }
 
 func isList(raw any) bool { _, ok := raw.([]any); return ok }
@@ -1174,7 +1191,7 @@ func parseJSON(text string) ([]Profile, error) {
 		typ, own := str(obj["type"]), copyMap(obj)
 		delete(own, "tag")
 		delete(own, "detour")
-		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: strings.TrimSuffix(typ, "-client"), Outbound: own, Endpoint: endpointTypes[typ], Supported: true}
+		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true}
 	}
 	for _, item := range items {
 		obj, ok := item.(map[string]any)

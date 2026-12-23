@@ -222,6 +222,9 @@ jobs:
           find Resources/sb-dashboard -type f -name '.*' -delete
           test -s Resources/sb-dashboard/index.html
           du -sh Resources/sb-dashboard
+      - name: Fetch the built-in rule lists
+        # A list that cannot be had today is downloaded by the app itself, as before.
+        run: bash scripts/fetch_rulesets.sh || echo "::warning::some rule lists are missing from the build"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate project

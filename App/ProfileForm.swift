@@ -176,6 +176,7 @@ struct ProfileFormFields: View {
         ("SSH", #"{"type":"ssh","server":"","server_port":22,"user":"root"}"#),
         ("WireGuard", #"{"type":"wireguard","address":["10.0.0.2/32"],"private_key":"","peers":[{"address":"","port":51820,"public_key":"","allowed_ips":["0.0.0.0/0","::/0"]}]}"#),
         ("MASQUE", #"{"type":"masque","server":"","server_port":443,"private_key":"","peer_public_key":"","address":["172.16.0.2/32"]}"#),
+        ("MASQUE IP", #"{"type":"masque-client","server":"","server_port":443,"username":"","password":"","tls":{"enabled":true}}"#),
         ("OpenVPN", #"{"type":"openvpn-client","network":"udp","servers":[{"server":"","server_port":1194}],"username":"","password":"","tls":{}}"#),
         ("OpenConnect", #"{"type":"openconnect","server":"","username":"","password":""}"#),
         ("DNSTT / VayDNS", #"{"type":"dnstt","mode":"dnstt","domain":"","public_key":"","socks":{}}"#),

@@ -68,6 +68,10 @@ type Settings struct {
 	// RouteServers are the servers the rules of RouteProfile name (RouteRule.Server), by their id: each one
 	// runs beside the selected server, for its rules only.
 	RouteServers map[string]RouteServer `json:"route_servers,omitempty"`
+	// Warp, when set, is the WARP profile the selected server's traffic leaves through (warp_wrap.go).
+	Warp *Profile `json:"warp,omitempty"`
+	// BundledRuleSets are the lists the app brought along and copied under the core's base path (rule_sets.go).
+	BundledRuleSets []string `json:"bundled_rule_sets,omitempty"`
 	// DashboardPath, when set, serves the sing-box dashboard the app unpacked there through the core's api
 	// service (RawlineMobile's SingBoxDashboard).
 	DashboardPath string `json:"dashboard_path,omitempty"`
@@ -257,7 +261,8 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	var run RunConfig
 	var set proxySet
-	if err := set.add(profile, tagProxy, ""); err != nil {
+	noWarp, err := set.addMain(profile, settings)
+	if err != nil {
 		return RunConfig{}, err
 	}
 	for i := range set.carriers {
@@ -276,6 +281,11 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 			return RunConfig{}, err
 		}
 		run.RouteNames = names
+		for i := range route.Rules {
+			if route.Rules[i].Action == "warp_bypass" {
+				route.Rules[i].outbound = noWarp
+			}
+		}
 		// Sites and addresses of one rule match either way (an app's geosite list and its IP ranges):
 		// sing-box merges them only for a one-rule rule-set, so they go as two rules.
 		route = splitCachedHappRoute(route)
@@ -297,7 +307,8 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	resolvers := tunnelResolvers(profile)
 	if len(resolvers) > 0 {
-		if remoteDNS, err = dnsServer(tagDNSRemote, resolvers[0], tagProxy); err != nil {
+		// They live behind the server itself, WARP does not reach them.
+		if remoteDNS, err = dnsServer(tagDNSRemote, resolvers[0], noWarp); err != nil {
 			return RunConfig{}, err
 		}
 	} else if throughXray {
@@ -454,7 +465,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if err != nil {
 		return RunConfig{}, err
 	}
-	if err := orderResolvers(dns, resolvers); err != nil {
+	if err := orderResolvers(dns, resolvers, noWarp); err != nil {
 		return RunConfig{}, err
 	}
 	for _, tag := range dnsSets {
@@ -468,6 +479,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		have[tag] = true
 		ruleSets = append(ruleSets, rs)
 	}
+	startFromBundled(ruleSets, settings.BundledRuleSets)
 	if settings.RuleSetHours > 0 {
 		for _, rs := range ruleSets {
 			rs.(map[string]any)["update_interval"] = strconv.Itoa(settings.RuleSetHours) + "h"

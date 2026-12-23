@@ -79,6 +79,7 @@ type Tunnel struct {
 	constrained bool
 	haveIface   bool
 	offline     bool
+	gateways    []string
 }
 
 type logSink struct{ host TunnelHost }
@@ -552,6 +553,14 @@ func (t *Tunnel) resumeCarriers() {
 	}
 }
 
+// SetGateways names the current network's gateways (NWPath's, comma-separated), before UpdateDefaultInterface: a SOCKS
+// proxy on the phone that shares its network is dialled there (use_gateway).
+func (t *Tunnel) SetGateways(list string) {
+	t.ifaceAccess.Lock()
+	defer t.ifaceAccess.Unlock()
+	t.gateways = splitList(list)
+}
+
 // UpdateDefaultInterface is fed by NWPathMonitor in the extension.
 func (t *Tunnel) UpdateDefaultInterface(name string, index int32, expensive, constrained bool) {
 	t.ifaceAccess.Lock()
@@ -743,6 +752,9 @@ func (p *platform) GetInterfaces() (mobile.NetworkInterfaceIterator, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.t.ifaceAccess.Lock()
+	current, known := p.t.ifaceIndex, p.t.gateways
+	p.t.ifaceAccess.Unlock()
 	var out []*mobile.NetworkInterface
 	for _, iface := range ifaces {
 		addrs, _ := iface.Addrs()
@@ -757,10 +769,14 @@ func (p *platform) GetInterfaces() (mobile.NetworkInterfaceIterator, error) {
 		case strings.HasPrefix(iface.Name, "pdp_ip"):
 			typ = mobile.InterfaceTypeCellular
 		}
+		var gateways []string
+		if int32(iface.Index) == current {
+			gateways = known
+		}
 		out = append(out, &mobile.NetworkInterface{
 			Index: int32(iface.Index), MTU: int32(iface.MTU), Name: iface.Name,
 			Addresses: &stringIterator{values: addresses}, Flags: int32(iface.Flags), Type: typ,
-			DNSServer: &stringIterator{}, Gateway: &stringIterator{},
+			DNSServer: &stringIterator{}, Gateway: &stringIterator{values: gateways},
 		})
 	}
 	return &interfaceIterator{values: out}, nil

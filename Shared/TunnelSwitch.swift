@@ -22,14 +22,22 @@ enum TunnelSwitch {
             guard FileManager.default.fileExists(atPath: AppGroup.activeConfigFile.path) else {
                 throw NSError(domain: "Rawline", code: 2, userInfo: [NSLocalizedDescriptionKey: "Подключитесь один раз из приложения"])
             }
-            if !manager.isEnabled {
+            // The kill switch (on-demand rules set by the app) comes back on with the tunnel.
+            let guarded = manager.onDemandRules?.isEmpty == false && !manager.isOnDemandEnabled
+            if !manager.isEnabled || guarded {
                 manager.isEnabled = true
+                if guarded { manager.isOnDemandEnabled = true }
                 try await manager.saveToPreferences()
                 // Starting right after a save without reading it back fails with "configuration is stale".
                 try await manager.loadFromPreferences()
             }
             try manager.connection.startVPNTunnel()
         } else {
+            // With it on, iOS would start the tunnel again at once.
+            if manager.isOnDemandEnabled {
+                manager.isOnDemandEnabled = false
+                try? await manager.saveToPreferences()
+            }
             manager.connection.stopVPNTunnel()
         }
     }

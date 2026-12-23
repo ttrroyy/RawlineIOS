@@ -36,14 +36,18 @@ final class VPNController: ObservableObject {
             observe()
             status = manager?.connection.status ?? .invalid
             if let connection = manager?.connection { readDate(connection) }
-            if isActive, Self.tunnelProfileJSON == nil, let id = UserDefaults.standard.string(forKey: Self.runningKey) {
-                Self.tunnelProfileJSON = ProfileStore.shared.db.profiles.first { $0.id.uuidString == id }?.json
-                let routed = Set(UserDefaults.standard.stringArray(forKey: Self.runningRouteKey) ?? [])
-                Self.tunnelRouteJSON = ProfileStore.shared.db.profiles.filter { routed.contains($0.id.uuidString) }.map(\.json)
-            }
+            if isActive { recallRunning() }
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// The servers of a tunnel this app did not just start: it ran before the app opened, or iOS brought it back.
+    private func recallRunning() {
+        guard Self.tunnelProfileJSON == nil, let id = UserDefaults.standard.string(forKey: Self.runningKey) else { return }
+        Self.tunnelProfileJSON = ProfileStore.shared.db.profiles.first { $0.id.uuidString == id }?.json
+        let routed = Set(UserDefaults.standard.stringArray(forKey: Self.runningRouteKey) ?? [])
+        Self.tunnelRouteJSON = ProfileStore.shared.db.profiles.filter { routed.contains($0.id.uuidString) }.map(\.json)
     }
 
     private func observe() {
@@ -63,6 +67,7 @@ final class VPNController: ObservableObject {
         switch status {
         case .connected:
             launching = false
+            recallRunning()
         case .disconnected, .invalid:
             guard !launching || launched else { return }
             // Down for whatever reason (the start failed, iOS or the user in Settings stopped it): no server's
@@ -108,7 +113,32 @@ final class VPNController: ObservableObject {
         }
     }
 
-    private func prepareManager() async throws -> NETunnelProviderManager {
+    /// The kill switch as far as iOS lets an app go without a managed device: a "connect always" rule, under which the
+    /// system starts the tunnel again whenever it is down (a dropped tunnel, a restart of the phone).
+    private static func setKillSwitch(_ on: Bool, _ manager: NETunnelProviderManager) {
+        manager.onDemandRules = on ? [NEOnDemandRuleConnect()] : nil
+        manager.isOnDemandEnabled = on
+    }
+
+    /// The switch in the settings: it holds from now on when a tunnel runs, else from the next connection.
+    func applyKillSwitch(_ on: Bool) async {
+        guard let manager, on ? isActive : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
+        Self.setKillSwitch(on, manager)
+        do {
+            try await manager.saveToPreferences()
+            try await manager.loadFromPreferences()
+        } catch { lastError = error.localizedDescription }
+    }
+
+    /// Stops the tunnel for good: with the kill switch on, iOS would start it again at once.
+    private func stopTunnel() {
+        guard let manager else { return }
+        guard manager.isOnDemandEnabled else { return manager.connection.stopVPNTunnel() }
+        manager.isOnDemandEnabled = false
+        manager.saveToPreferences { _ in manager.connection.stopVPNTunnel() }
+    }
+
+    private func prepareManager(killSwitch: Bool) async throws -> NETunnelProviderManager {
         let manager = self.manager ?? NETunnelProviderManager()
         let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = AppGroup.tunnelBundleIdentifier
@@ -117,6 +147,7 @@ final class VPNController: ObservableObject {
         manager.protocolConfiguration = proto
         manager.localizedDescription = "Rawline"
         manager.isEnabled = true
+        Self.setKillSwitch(killSwitch, manager)
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
         self.manager = manager
@@ -143,6 +174,11 @@ final class VPNController: ObservableObject {
         do {
             var settings = settings
             if settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
+            if settings.warpAll, GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) == nil {
+                throw NSError(domain: "Rawline", code: 3, userInfo: [NSLocalizedDescriptionKey:
+                    String(localized: "WARP для всего трафика включён, но профиль WARP не выбран или удалён: выберите его в настройках Cloudflare WARP")])
+            }
+            settings.bundledRuleSets = await Task.detached { BundledRuleSets.install() }.value
             var settingsJSON = settings.json
             settingsJSON = Self.routedSettings(settingsJSON, profile: profile)
             let (profileJSON, accounts) = try await Self.withAccounts(profile)
@@ -160,6 +196,8 @@ final class VPNController: ObservableObject {
                     }
                     dict["route_servers"] = servers
                 }
+                // Its session is the tunnel's too: the tests leave it alone.
+                if settings.warpAll, let warp = GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) { routed.append(warp) }
                 settingsJSON = String(decoding: try JSONSerialization.data(withJSONObject: dict), as: UTF8.self)
             }
             // Building and checking the config is the core's work (tens of milliseconds, more for Xray): off the
@@ -176,7 +214,7 @@ final class VPNController: ObservableObject {
             guard mine == switchGeneration else { return }
             // It carries the accounts' tokens for this launch: readable only once the device has been unlocked.
             try Data(config.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            let manager = try await prepareManager()
+            let manager = try await prepareManager(killSwitch: settings.killSwitch)
             guard mine == switchGeneration else { return }
             try manager.connection.startVPNTunnel()
             launched = true
@@ -300,7 +338,7 @@ final class VPNController: ObservableObject {
         switchGeneration += 1
         let mine = switchGeneration
         Self.tunnelProfileJSON = nil
-        manager?.connection.stopVPNTunnel()
+        stopTunnel()
         for _ in 0..<100 where status != .disconnected && status != .invalid {
             try? await Task.sleep(nanoseconds: 100_000_000)
             if mine != switchGeneration { return }
@@ -350,7 +388,7 @@ final class VPNController: ObservableObject {
         switchGeneration += 1
         launching = false
         Self.tunnelProfileJSON = nil
-        manager?.connection.stopVPNTunnel()
+        stopTunnel()
     }
 
     /// The settings with the routing this server runs under: the routing its subscription provides (unless the
@@ -359,6 +397,11 @@ final class VPNController: ObservableObject {
     static func routedSettings(_ settingsJSON: String, profile: StoredProfile) -> String {
         guard var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] else { return settingsJSON }
         let db = ProfileDatabase.load()
+        let warp = dict["warp_all"] as? Bool == true
+            ? GlobalWarp.profile((dict["warp_profile"] as? String).flatMap(UUID.init(uuidString:)), in: db.profiles) : nil
+        if let warp, let object = try? JSONSerialization.jsonObject(with: Data(warp.json.utf8)) {
+            dict["warp"] = object
+        }
         if let group = profile.group, let sub = db.subscriptions.first(where: { $0.id.uuidString == group }),
            sub.useRoute != false, let route = sub.route,
            let routeObject = try? JSONSerialization.jsonObject(with: Data(route.utf8)) {
@@ -368,18 +411,18 @@ final class VPNController: ObservableObject {
             for i in current.rules.indices {
                 guard let id = current.rules[i].server else { continue }
                 // The selected server itself: the main outbound, not a second copy of it.
-                if id == profile.id { current.rules[i].server = nil; continue }
+                // The same of the WARP everything leaves through: one key cannot hold two sessions.
+                if id == profile.id || id == warp?.id { current.rules[i].server = nil; continue }
                 guard !current.rules[i].disabled, let server = db.profiles.first(where: { $0.id == id }),
                       let object = try? JSONSerialization.jsonObject(with: Data(server.json.utf8)) else { continue }
                 servers[id.uuidString] = ["profile": object]
             }
-            guard let object = current.coreObject else { return settingsJSON }
-            dict["route_profile"] = object
-            if let dns = current.remoteDNS, !dns.isEmpty { dict["remote_dns"] = dns }
-            if let dns = current.directDNS, !dns.isEmpty { dict["direct_dns"] = dns }
-            if !servers.isEmpty { dict["route_servers"] = servers }
-        } else {
-            return settingsJSON
+            if let object = current.coreObject {
+                dict["route_profile"] = object
+                if let dns = current.remoteDNS, !dns.isEmpty { dict["remote_dns"] = dns }
+                if let dns = current.directDNS, !dns.isEmpty { dict["direct_dns"] = dns }
+                if !servers.isEmpty { dict["route_servers"] = servers }
+            }
         }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return settingsJSON }
         return String(decoding: data, as: UTF8.self)

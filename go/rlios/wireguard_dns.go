@@ -40,7 +40,7 @@ func tunnelResolvers(p Profile) []string {
 
 // orderResolvers asks a WireGuard profile's servers in their order: the next one's answer counts only when the one
 // before it was silent for 2 seconds or failed. Raced, a public server on the same line would outrun the router.
-func orderResolvers(dns map[string]any, resolvers []string) error {
+func orderResolvers(dns map[string]any, resolvers []string, through string) error {
 	if len(resolvers) == 0 {
 		return nil
 	}
@@ -56,7 +56,7 @@ func orderResolvers(dns map[string]any, resolvers []string) error {
 		tag := tagDNSRemote
 		if i > 0 {
 			tag += "-" + strconv.Itoa(i+1)
-			server, err := dnsServer(tag, address, tagProxy)
+			server, err := dnsServer(tag, address, through)
 			if err != nil {
 				return err
 			}

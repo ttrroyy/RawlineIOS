@@ -1,0 +1,247 @@
+package rlios
+
+import (
+	"encoding/json"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func warpPair(t *testing.T) (wg, masque Profile) {
+	t.Helper()
+	id := WarpIdentity{IPv4: "172.16.0.2", IPv6: "2606:4700:110::2", PrivateKey: "aGVsbG9oZWxsb2hlbGxvaGVsbG9oZWxsb2hlbGxvaGU=",
+		PeerPublicKey: "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", Endpoint: "engage.cloudflareclient.com:2408"}
+	wg, err := WarpProfile("wireguard", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.Endpoint = "162.159.198.1:443"
+	if masque, err = WarpProfile("masque", id); err != nil {
+		t.Fatal(err)
+	}
+	// As the app keeps them.
+	reload := func(p Profile) Profile {
+		b, _ := json.Marshal(p)
+		var out Profile
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	wg.Supported, masque.Supported = true, true
+	return reload(wg), reload(masque)
+}
+
+func TestWarpAddresses(t *testing.T) {
+	for _, ipv6 := range []bool{false, true} {
+		for _, ranges := range [][]string{warpWireGuardRanges, warpMasqueRanges} {
+			list := warpAddresses(ranges, ipv6, 12)
+			if len(list) < 4 {
+				t.Fatalf("ipv6 %v: only %d addresses", ipv6, len(list))
+			}
+			for _, a := range list {
+				inside := false
+				for _, r := range ranges {
+					inside = inside || netip.MustParsePrefix(r).Contains(a)
+				}
+				if !inside || a.Is6() != ipv6 {
+					t.Fatalf("%s is outside the ranges", a)
+				}
+			}
+		}
+	}
+}
+
+func TestWarpWithAddress(t *testing.T) {
+	wg, masque := warpPair(t)
+	if !isWarp(wg) || !isWarp(masque) {
+		t.Fatal("WARP profiles are not recognised")
+	}
+	moved := func(p Profile, junk bool) Profile {
+		b, _ := json.Marshal(p)
+		text, err := WarpWithAddress(string(b), "188.114.97.5:1701", junk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out Profile
+		_ = json.Unmarshal([]byte(text), &out)
+		return out
+	}
+	hidden := moved(wg, true)
+	peer := hidden.Outbound["peers"].([]any)[0].(map[string]any)
+	if peer["address"] != "188.114.97.5" || peer["port"] != 1701.0 || hidden.Type != "amneziawg" || hidden.Link != "" || !isWarp(hidden) {
+		t.Fatalf("%+v", hidden)
+	}
+	if wg.Outbound["peers"].([]any)[0].(map[string]any)["address"] != "engage.cloudflareclient.com" {
+		t.Fatal("the original changed")
+	}
+	if m := moved(masque, false); m.Outbound["server"] != "188.114.97.5" || m.Outbound["server_port"] != 1701.0 {
+		t.Fatalf("%+v", m.Outbound)
+	}
+	if _, err := WarpWithAddress(`{"type":"socks","outbound":{"type":"socks"}}`, "1.1.1.1:1", false); err == nil {
+		t.Fatal("a SOCKS server took a WARP address")
+	}
+}
+
+func TestResolverSearchProfiles(t *testing.T) {
+	p := Profile{Type: "dnstt", Supported: true, Outbound: map[string]any{"type": "dnstt", "domain": "t.example.com",
+		"public_key": strings.Repeat("ab", 32), "resolvers": []any{map[string]any{"type": "udp", "server": "1.1.1.1", "tcp_fallback": true}}}}
+	b, _ := json.Marshal(p)
+	if !CanFindResolvers(string(b)) {
+		t.Fatal("DNSTT is not searchable")
+	}
+	if kind, config, err := resolverSearch(p); err != nil || kind != "dnstt" || !strings.Contains(config, "t.example.com") {
+		t.Fatal(kind, config, err)
+	}
+	text, err := ProfileWithResolvers(string(b), "8.8.8.8\n9.9.9.9:5353")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Profile
+	_ = json.Unmarshal([]byte(text), &out)
+	list := out.Outbound["resolvers"].([]any)
+	if len(list) != 2 || list[1].(map[string]any)["server_port"] != 5353.0 || list[0].(map[string]any)["tcp_fallback"] != true {
+		t.Fatalf("%v", list)
+	}
+
+	x := Profile{Type: "vless", Supported: true, Xray: map[string]any{"protocol": "vless", "streamSettings": map[string]any{"network": "kcp",
+		"finalmask": map[string]any{"udp": []any{map[string]any{"type": "xdns", "settings": map[string]any{
+			"domains": []any{"t.example.com:txt"}, "resolvers": []any{"t.example.com+udp://1.1.1.1:53"}}}}}}}}
+	kind, config, err := resolverSearch(x)
+	if err != nil || kind != "xdns" || !strings.Contains(config, `"names":["t.example.com"]`) || !strings.Contains(config, `"addrs":["udp://1.1.1.1:53"]`) {
+		t.Fatal(kind, config, err)
+	}
+	b, _ = json.Marshal(x)
+	if text, err = ProfileWithResolvers(string(b), "8.8.8.8:53"); err != nil || !strings.Contains(text, `"addrs":["udp://8.8.8.8:53"]`) {
+		t.Fatal(text, err)
+	}
+	if n := len(resolverEntries("# list\n1.1.1.1\n8.8.8.0/24, 9.9.9.9:5353\n[2001:4860:4860::8888]:53\nnonsense\n")); n != 4 {
+		t.Fatalf("%d entries", n)
+	}
+}
+
+func TestXDNSLines(t *testing.T) {
+	array := XDNSResolversFromLines("1.1.1.1\nhttps://dns.google/dns-query\n[2620:fe::fe]:53", "[]")
+	want := `[{"addrs":["udp://1.1.1.1:53","udp://[2620:fe::fe]:53"]},{"addrs":["https://dns.google/dns-query"],"tlsConfig":{"serverName":"dns.google"}}]`
+	if array != want {
+		t.Fatal(array)
+	}
+	if lines := XDNSResolverLines(array); lines != "1.1.1.1\n[2620:fe::fe]\nhttps://dns.google/dns-query" {
+		t.Fatal(lines)
+	}
+	if again := XDNSResolversFromLines(XDNSResolverLines(array), array); again != want {
+		t.Fatal(again)
+	}
+}
+
+func TestGlobalWarp(t *testing.T) {
+	wg, masque := warpPair(t)
+	server, err := ParseLink("trojan://check@192.0.2.1:443?sni=example.com#Server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Supported = true
+	settings := DefaultSettings()
+	settings.RouteProfile = &ProviderRoute{GlobalProxy: true, Rules: []RouteRule{{Name: "bank", Action: "warp_bypass", DomainSuffix: []string{"example.org"}}}}
+	outboundOf := func(run RunConfig) string {
+		for _, item := range run.Core["route"].(map[string]any)["rules"].([]any) {
+			if rule := item.(map[string]any); rule["domain_suffix"] != nil && rule["outbound"] != nil {
+				return str(rule["outbound"])
+			}
+		}
+		return ""
+	}
+	run, err := BuildConfig(server, settings)
+	if err != nil || outboundOf(run) != tagProxy {
+		t.Fatal(outboundOf(run), err) // without WARP the rule is the server as usual
+	}
+	settings.Warp = &wg
+	if run, err = BuildConfig(server, settings); err != nil || outboundOf(run) != tagNoWarp {
+		t.Fatal(outboundOf(run), err)
+	}
+	endpoint := run.Core["endpoints"].([]any)[0].(map[string]any)
+	if endpoint["tag"] != tagProxy || endpoint["detour"] != tagNoWarp {
+		t.Fatalf("%v", endpoint)
+	}
+	// A server that is WARP itself is not put behind another.
+	if run, err = BuildConfig(masque, settings); err != nil || outboundOf(run) != tagProxy || len(run.Core["endpoints"].([]any)) != 1 {
+		t.Fatal(outboundOf(run), err)
+	}
+	// SSH carries no UDP: WireGuard cannot, MASQUE goes over HTTP/2.
+	ssh := Profile{Name: "ssh", Type: "ssh", Supported: true, Outbound: map[string]any{"type": "ssh", "server": "192.0.2.1", "server_port": 22, "user": "a"}}
+	if _, err = BuildConfig(ssh, settings); err == nil || !strings.Contains(err.Error(), "MASQUE") {
+		t.Fatal(err)
+	}
+	settings.Warp = &masque
+	if run, err = BuildConfig(ssh, settings); err != nil {
+		t.Fatal(err)
+	}
+	if e := run.Core["endpoints"].([]any)[0].(map[string]any); e["http_version"] != 2 {
+		t.Fatalf("%v", e)
+	}
+	settings.Warp = &server
+	if _, err = BuildConfig(server, settings); err == nil {
+		t.Fatal("a Trojan server passed for WARP")
+	}
+	vision, err := ParseLink("vless://11111111-1111-1111-1111-111111111111@192.0.2.1:443?security=reality&pbk=" +
+		"SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sni=example.com&fp=chrome&flow=xtls-rprx-vision&type=tcp#V")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vision.Supported = true
+	settings.Warp = &masque
+	if run, err = BuildConfig(vision, settings); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(run); run.Xray != nil && !strings.Contains(string(b), "xtls-rprx-vision-udp443") {
+		t.Fatal("Vision still refuses UDP 443, where MASQUE runs")
+	}
+}
+
+func TestMasqueServerLink(t *testing.T) {
+	link := `masque://vpn.example.com:8443?type=masque&security=tls&alpn=h2&sni=front.example.com&fp=chrome&path=%2Fmasque&headers=` +
+		`%7B%22Authorization%22%3A%22Basic%20dXNlcjpwYTpzcw%3D%3D%22%2C%22X-Id%22%3A%227%22%7D#My`
+	p, err := ParseLink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := p.Outbound
+	if p.Type != "masque-client" || !p.Endpoint || o["username"] != "user" || o["password"] != "pa:ss" || o["version"] != 2 || o["path"] != "/masque" ||
+		o["headers"].(map[string]any)["X-Id"] != "7" || o["tls"].(map[string]any)["server_name"] != "front.example.com" || isWarp(p) {
+		t.Fatalf("%+v", p)
+	}
+	if p, err = ParseLink(strings.Replace(link, "alpn=h2", "alpn=h3", 1)); err != nil || p.Outbound["version"] != nil || p.Outbound["tls"].(map[string]any)["utls"] != nil {
+		t.Fatalf("%+v %v", p.Outbound, err)
+	}
+	b, _ := json.Marshal(p.Outbound)
+	if again, err := parseJSON(string(b)); err != nil || again[0].Type != "masque-client" || !again[0].Endpoint {
+		t.Fatalf("%+v %v", again, err)
+	}
+}
+
+func TestSocksGatewayLink(t *testing.T) {
+	p, err := ParseLink("socks5://192.168.1.1:1080?gateway=1#Phone")
+	if err != nil || p.Outbound["use_gateway"] != true {
+		t.Fatalf("%+v %v", p.Outbound, err)
+	}
+}
+
+func TestBundledRuleSets(t *testing.T) {
+	server, _ := ParseLink("trojan://check@192.0.2.1:443?sni=example.com#Server")
+	server.Supported = true
+	settings := DefaultSettings()
+	settings.DirectRU, settings.BundledRuleSets = true, []string{"geoip-ru"}
+	run, err := BuildConfig(server, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range run.Core["route"].(map[string]any)["rule_set"].([]any) {
+		if rs := item.(map[string]any); rs["tag"] == "geoip-ru" {
+			if rs["initial_path"] != "rule-sets/geoip-ru.srs" {
+				t.Fatalf("%v", rs)
+			}
+			return
+		}
+	}
+	t.Fatal("no geoip-ru")
+}

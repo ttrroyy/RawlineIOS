@@ -5,7 +5,7 @@ import SwiftUI
 struct RouteRuleModel: Codable, Identifiable, Hashable {
     var id = UUID()
     var name = ""
-    /// "proxy", "direct" or "block".
+    /// "proxy", "direct", "block" or "warp_bypass" (the selected server without the WARP behind it).
     var action = "direct"
     var disabled = false
     var domain: [String] = []
@@ -246,7 +246,7 @@ final class RouteProfileStore: ObservableObject {
         let backRules = back["rules"] as? [[String: Any]] ?? []
         guard (raw["rules"] == nil || raw["rules"] is [[String: Any]]), rawRules.count == backRules.count else { return nil }
         for (rule, decoded) in zip(rawRules, backRules) {
-            guard ["direct", "proxy", "block"].contains(rule["action"] as? String ?? "") else { return nil }
+            guard ["direct", "proxy", "block", "warp_bypass"].contains(rule["action"] as? String ?? "") else { return nil }
             for (key, value) in rule where key != "id" {
                 guard same(value, decoded[key]) else { return nil }
             }
@@ -306,6 +306,7 @@ final class RouteProfileStore: ObservableObject {
             let action = raw["action"] as? String ?? "route"
             let outbound = (raw["outbound"] as? String ?? "").lowercased()
             if action == "reject" || (action == "route" && outbound == "block") { rule.action = "block" }
+            else if action == "route", outbound == "warp-bypass" { rule.action = "warp_bypass" }
             else if action == "route", ["direct", "bypass", "proxy"].contains(outbound) {
                 rule.action = outbound == "direct" || outbound == "bypass" ? "direct" : "proxy"
             } else { return nil }
@@ -490,6 +491,7 @@ struct RouteProfileEditor: View {
         switch action {
         case "proxy": return String(localized: "Через сервер")
         case "block": return String(localized: "Блокировать")
+        case "warp_bypass": return String(localized: "В обход WARP")
         default: return String(localized: "Напрямую")
         }
     }
@@ -501,6 +503,7 @@ struct RouteProfileEditor: View {
             switch action {
             case "proxy": return night ? UIColor(rgb: 0x42A5F5) : UIColor(rgb: 0x1E88E5)
             case "block": return night ? UIColor(rgb: 0xEF5350) : UIColor(rgb: 0xE53935)
+            case "warp_bypass": return night ? UIColor(rgb: 0xFFA726) : UIColor(rgb: 0xF6821F)
             default: return night ? UIColor(rgb: 0x66BB6A) : UIColor(rgb: 0x43A047)
             }
         })
@@ -586,7 +589,9 @@ struct RouteRuleEditor: View {
                 TextField("Имя", text: $rule.name)
                 RouteTarget(rule: $rule)
             } header: { Text("Правило") } footer: {
-                if rule.action == "proxy", rule.server != nil {
+                if rule.action == "warp_bypass" {
+                    Text("Через выбранный сервер, но без WARP за ним. Если WARP для всего трафика выключен, это то же, что «Через сервер».")
+                } else if rule.action == "proxy", rule.server != nil {
                     Text("Сервер правила работает в том же туннеле рядом с выбранным. Каждый такой сервер занимает часть памяти туннеля (50 МБ на всё).")
                 }
             }.mobileRow()

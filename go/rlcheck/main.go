@@ -71,7 +71,34 @@ func check(p rlios.Profile) error {
 	if err := checkWith(p, settings); err != nil {
 		return fmt.Errorf("every setting on: %w", err)
 	}
+	// The global WARP behind the server, a rule past it, and the lists the app carries.
+	for _, link := range []string{masqueSample(), wireguardWarp} {
+		warp, err := rlios.ParseLink(link)
+		if err != nil {
+			return err
+		}
+		settings = rlios.DefaultSettings()
+		settings.Warp, settings.BundledRuleSets = &warp, []string{"geosite-ru"}
+		settings.RouteProfile = &rlios.ProviderRoute{GlobalProxy: true, Rules: []rlios.RouteRule{
+			{Name: "past", Action: "warp_bypass", DomainSuffix: []string{"a.com"}},
+			{Name: "ru", Action: "direct", RuleSet: []string{"geosite-ru"}},
+		}}
+		if err := checkWith(p, settings); err != nil {
+			if warp.Type == "wireguard" && strings.Contains(err.Error(), "MASQUE") {
+				continue // a server without UDP: the message tells the user to take the other WARP
+			}
+			return fmt.Errorf("behind %s WARP: %w", warp.Type, err)
+		}
+	}
 	return nil
+}
+
+const wireguardWarp = "wireguard://aGVsbG9oZWxsb2hlbGxvaGVsbG9oZWxsb2hlbGxvaGU%3D@engage.cloudflareclient.com:2408?publickey=bmXOC%2BF1FxEMF9dyiK2H5%2F1SUtzH0JuVo51h2wPfgyo%3D&address=172.16.0.2%2F32&mtu=1280"
+
+// masqueServer is 3x-ui's link to a MASQUE server with a sign-in.
+func masqueServer(alpn string) string {
+	headers := `{"Authorization":"Basic ` + base64.StdEncoding.EncodeToString([]byte("user:pw")) + `"}`
+	return "masque://m.example.com:443?path=%2Fmasque&sni=m.example.com&alpn=" + alpn + "&headers=" + url.QueryEscape(headers) + "#own"
 }
 
 func checkWith(p rlios.Profile, settings rlios.Settings) error {
@@ -171,6 +198,9 @@ func main() {
 		"dnst://" + base64.StdEncoding.EncodeToString([]byte(`{"tag":"json","transport":{"type":"dnstt","domain":"j.example.com","pubkey":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"backend":{"type":"ssh","user":"u","password":"p"},"resolvers":["8.8.8.8","tls://dns.google","https://1.1.1.1/dns-query"]}`)),
 		"dnst://m.example.com/masterdns/socks?mkey=secretkey&encryption=2#mdns",
 		masqueSample(),
+		masqueServer("h3"), masqueServer("h2"),
+		"socks5://u:p@192.168.1.1:1080?gateway=1#gateway",
+		wireguardWarp,
 	}
 	failed := 0
 	for _, link := range links {
@@ -213,6 +243,25 @@ func main() {
 		}
 	}
 	extra := map[string]func() (rlios.Profile, error){
+		"masque-client": func() (rlios.Profile, error) { return rlios.ParseLink(masqueServer("h3")) },
+		"wireguard":     func() (rlios.Profile, error) { return rlios.ParseLink(wireguardWarp) },
+		"vless":         func() (rlios.Profile, error) { return parsed[0], nil },
+		"xray":          func() (rlios.Profile, error) { return parsed[2], nil },
+		// The resolvers as the form writes them.
+		"xdns": func() (rlios.Profile, error) {
+			list, err := rlios.ParseText(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.9","port":53,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"mkcp","security":"none","finalmask":{"udp":[{"type":"xdns","settings":{"domains":["t.example.com"],"resolvers":["t.example.com+udp://9.9.9.9:53"]}}]}}}`)
+			if err != nil {
+				return rlios.Profile{}, err
+			}
+			p := list[0]
+			b, _ := json.Marshal(p)
+			out, err := rlios.ProfileWithResolvers(string(b), "8.8.8.8\n1.1.1.1:53")
+			if err != nil {
+				return p, err
+			}
+			err = json.Unmarshal([]byte(out), &p)
+			return p, err
+		},
 		// As sing-box's own ShadowTLS example has it: the Shadowsocks outbound names no server.
 		"shadowsocks over shadowtls": func() (rlios.Profile, error) {
 			out, err := rlios.ParseLinks(`{"outbounds":[{"type":"shadowsocks","tag":"ss","method":"2022-blake3-aes-128-gcm","password":"8JCsPssfgS8tiRwiMlhARg==","detour":"st"},

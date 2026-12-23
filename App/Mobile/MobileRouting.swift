@@ -227,7 +227,7 @@ struct RouteTarget: View {
             Text("Куда направлять").font(.footnote).foregroundStyle(palette.muted)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(["proxy", "direct", "block"], id: \.self) { action in
+                    ForEach(["proxy", "direct", "block", "warp_bypass"], id: \.self) { action in
                         RouteChip(title: RouteProfileEditor.actionTitle(action), selected: rule.action == action && rule.server == nil) {
                             rule.action = action
                             rule.server = nil

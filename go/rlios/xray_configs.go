@@ -135,7 +135,7 @@ func flatXray(out map[string]any) map[string]any {
 		}
 		out["settings"] = settings
 	}
-	return withMultiplex(out)
+	return withModernXDNS(withMultiplex(out))
 }
 
 // withMultiplex moves a VLESS or VMess outbound's "mux" to settings.multiplex, where Xray reads it now (it ignores

@@ -73,6 +73,15 @@ struct SubscriptionView: View {
                 Text("Без учёта регистра, например «germany|нидерланды». Применяется при следующем обновлении.")
             }
             Section {
+                TextField("Любые страны (например HK,JP или !RU)", text: Binding(get: { sub.countries ?? "" }, set: { sub.countries = $0.isEmpty ? nil : $0 }))
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                if CountryRules(sub.countries ?? "") == nil {
+                    Text("Используйте двухбуквенные коды стран через запятую, например DE,NL,FR.").font(.footnote).foregroundStyle(.red)
+                }
+            } header: { Text("Фильтр по стране выхода") } footer: {
+                Text("HK,JP оставляет только эти страны, !RU убирает одну. После каждого обновления серверы с неизвестной страной проходят IP-тест, а серверы вне этих стран удаляются. Для большой подписки это займёт время.")
+            }
+            Section {
                 Toggle("Удалить дублирующиеся профили", isOn: Binding(get: { sub.removeDuplicates == true }, set: { sub.removeDuplicates = $0 }))
                 Toggle("Удалить недействительные профили", isOn: Binding(get: { sub.removeInvalid == true }, set: { sub.removeInvalid = $0 }))
                 Toggle("Карточка сведений о подписке", isOn: Binding(get: { sub.showInfoCard != false }, set: { sub.showInfoCard = $0 }))
@@ -122,6 +131,7 @@ struct SubscriptionView: View {
                 urlError = String(localized: "Нужен адрес http(s)://")
             }
         }
+        if CountryRules(sub.countries ?? "") == nil { sub.countries = store.db.subscriptions.first { $0.id == sub.id }?.countries }
         sub.updateMinutes = Int(minutes.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
         sub.timeoutSeconds = Int(timeout.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
         var error: NSError?

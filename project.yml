@@ -35,6 +35,15 @@ targets:
         type: folder
         buildPhase: resources
         optional: true
+      # Rule lists the routing starts from (scripts/fetch_rulesets.sh, run by CI); without them they are downloaded.
+      - path: Resources/rule-sets
+        type: folder
+        buildPhase: resources
+        optional: true
+      # DNS resolvers for the search in DNS tunnels (Rawline's res/scanner).
+      - path: Resources/ip-lists
+        type: folder
+        buildPhase: resources
       # Country flags as RawlineMobile draws them (flag-icons, assets/flags).
       - path: Resources/Flags
         type: folder

@@ -53,6 +53,7 @@ struct MobileHomeView: View {
     @State private var groupQR: QRLink?
     @State private var openSwipe: UUID?
     @State private var confirmDelete: StoredProfile?
+    @State private var tool: HomeTool?
 
     enum Route: Hashable { case settings, routing, subscriptions, stats, connections, logs, autoSelect, subscription(UUID) }
 
@@ -110,6 +111,7 @@ struct MobileHomeView: View {
             .onChange(of: store.revealed) { reveal($0) }
             .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
             .modifier(importSheets)
+            .modifier(HomeToolSheet(tool: $tool))
             .sheet(isPresented: $groupMenu, onDismiss: sheetGone) { groupSheet }
             .sheet(isPresented: $routeMenu, onDismiss: sheetGone) { routeSheet }
             .sheet(item: $menuProfile, onDismiss: sheetGone) { profile in
@@ -460,7 +462,7 @@ struct MobileHomeView: View {
             }
             Button { routeMenu = true } label: {
                 HStack(spacing: 8) {
-                    if routeUsesWarp { WarpMark(size: 14) } else { Image(systemName: "arrow.triangle.branch").font(.system(size: 14)) }
+                    if routeUsesWarp || warpForAll { WarpMark(size: 14) } else { Image(systemName: "arrow.triangle.branch").font(.system(size: 14)) }
                     Text(routingText).font(.geologica(14))
                 }
                 .foregroundStyle(palette.muted)
@@ -484,6 +486,11 @@ struct MobileHomeView: View {
         guard !providerLocked, let rules = routes.current?.rules else { return false }
         let targets = Set(rules.filter { !$0.disabled && $0.action == "proxy" }.compactMap(\.server))
         return !targets.isEmpty && store.db.profiles.contains { targets.contains($0.id) && WarpProfiles.usesWarp($0) }
+    }
+
+    /// Everything goes through the WARP chosen in its settings.
+    private var warpForAll: Bool {
+        store.settings.warpAll && GlobalWarp.profile(store.settings.warpProfile, in: store.db.profiles) != nil
     }
 
     private var routingText: String {
@@ -605,6 +612,7 @@ struct MobileHomeView: View {
             Button { Task { await store.update(subscription) } } label: { Label("Обновить подписку", systemImage: "arrow.triangle.2.circlepath") }
         }
         Button { store.test(profiles) } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }
+        Button { tool = .compound(profiles) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }.disabled(profiles.isEmpty)
         if let subscription {
             Button { go(.subscription(subscription.id)) } label: { Label("Настройки", systemImage: "gearshape") }
         }
@@ -650,7 +658,7 @@ struct MobileHomeView: View {
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == store.selected?.id, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
-                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && routeUsesWarp)) {
+                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && (routeUsesWarp || warpForAll))) {
                         editing = EditorTarget(profile: profile)
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
@@ -689,6 +697,12 @@ struct MobileHomeView: View {
         Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.isGroup)
         Button { leave { store.ipTest(profile) } } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
         Button { leave { store.test(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
+        if WarpProfiles.isWarp(profile) {
+            Button { leave { tool = .warp(profile) } } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }
+        }
+        if RliosCanFindResolvers(profile.json) {
+            Button { leave { tool = .resolvers(profile) } } label: { Label("Найти резолверы", systemImage: "magnifyingglass") }
+        }
         if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
             Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
         }
@@ -718,6 +732,14 @@ struct MobileHomeView: View {
         }
         Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")
+        }
+        if !store.db.subscriptions.isEmpty {
+            Menu {
+                if profile.group != nil { Button("Список серверов") { leave { store.move(profile, to: "") } } }
+                ForEach(store.db.subscriptions.filter { $0.id.uuidString != profile.group }) { sub in
+                    Button { leave { store.move(profile, to: sub.id.uuidString) } } label: { Text(verbatim: sub.name) }
+                }
+            } label: { Label("Переместить в группу", systemImage: "folder") }
         }
         Button(role: .destructive) { leave { confirmDelete = profile } } label: { Label("Удалить", systemImage: "trash") }
     }
@@ -917,7 +939,7 @@ struct ServerRow: View {
                      "socks": "Socks", "http": "HTTP", "hysteria": "Hysteria", "hysteria2": "Hysteria 2", "tuic": "TUIC",
                      "wireguard": "WireGuard", "awg": "AmneziaWG", "anytls": "AnyTLS", "ssh": "SSH", "shadowtls": "ShadowTLS",
                      "naive": "Naive", "mieru": "Mieru", "snell": "Snell", "juicity": "Juicity", "trusttunnel": "TrustTunnel",
-                     "openvpn": "OpenVPN", "openconnect": "OpenConnect", "masque": "MASQUE", "warp": "WARP", "qwdtt": "qWDTT",
+                     "openvpn": "OpenVPN", "openconnect": "OpenConnect", "masque": "MASQUE", "masque-client": "MASQUE IP", "warp": "WARP", "qwdtt": "qWDTT",
                      "wdttplus": "WDTT Plus", "mrtt": "MRTT", "csqtt": "CSQTT", "freeturn": "FreeTurn", "olcrtc": "olcRTC",
                      "sstp": "SSTP", "openflux": "OpenFlux", "dnstt": "DNSTT", "masterdns": "MasterDNS", "slipstream": "SlipStream",
                      "aivpn": "AIVPN", "chain": "Chain Proxy", "urltest": "Auto Selector", "fullconfig": "Конфиг sing-box"]

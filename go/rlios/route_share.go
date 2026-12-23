@@ -70,6 +70,8 @@ func RouteShareLink(profileJSON, serversJSON string) (string, error) {
 			}
 		case r.Action == "direct":
 			m["outbound"] = "direct"
+		case r.Action == "warp_bypass":
+			m["outbound"] = "warp-bypass"
 		case r.Server != "":
 			name := servers[r.Server]
 			if name == "" {
@@ -326,6 +328,8 @@ func importRouteRule(m map[string]any, servers map[string]string) (*RouteRule, s
 			r.Action = "proxy"
 		case "direct", "bypass":
 			r.Action = "direct"
+		case "warp-bypass":
+			r.Action = "warp_bypass"
 		case "block":
 			r.Action = "block"
 		case "dns_out":

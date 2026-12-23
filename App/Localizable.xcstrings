@@ -1430,6 +1430,736 @@
           }
         }
       }
+    },
+    "В обход WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bypass WARP"
+          }
+        }
+      }
+    },
+    "Весь трафик через WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All traffic through WARP"
+          }
+        }
+      }
+    },
+    "Профиль WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP profile"
+          }
+        }
+      }
+    },
+    "Выбрать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose"
+          }
+        }
+      }
+    },
+    "Через выбранный сервер, но без WARP за ним. Если WARP для всего трафика выключен, это то же, что «Через сервер».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Through the selected server, without WARP after it. With WARP for all traffic off, this is the same as “Through the server”."
+          }
+        }
+      }
+    },
+    "Сначала создайте WARP ниже.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a WARP below first."
+          }
+        }
+      }
+    },
+    "Сайты видят адрес Cloudflare: трафик идёт через выбранный сервер, а после него через WARP. Правило маршрутизации «В обход WARP» отправляет соединения через сервер без WARP. Применяется при следующем подключении.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sites see a Cloudflare address: traffic goes through the selected server and then through WARP. The “Bypass WARP” routing rule sends connections through the server without WARP. Applies from the next connection."
+          }
+        }
+      }
+    },
+    "WARP не подключается в вашей сети? Удержите его и нажмите «Найти адрес WARP».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP does not connect on your network? Hold it and tap “Find WARP address”."
+          }
+        }
+      }
+    },
+    "WARP для всего трафика включён, но профиль WARP не выбран или удалён: выберите его в настройках Cloudflare WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP for all traffic is on, but its WARP profile is not chosen or was deleted: choose one in the Cloudflare WARP settings"
+          }
+        }
+      }
+    },
+    "Найти адрес WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find WARP address"
+          }
+        }
+      }
+    },
+    "Искать адреса IPv6": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search IPv6 addresses"
+          }
+        }
+      }
+    },
+    "Начать поиск": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start search"
+          }
+        }
+      }
+    },
+    "Искать снова": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search again"
+          }
+        }
+      }
+    },
+    "Остановить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "Подготовка…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing…"
+          }
+        }
+      }
+    },
+    "%lld с из %lld с": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s of %2$lld s"
+          }
+        }
+      }
+    },
+    "%1$lld с из %2$lld с": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s of %2$lld s"
+          }
+        }
+      }
+    },
+    "Проверено %lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Проверено %1$lld из %2$lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Проверяет адреса Cloudflare в вашей сети напрямую, мимо VPN. Рабочим считается адрес, через который действительно открылась страница.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tries Cloudflare addresses on your network directly, past the VPN. An address counts as working when a page really opened through it."
+          }
+        }
+      }
+    },
+    "С пакетами AmneziaWG": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With AmneziaWG packets"
+          }
+        }
+      }
+    },
+    "Рабочие адреса": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working addresses"
+          }
+        }
+      }
+    },
+    "Нажмите на адрес, чтобы записать его в профиль.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap an address to save it to the profile."
+          }
+        }
+      }
+    },
+    "Сессия этого WARP занята туннелем: отключите VPN для поиска": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tunnel is using this WARP's session: turn the VPN off to search"
+          }
+        }
+      }
+    },
+    "Адрес WARP записан: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP address saved: %@"
+          }
+        }
+      }
+    },
+    "Найти резолверы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find resolvers"
+          }
+        }
+      }
+    },
+    "Список": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List"
+          }
+        }
+      }
+    },
+    "Россия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Russia"
+          }
+        }
+      }
+    },
+    "Иран": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iran"
+          }
+        }
+      }
+    },
+    "Свой": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        }
+      }
+    },
+    "Ищет DNS-серверы, через которые отвечает сервер этого туннеля. Поиск идёт мимо VPN и заканчивается, когда найдено 20.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks for DNS servers this tunnel's server answers through. The search goes past the VPN and ends when 20 are found."
+          }
+        }
+      }
+    },
+    "Записать выбранные в профиль": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the selected ones to the profile"
+          }
+        }
+      }
+    },
+    "Рабочие резолверы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working resolvers"
+          }
+        }
+      }
+    },
+    "Заменят резолверы, которые записаны в профиле сейчас.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They replace the resolvers now in the profile."
+          }
+        }
+      }
+    },
+    "Записано резолверов: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolvers saved: %lld"
+          }
+        }
+      }
+    },
+    "Комплексный тест": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compound test"
+          }
+        }
+      }
+    },
+    "Каждый шаг проверяет только профили, прошедшие предыдущий.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each step tests only the profiles the one before passed."
+          }
+        }
+      }
+    },
+    "Тест задержки": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latency test"
+          }
+        }
+      }
+    },
+    "Удалить недоступные": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove unavailable"
+          }
+        }
+      }
+    },
+    "Удаляет профили, не прошедшие тест задержки.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletes the profiles that fail the latency test."
+          }
+        }
+      }
+    },
+    "Проверка сервисов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service check"
+          }
+        }
+      }
+    },
+    "Выберите сервисы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose services"
+          }
+        }
+      }
+    },
+    "Профиль проходит, только если ему доступны все выбранные сервисы.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A profile passes only when it reaches every chosen service."
+          }
+        }
+      }
+    },
+    "Тест скорости": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed test"
+          }
+        }
+      }
+    },
+    "Расходует трафик: десятки мегабайт на каждый сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses data: tens of megabytes per server."
+          }
+        }
+      }
+    },
+    "Начать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "Серверов в тесте: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servers in the test: %lld"
+          }
+        }
+      }
+    },
+    "Прошли": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passed"
+          }
+        }
+      }
+    },
+    "Пропущено серверов: %lld (не запускаются здесь или заняты туннелем)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servers skipped: %lld (cannot run here or in use by the tunnel)"
+          }
+        }
+      }
+    },
+    "Тест задержки прошли %lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passed the latency test: %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Тест задержки прошли %1$lld из %2$lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passed the latency test: %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "К проверке сервисов переходят только %lld самых быстрых из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the %1$lld fastest of %2$lld go on to the service check"
+          }
+        }
+      }
+    },
+    "К проверке сервисов переходят только %1$lld самых быстрых из %2$lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the %1$lld fastest of %2$lld go on to the service check"
+          }
+        }
+      }
+    },
+    "Выбранные сервисы доступны через %lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The chosen services open through %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Выбранные сервисы доступны через %1$lld из %2$lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The chosen services open through %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Удалено недоступных: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable removed: %lld"
+          }
+        }
+      }
+    },
+    "Тест остановлен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The test was stopped"
+          }
+        }
+      }
+    },
+    "Комплексный тест завершён": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The compound test is finished"
+          }
+        }
+      }
+    },
+    "Переместить в группу": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to group"
+          }
+        }
+      }
+    },
+    "Показывать недавно закрытые": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show recently closed"
+          }
+        }
+      }
+    },
+    "закрыто": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "closed"
+          }
+        }
+      }
+    },
+    "Если VPN оборвался или iPhone перезагрузился, iOS поднимет его снова сама, пока вы не отключите его в приложении. Полной блокировки обычным приложениям iOS не даёт: в момент переподключения или смены сервера часть трафика может пройти мимо VPN.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the VPN drops or the iPhone restarts, iOS brings it back by itself until you turn it off in the app. iOS gives ordinary apps no complete block: while it reconnects or changes servers, some traffic may go past the VPN."
+          }
+        }
+      }
+    },
+    "Фильтр по стране выхода": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit country filter"
+          }
+        }
+      }
+    },
+    "Любые страны (например HK,JP или !RU)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any country (for example HK,JP or !RU)"
+          }
+        }
+      }
+    },
+    "Используйте двухбуквенные коды стран через запятую, например DE,NL,FR.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use two-letter country codes separated by commas, for example DE,NL,FR."
+          }
+        }
+      }
+    },
+    "HK,JP оставляет только эти страны, !RU убирает одну. После каждого обновления серверы с неизвестной страной проходят IP-тест, а серверы вне этих стран удаляются. Для большой подписки это займёт время.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HK,JP keeps only those countries, !RU removes one. After each update, servers whose country is unknown get an IP test and those outside these countries are deleted. On a large subscription this takes a while."
+          }
+        }
+      }
+    },
+    "%@: проверяю страны серверов…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: checking server countries…"
+          }
+        }
+      }
+    },
+    "%@: %lld серверов, по стране убрано %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$lld servers, %3$lld removed by country"
+          }
+        }
+      }
+    },
+    "%1$@: %2$lld серверов, по стране убрано %3$lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: %2$lld servers, %3$lld removed by country"
+          }
+        }
+      }
+    },
+    "%@: ни один сервер не подходит под фильтр стран, список оставлен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: no server fits the country filter, the list is kept"
+          }
+        }
+      }
+    },
+    "Использовать шлюз сети": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the network gateway"
+          }
+        }
+      }
+    },
+    "QUIC-приманка": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QUIC opener"
+          }
+        }
+      }
+    },
+    "Добавлять Context ID в капсулы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include Context ID in capsules"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

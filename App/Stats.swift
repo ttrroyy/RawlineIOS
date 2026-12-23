@@ -58,6 +58,8 @@ final class StatsModel: ObservableObject {
         let start: Date?
         /// The address without the port.
         let site: String
+        /// When it was last seen, for one that has ended.
+        var closed: Date?
     }
 
     @Published var up: Double = 0
@@ -66,6 +68,11 @@ final class StatsModel: ObservableObject {
     @Published var totalUp: Int64 = 0
     @Published var totalDown: Int64 = 0
     @Published var connections: [Connection] = []
+    /// Those that ended within the last ten seconds (Rawline's "Show recently closed connections").
+    @Published private(set) var closed: [Connection] = []
+    private static let closedKept: TimeInterval = 10
+    /// The next list is the first since the start.
+    private var resumed = true
     @Published var error: String?
     /// The connections have been read at least once.
     @Published private(set) var loaded = false
@@ -89,6 +96,9 @@ final class StatsModel: ObservableObject {
     func stop() {
         tasks.forEach { $0.cancel() }
         tasks = []
+        // Those open now may be long gone by the next start: none of them "just closed" then.
+        if !closed.isEmpty { closed = [] }
+        resumed = true
         // No tunnel, no speed: the last figures do not stay on the screen.
         if up != 0 { up = 0 }
         if down != 0 { down = 0 }
@@ -131,7 +141,7 @@ final class StatsModel: ObservableObject {
         totalUp = (doc["uploadTotal"] as? NSNumber)?.int64Value ?? 0
         totalDown = (doc["downloadTotal"] as? NSNumber)?.int64Value ?? 0
         let iso = Self.isoFraction, plainISO = Self.isoPlain
-        connections = (doc["connections"] as? [[String: Any]] ?? []).map { c in
+        let fresh: [Connection] = (doc["connections"] as? [[String: Any]] ?? []).map { c in
             let meta = c["metadata"] as? [String: Any] ?? [:]
             let host = [meta["host"], meta["destinationIP"]].compactMap { $0 as? String }.first { !$0.isEmpty } ?? "?"
             let port = (meta["destinationPort"] as? String) ?? (meta["destinationPort"] as? NSNumber)?.stringValue ?? ""
@@ -142,6 +152,17 @@ final class StatsModel: ObservableObject {
                               down: (c["download"] as? NSNumber)?.int64Value ?? 0,
                               start: (c["start"] as? String).flatMap { iso.date(from: $0) ?? plainISO.date(from: $0) }, site: host)
         }.sorted { ($0.start ?? .distantPast) > ($1.start ?? .distantPast) }
+        let now = Date(), open = Set(fresh.map(\.id))
+        let ended = (resumed ? [] : connections).filter { !open.contains($0.id) }.map { item -> Connection in
+            var item = item
+            item.closed = now
+            return item
+        }
+        let kept = ended + closed.filter { !open.contains($0.id) && now.timeIntervalSince($0.closed ?? .distantPast) < Self.closedKept }
+        // Published only when it changes: the figures of the open ones redraw the list anyway.
+        if !kept.isEmpty || !closed.isEmpty { closed = Array(kept.prefix(200)) }
+        resumed = false
+        connections = fresh
         loaded = true
     }
 
@@ -162,6 +183,7 @@ struct StatsView: View {
     @EnvironmentObject private var store: ProfileStore
     @StateObject private var model = StatsModel()
     @State private var filter = ""
+    @AppStorage("show-closed-connections") private var showClosed = true
 
     var body: some View {
         List {
@@ -179,15 +201,18 @@ struct StatsView: View {
                 LabeledContent("Всего отправлено", value: StatsModel.size(model.totalUp))
             }
             Section {
-                ForEach(model.connections.filter { filter.isEmpty || $0.host.localizedCaseInsensitiveContains(filter) }) { c in
+                ForEach((model.connections + (showClosed ? model.closed : [])).filter { filter.isEmpty || $0.host.localizedCaseInsensitiveContains(filter) }) { c in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.host).font(.callout).lineLimit(1)
                         Text([c.network, c.chain, c.rule].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Text("↓ \(StatsModel.size(c.down))  ↑ \(StatsModel.size(c.up))").font(.caption2).foregroundStyle(.secondary)
                     }
+                    .opacity(c.closed == nil ? 1 : 0.45)
                     .swipeActions {
-                        Button("Закрыть", role: .destructive) { Task { await model.close(c.id, secret: store.settings.apiSecret) } }
+                        if c.closed == nil {
+                            Button("Закрыть", role: .destructive) { Task { await model.close(c.id, secret: store.settings.apiSecret) } }
+                        }
                     }
                 }
             } header: {

@@ -87,6 +87,25 @@ final class ProfileStore: ObservableObject {
         persist()
     }
 
+    func remove(_ ids: Set<UUID>) {
+        db.profiles.removeAll { ids.contains($0.id) }
+        persist()
+    }
+
+    /// Puts a server into another group ("" is the server list). In a subscription it counts as made here, so the
+    /// subscription's update leaves it alone.
+    func move(_ profile: StoredProfile, to group: String) {
+        guard let i = db.profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        db.profiles[i].group = group.isEmpty ? nil : group
+        db.profiles[i].local = group.isEmpty ? nil : true
+        // Its new group shows it at the end.
+        db.profiles.append(db.profiles.remove(at: i))
+        persist()
+    }
+
+    /// The group open on the home screen: single servers go into it (Rawline's import into a group).
+    private var importGroup: String { UserDefaults.standard.string(forKey: "homeGroup") ?? "" }
+
     /// Clipboard, QR or typed text: links, base64 subscription bodies or sing-box JSON. An http(s)
     /// subscription URL is added as a subscription and fetched.
     func importText(_ text: String) async {
@@ -130,11 +149,13 @@ final class ProfileStore: ObservableObject {
             message = error.localizedDescription
             return
         }
-        let added = StoredProfile.fromParserOutput(output, group: nil)
+        let place = db.subscriptions.contains { $0.id.uuidString == importGroup } ? importGroup : nil
+        var added = StoredProfile.fromParserOutput(output, group: place)
+        if place != nil { for i in added.indices { added[i].local = true } }
         db.profiles.append(contentsOf: added)
         if db.selected == nil { db.selected = added.first(where: \.supported)?.id }
         persist()
-        if !added.isEmpty { revealed = Revealed(group: "", home: false) }
+        if !added.isEmpty { revealed = Revealed(group: place ?? "", home: false) }
         message = String(localized: "Добавлено профилей: \(added.count)")
     }
 
@@ -308,7 +329,12 @@ final class ProfileStore: ObservableObject {
                 }
             }
             persist()
-            message = String(localized: "\(sub.name): \(fresh.count) серверов")
+            let count = fresh.count, filtered = await applyCountries(sub.id)
+            switch filtered {
+            case .some(0): message = String(localized: "\(sub.name): \(count) серверов")
+            case .some(let out): message = String(localized: "\(sub.name): \(count - out) серверов, по стране убрано \(out)")
+            case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
+            }
         } catch {
             // A load the system broke off (the view that started it went away) is no failure of the subscription.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
@@ -441,6 +467,21 @@ final class ProfileStore: ObservableObject {
             message = error?.localizedDescription
         }
     }
+
+    /// The same, waiting for the end; false when it was stopped or another test took its place.
+    func testAndWait(_ profiles: [StoredProfile]) async -> Bool {
+        guard !profiles.isEmpty else { return true }
+        test(profiles)
+        let run = testRun
+        while testing, testRun == run {
+            if Task.isCancelled { return false }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        return testRun == run && !Task.isCancelled
+    }
+
+    /// A test's result in the row, in the exit address's place.
+    func show(_ text: String, for id: UUID) { exitInfo[id] = text }
 
     /// Exit IP and country of one server, measured in the app process.
     func ipTest(_ profile: StoredProfile) {

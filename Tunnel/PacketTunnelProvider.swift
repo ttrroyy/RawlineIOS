@@ -227,6 +227,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let first = self.lastPathIdentity == nil
             self.lastPathIdentity = identity
             self.log.write(first ? "network: \(identity)" : "network changed: \(identity)")
+            // A SOCKS proxy "through the network's gateway" is dialled there: the addresses alone.
+            tunnel.setGateways(path.gateways.compactMap { endpoint -> String? in
+                guard case .hostPort(let host, _) = endpoint else { return nil }
+                switch host {
+                case .ipv4(let address): return "\(address)"
+                case .ipv6(let address): return "\(address)"
+                default: return nil
+                }
+            }.joined(separator: ","))
             tunnel.updateDefaultInterface(iface.name, index: Int32(iface.index),
                                           expensive: path.isExpensive, constrained: path.isConstrained)
         }

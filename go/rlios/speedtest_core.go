@@ -132,6 +132,12 @@ type ServiceTestCallback interface {
 
 // ServiceTest checks which services (YouTube, ChatGPT, …) open through each profile.
 func ServiceTest(profilesJSON, settingsJSON string, callback ServiceTestCallback) error {
+	return ServiceTestOnly(profilesJSON, settingsJSON, "", callback)
+}
+
+// ServiceTestOnly checks just the services named (their ids, comma-separated), without the exit address's details; ""
+// is all of them with the details.
+func ServiceTestOnly(profilesJSON, settingsJSON, services string, callback ServiceTestCallback) error {
 	if callback == nil {
 		return errors.New("nil callback")
 	}
@@ -151,6 +157,10 @@ func ServiceTest(profilesJSON, settingsJSON string, callback ServiceTestCallback
 		return nil
 	}
 	request.TimeoutMs, request.MaxConcurrency = 15000, 4
+	for _, id := range splitList(services) {
+		request.AddServiceCheck(id)
+		request.SkipIPInfo = true
+	}
 	if err := mobile.StartServiceTest(nil, request, &serviceAdapter{callback, stop}); err != nil {
 		stop()
 		return err
