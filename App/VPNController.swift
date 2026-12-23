@@ -135,8 +135,15 @@ final class VPNController: ObservableObject {
         guard let manager else { return }
         guard manager.isOnDemandEnabled else { return manager.connection.stopVPNTunnel() }
         manager.isOnDemandEnabled = false
-        manager.saveToPreferences { _ in manager.connection.stopVPNTunnel() }
+        stopping = Task { [weak self] in
+            // Not saved, the rule still holds and iOS brings the tunnel back: the user has to know.
+            do { try await manager.saveToPreferences() } catch { self?.lastError = error.localizedDescription }
+            manager.connection.stopVPNTunnel()
+        }
     }
+
+    /// A stop that first turns the kill switch off. The next start waits for it, or it would stop that one.
+    private var stopping: Task<Void, Never>?
 
     private func prepareManager(killSwitch: Bool) async throws -> NETunnelProviderManager {
         let manager = self.manager ?? NETunnelProviderManager()
@@ -167,7 +174,14 @@ final class VPNController: ObservableObject {
         lastError = nil
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
         // Pressed while the last tunnel is still going down: iOS would drop the start, so it waits for the end.
-        for _ in 0..<100 where manager?.connection.status == .disconnecting {
+        let stopped = stopping
+        await stopped?.value
+        if mine != switchGeneration { return }
+        stopping = nil
+        lastError = nil
+        for _ in 0..<100 {
+            let status = manager?.connection.status ?? .invalid
+            guard status == .disconnecting || stopped != nil && status != .disconnected && status != .invalid else { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
             if mine != switchGeneration { return }
         }
@@ -215,7 +229,11 @@ final class VPNController: ObservableObject {
             // It carries the accounts' tokens for this launch: readable only once the device has been unlocked.
             try Data(config.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             let manager = try await prepareManager(killSwitch: settings.killSwitch)
-            guard mine == switchGeneration else { return }
+            guard mine == switchGeneration else {
+                // Disconnected meanwhile: the kill switch just saved would start the tunnel by itself.
+                if !launching { stopTunnel() }
+                return
+            }
             try manager.connection.startVPNTunnel()
             launched = true
             Self.tunnelRouteJSON = routed.map(\.json)

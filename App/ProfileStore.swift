@@ -144,7 +144,7 @@ final class ProfileStore: ObservableObject {
             return
         }
         if let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), !trimmed.contains("\n"),
-           url.path.count > 1 || url.query != nil {
+           url.path.count > 1 || url.query != nil && !Self.isProxyLink(trimmed) {
             await addSubscription(url: trimmed)
             return
         }
@@ -162,6 +162,13 @@ final class ProfileStore: ObservableObject {
         persist()
         if !added.isEmpty { revealed = Revealed(group: place ?? "", home: false) }
         message = String(localized: "Добавлено профилей: \(added.count)")
+    }
+
+    /// An HTTP proxy's link may carry parameters (?path=, ?security=…): the parser tells it from a subscription's.
+    private static func isProxyLink(_ link: String) -> Bool {
+        var error: NSError?
+        _ = RliosParseLinks(link, &error)
+        return error == nil
     }
 
     /// Saves the editor's result: a new profile (`replacing` nil) or an edited one, which keeps its id

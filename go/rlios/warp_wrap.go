@@ -121,9 +121,9 @@ func udpInStream(p Profile) bool {
 		switch strings.ToLower(str(p.Xray["protocol"])) {
 		case "vless", "vmess", "trojan":
 			tls, _ := stream["tlsSettings"].(map[string]any)
-			alpn := fmt.Sprint(tls["alpn"])
+			alpn := fmt.Sprint(tls["alpn"]) // Xray's own test: XHTTP alone, exactly "h3" and nothing beside it
 			network := normalizeXrayNetwork(str(stream["network"]))
-			return network != "kcp" && network != "mkcp" && network != "quic" && network != "hysteria" && alpn != "[h3]"
+			return network != "kcp" && network != "mkcp" && network != "quic" && network != "hysteria" && !(network == "xhttp" && alpn == "[h3]")
 		}
 		return false
 	}

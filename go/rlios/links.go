@@ -948,16 +948,24 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	if (u.Path != "" && u.Path != "/") || u.Port() == "" {
+	// As Rawline: a proxy's link has no page and names a port, a sign-in or the profile.
+	if (u.Path != "" && u.Path != "/") || u.Port() == "" && u.User == nil && u.Fragment == "" {
 		return Profile{}, ErrSubscriptionURL
 	}
 	q := u.Query()
-	for k := range q {
+	for k, values := range q {
+		if len(values) > 1 && (k == "http_version" || k == "disable_version_fallback") {
+			return Profile{}, fmt.Errorf("%s is given twice", k)
+		}
 		if !proxyLinkKeys[k] && !strings.HasPrefix(k, "tls_") && !strings.HasPrefix(k, "ech_") {
 			return Profile{}, ErrSubscriptionURL
 		}
 	}
-	server, port, err := hostPort(u, 0)
+	defaultPort := 80
+	if scheme == "https" || linkSecurity(q) == "tls" {
+		defaultPort = 443
+	}
+	server, port, err := hostPort(u, defaultPort)
 	if err != nil {
 		return Profile{}, err
 	}

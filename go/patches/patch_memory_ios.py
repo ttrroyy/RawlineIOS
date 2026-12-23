@@ -480,6 +480,10 @@ def others(core: Path):
     # Mieru: 4096 segments of up to 32 KB for each session, and 256 more on the way to it. Over TCP a full queue stops the connection it came
     # by, which is this session's own one (groups.go turns multiplexing off).
     session = own_copy(core, "github.com/enfein/mieru/v3") / "pkg/protocol/session.go"
+    # Mieru's 14161ed2, after 3.41.0: a connection whose server refused the address stayed open.
+    replace(session.parents[2] / "apis/client/client.go", "\t_, err = internal.PostDialHandshake(conn, netAddrSpec)\n\treturn conn, err\n",
+            "\tif _, err := internal.PostDialHandshake(conn, netAddrSpec); err != nil {\n\t\tconn.Close()\n\t\treturn nil, err\n\t}\n"
+            "\treturn conn, nil\n")
     replace(session, "\tsegmentTreeCapacity = 4096\n", "\tsegmentTreeCapacity = 512\n")
     replace(session, "\tsegmentSendQueueTreeCapacity = 1024\n", "\tsegmentSendQueueTreeCapacity = 256\n")
     replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 1\n")

@@ -219,7 +219,17 @@ func TestHTTPProxyLinkVersion(t *testing.T) {
 	if built := set.outbounds[0].(map[string]any); get(built, "tls", "utls") != nil || get(built, "tls", "enabled") != true || get(p.Outbound, "tls", "utls") == nil {
 		t.Fatalf("%v", built)
 	}
-	for _, bad := range []string{"http_version=9", "http_version=", "disable_version_fallback=typo"} {
+	for link, port := range map[string]int{"https://proxy.example.com#Name": 443, "http://proxy.example.com/#Name": 80, "https://u:p@proxy.example.com": 443} {
+		if p := mustParse(t, link); p.Type != "http" || p.Outbound["server_port"] != port {
+			t.Errorf("%s: %v", link, p.Outbound)
+		}
+	}
+	for _, page := range []string{"https://example.com", "https://example.com/help#Support", "https://example.com/?token=a#Name"} {
+		if _, err := ParseLink(page); !errors.Is(err, ErrSubscriptionURL) {
+			t.Errorf("%s: %v", page, err)
+		}
+	}
+	for _, bad := range []string{"http_version=2&http_version=3", "http_version=9", "http_version=", "disable_version_fallback=typo"} {
 		if p, err := ParseLink("https://192.0.2.1:4443/?" + bad); err == nil {
 			t.Errorf("%s accepted: %v", bad, p.Outbound)
 		}
