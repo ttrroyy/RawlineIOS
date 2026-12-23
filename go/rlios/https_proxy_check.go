@@ -68,7 +68,7 @@ func shareHTTPSProxy(p Profile) string {
 	if p.Type != "http" || !bareHTTPSProxy(p.Outbound) {
 		return ""
 	}
-	insecure, _ := get(p.Outbound, "tls", "insecure").(bool)
+	insecure, _ := p.Outbound["tls"].(map[string]any)["insecure"].(bool)
 	if list, err := ParseText(p.Link); err != nil || len(list) != 1 || !list[0].insecureAssumed {
 		return ""
 	}
@@ -104,7 +104,10 @@ func ParseSubscription(text, oldJSON string) (string, error) {
 	collect = func(list []Profile) {
 		for _, p := range list {
 			collect(p.Members)
-			if value := get(p.Outbound, "tls", "insecure"); value != true && bareHTTPSProxy(p.Outbound) {
+			if !bareHTTPSProxy(p.Outbound) {
+				continue
+			}
+			if value := p.Outbound["tls"].(map[string]any)["insecure"]; value != true {
 				checked[httpProxyKey(p.Outbound)] = value
 			}
 		}
