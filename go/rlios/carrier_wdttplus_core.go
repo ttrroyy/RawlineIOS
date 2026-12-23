@@ -55,17 +55,16 @@ func wdttPlusLaunch(cfg map[string]any) ([]string, string, error) {
 		}
 	}
 	password, device := str(cfg["password"]), str(cfg["device_id"])
-	// Workers: two groups of nine at most in the extension (qWDTT's cap).
-	workers := min(18, max(9, int(num(cfg["workers"]))/9*9))
+	workers := min(108, max(9, int(num(cfg["workers"]))/9*9))
 	_, account := cfg["turn_account"].(map[string]any)
 	// VK Teams guest calls (bindAccount's "teams"): no hashes at all, -vk-teams=true (WdttPlus.privateConfig).
 	teams := str(cfg["vk_auth"]) == "teams"
 	if teams {
 		hashes = nil
 	} else if account {
-		// With the bound account, one call per nine workers, named as the desktop bridge names them (accountGroups).
+		// With the bound account, one call per nine workers, four at most, named as Android names them (WdttPlus.privateConfig).
 		hashes = nil
-		for i := 1; i <= (workers+8)/9; i++ {
+		for i := 1; i <= min(4, (workers+8)/9); i++ {
 			hashes = append(hashes, "account-group-"+strconv.Itoa(i))
 		}
 	}

@@ -39,7 +39,8 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		s.carriers = append(s.carriers, CarrierSpec{Kind: p.Type, Tag: tag, Config: copyMap(p.Carrier), User: auth, Pass: auth, Account: p.Account})
 		out := map[string]any{"type": "socks", "tag": tag, "server": "127.0.0.1",
 			"server_port": 0, "version": "5", "username": auth, "password": auth}
-		if p.TCPOnly {
+		// An AIVPN profile saved before 0.1.8 says so too, though its bridge has always carried UDP.
+		if p.TCPOnly && p.Type != "aivpn" {
 			out["network"] = "tcp"
 		}
 		s.outbounds = append(s.outbounds, out)

@@ -128,6 +128,19 @@ var dataDir string
 // SetDataDir names the folder (in the app group container) where transports keep device state.
 func SetDataDir(path string) { dataDir = path }
 
+// editorCarrier is the profile's carrier with CottenDNS's own settings, which a profile of an earlier version has
+// only in its link.
+func editorCarrier(p Profile) map[string]any {
+	if p.Type == "cottendns" && p.Carrier["cotten"] == nil && p.Link != "" {
+		if again, err := ParseLink(p.Link); err == nil && again.Carrier["cotten"] != nil {
+			c := copyMap(p.Carrier)
+			c["cotten"] = again.Carrier["cotten"]
+			return c
+		}
+	}
+	return p.Carrier
+}
+
 // CarrierEditable returns a native transport profile's settings for the editor (RawlineMobile's
 // NativeTransportSettingsActivity edits the same document): its carrier config, type included.
 func CarrierEditable(profileJSON string) (string, error) {
@@ -138,7 +151,7 @@ func CarrierEditable(profileJSON string) (string, error) {
 	if profile.Carrier == nil {
 		return "", errors.New("not a native transport")
 	}
-	obj := copyMap(profile.Carrier)
+	obj := carrierForm(profile.Type, editorCarrier(profile))
 	obj["type"] = profile.Type
 	b, err := json.Marshal(obj)
 	return string(b), err
@@ -171,11 +184,27 @@ func ProfileWithCarrier(profileJSON, name, carrierJSON string) (string, error) {
 			carrier[key] = name
 		}
 	}
-	before, _ := json.Marshal(profile.Carrier)
-	after, _ := json.Marshal(carrier)
-	if string(before) != string(after) {
+	was := editorCarrier(profile)
+	carrier, err := carrierFromForm(profile.Type, carrier, was)
+	if err != nil {
+		return "", err
+	}
+	if !sameSettings(was, carrier) {
 		profile.Carrier = carrier
 		profile.Link = ""
+		switch profile.Type {
+		case "olcrtc":
+			// Which channels carry UDP follows the service and the channel.
+			if p, err := olcProfile(copyMap(carrier), ""); err == nil {
+				profile.TCPOnly = p.TCPOnly
+			}
+		case "freeturn":
+			if provider, _ := formPath(carrier, "core.provider"); provider == "direct" {
+				profile.Account, profile.Note = "", ""
+			} else if profile.Account == "" {
+				profile.Account = relayAccount("freeturn")
+			}
+		}
 	}
 	if name != "" {
 		profile.Name = name

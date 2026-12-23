@@ -112,5 +112,5 @@ func aivpnProfile(in map[string]any, name string) (Profile, error) {
 	if len(dns) > 0 {
 		cfg["dns"] = dns
 	}
-	return Profile{Name: firstNonEmpty(name, key.Host), Type: "aivpn", Carrier: cfg, Native: true, TCPOnly: true}, nil
+	return Profile{Name: firstNonEmpty(name, key.Host), Type: "aivpn", Carrier: cfg, Native: true}, nil
 }

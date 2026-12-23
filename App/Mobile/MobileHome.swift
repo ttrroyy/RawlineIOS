@@ -321,7 +321,7 @@ struct MobileHomeView: View {
         Button { importingFile = true } label: { Label("Из файла", systemImage: "doc") }
         Button { showingImport = true } label: { Label("Ввести ссылку или подписку", systemImage: "link") }
         Button { editing = EditorTarget(profile: nil) } label: { Label("Вручную", systemImage: "square.and.pencil") }
-        Button { choosingWarp = true } label: { Label("Cloudflare WARP", systemImage: "cloud") }.disabled(store.registeringWarp)
+        Button { choosingWarp = true } label: { Label("Cloudflare WARP", systemImage: "cloud") }
         Button { buildingGroup = true } label: { Label("Цепочка или автовыбор", systemImage: "point.3.connected.trianglepath.dotted") }
             .disabled(store.db.profiles.isEmpty)
         Button {
@@ -460,7 +460,7 @@ struct MobileHomeView: View {
             }
             Button { routeMenu = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.branch").font(.system(size: 14))
+                    if routeUsesWarp { WarpMark(size: 14) } else { Image(systemName: "arrow.triangle.branch").font(.system(size: 14)) }
                     Text(routingText).font(.geologica(14))
                 }
                 .foregroundStyle(palette.muted)
@@ -478,6 +478,13 @@ struct MobileHomeView: View {
         return store.db.subscriptions.first { $0.id.uuidString == group }
     }
     private var providerLocked: Bool { routeSubscription.map { $0.route != nil && $0.useRoute != false } ?? false }
+
+    /// A rule of the routing in use sends traffic to a WARP profile.
+    private var routeUsesWarp: Bool {
+        guard !providerLocked, let rules = routes.current?.rules else { return false }
+        let targets = Set(rules.filter { !$0.disabled && $0.action == "proxy" }.compactMap(\.server))
+        return !targets.isEmpty && store.db.profiles.contains { targets.contains($0.id) && WarpProfiles.usesWarp($0) }
+    }
 
     private var routingText: String {
         if providerLocked { return String(localized: "Маршрутизация: провайдера") }
@@ -642,7 +649,8 @@ struct MobileHomeView: View {
                     },
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == store.selected?.id, latency: store.latency[profile.id],
-                              exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun) {
+                              exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
+                              warp: WarpProfiles.usesWarp(profile) || (profile.id == store.selected?.id && routeUsesWarp)) {
                         editing = EditorTarget(profile: profile)
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
@@ -833,6 +841,8 @@ struct ServerRow: View {
     let pinned: Bool
     let testing: Bool
     var testRun = 0
+    /// Its traffic leaves through WARP.
+    var warp = false
     let edit: () -> Void
 
     var body: some View {
@@ -840,7 +850,10 @@ struct ServerRow: View {
         HStack(spacing: 0) {
             badge(split.flag).frame(width: 30, height: 30).padding(.leading, 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(split.rest).font(.geologica(17, .bold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(split.rest).font(.geologica(17, .bold)).lineLimit(1)
+                    if warp { WarpMark() }
+                }
                 Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
             }
             .padding(.leading, 12).padding(.vertical, 10)
@@ -1079,14 +1092,7 @@ struct ImportSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("Новое устройство WARP", isPresented: $choosingWarp, titleVisibility: .visible) {
-                Button("WireGuard") { Task { await store.addWarp(mode: "wireguard") } }
-                Button("AmneziaWG") { Task { await store.addWarp(mode: "amnezia") } }
-                Button("MASQUE (HTTP/3)") { Task { await store.addWarp(mode: "masque") } }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Регистрирует бесплатное устройство в Cloudflare WARP и добавляет его как сервер. Чтобы пустить трафик через WARP после другого сервера, соберите цепочку «сервер → WARP».")
-            }
+            .sheet(isPresented: $choosingWarp) { NavigationStack { WarpView() }.environmentObject(store).mobileThemed() }
             .sheet(isPresented: $buildingGroup) { GroupBuilderView().mobileThemed() }
             .shareSheet($sharing)
             .photosPicker(isPresented: $pickingQRPhoto, selection: $qrPhoto, matching: .images)

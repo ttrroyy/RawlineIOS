@@ -24,56 +24,75 @@ struct ProfileFormFields: View {
 
     @ViewBuilder
     private func row(_ field: ProtocolForms.Field, _ object: [String: Any], _ screen: String) -> some View {
-        let path = ProtocolForms.path(field, in: object, screen: screen)
-        let current = Self.value(object, path)
+        let current = ProtocolForms.read(field, in: object, screen: screen)
+        let fallback = ProtocolForms.fallback(field, in: object, screen: screen)
+        let write = { (value: Any?) in self.write(field, value, screen) }
         switch field.kind {
         case .toggle:
             Toggle(field.title, isOn: Binding(
-                get: { (current as? Bool) ?? (field.fallback == "true") },
-                set: { (on: Bool) in write(path, on ? true : (field.fallback == "true" ? false : nil)) }))
+                get: { (current as? Bool) ?? (fallback == "true") },
+                set: { (on: Bool) in write(on ? true : (fallback == "true" ? false : nil)) }))
         case .choice:
             let tri = ProtocolForms.isTriState(field.options)
             let options = field.options.contains(where: { $0.1 == "" }) || tri ? field.options : [("Не задано", "")] + field.options
             PrefChoiceRow(title: field.title, options: options, selection: Binding(
                 get: { () -> String in
                     if tri { return (current as? Bool).map { $0 ? "1" : "2" } ?? "0" }
-                    return current.map { "\($0)" } ?? (field.fallback ?? "")
+                    return current.map { "\($0)" } ?? (fallback ?? "")
                 },
                 set: { (value: String) in
-                    if tri { write(path, value == "0" ? nil : value != "2") }
-                    else if value.isEmpty { write(path, nil) }
-                    else if JSONKind.isNumber(current), let n = Int(value) { write(path, n) }
-                    else { write(path, value) }
+                    if tri { write(value == "0" ? nil : value != "2") }
+                    else if value.isEmpty { write(nil) }
+                    else if JSONKind.isNumber(current), let n = Int(value) { write(n) }
+                    else { write(value) }
                 }))
         case .number:
             PrefTextRow(title: field.title, value: Binding(
                 get: { current.map { "\($0)" } ?? "" },
                 set: { (value: String) in
                     let t = value.trimmingCharacters(in: .whitespaces)
-                    write(path, t.isEmpty ? nil : (Int(t).map { $0 as Any } ?? t))
-                }), numeric: true, placeholder: field.fallback)
+                    write(t.isEmpty ? nil : (Int(t).map { $0 as Any } ?? Double(t).map { $0 as Any } ?? t))
+                }), numeric: true, placeholder: fallback)
         case .list:
             PrefTextRow(title: field.title, value: Binding(
                 get: { ProtocolForms.listText(current).replacingOccurrences(of: ", ", with: "\n") },
-                set: { (value: String) in write(path, ProtocolForms.list(value, like: current)) }), multiline: true)
+                set: { (value: String) in write(ProtocolForms.list(value, like: current)) }), multiline: true)
+        case .headers:
+            PrefTextRow(title: field.title, value: Binding(
+                get: { ProtocolForms.headersText(current) },
+                set: { (value: String) in
+                    if let headers = ProtocolForms.headers(value) { write(headers.isEmpty ? nil : headers) }
+                }), multiline: true)
+        case .json:
+            PrefTextRow(title: field.title, value: Binding(
+                get: { Self.pretty(current) },
+                set: { (value: String) in
+                    if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { write(nil) }
+                    else if let object = Self.object(value) { write(object) }
+                }), multiline: true)
+        case .block:
+            PrefTextRow(title: field.title, value: Binding(
+                get: { (current as? [Any])?.map { "\($0)" }.joined(separator: "\n") ?? current.map { "\($0)" } ?? "" },
+                set: { (value: String) in write(value.isEmpty ? nil : value) }), secret: true, multiline: true)
         case .secret:
             PrefTextRow(title: field.title, value: Binding(
                 get: { current.map { "\($0)" } ?? "" },
-                set: { (value: String) in write(path, value.isEmpty ? nil : value) }), secret: true)
+                set: { (value: String) in write(value.isEmpty ? nil : value) }), secret: true)
         case .text:
             PrefTextRow(title: field.title, value: Binding(
                 get: { current.map { "\($0)" } ?? "" },
                 set: { (value: String) in
-                    if value.isEmpty { write(path, nil) }
-                    else if JSONKind.isNumber(current), let n = Int(value) { write(path, n) }
-                    else { write(path, value) }
-                }), placeholder: field.fallback)
+                    if value.isEmpty { write(nil) }
+                    else if JSONKind.isNumber(current), let n = Int(value) { write(n) }
+                    else { write(value) }
+                }), placeholder: fallback)
         }
     }
 
-    private func write(_ path: String, _ newValue: Any?) {
+    private func write(_ field: ProtocolForms.Field, _ newValue: Any?, _ screen: String) {
         guard var object = Self.object(text) else { return }
-        Self.set(&object, path.split(separator: ".").map(String.init), newValue)
+        let path = ProtocolForms.path(field, in: object, screen: screen)
+        ProtocolForms.write(field, newValue, in: &object, screen: screen)
         // A uTLS fingerprint only applies with uTLS on (sing-box), as Android's TLS block writes it.
         if path == "tls.utls.fingerprint" {
             Self.set(&object, ["tls", "utls", "enabled"], newValue == nil ? nil : true)
@@ -85,6 +104,12 @@ struct ProfileFormFields: View {
     }
 
     // MARK: JSON access (a number in a path is an index: "peers.0.address")
+
+    static func pretty(_ value: Any?) -> String {
+        guard let value = value as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
 
     static func object(_ text: String) -> [String: Any]? {
         guard let data = text.data(using: .utf8) else { return nil }
@@ -128,21 +153,36 @@ struct ProfileFormFields: View {
         object[first] = child.isEmpty ? nil : child
     }
 
-    /// Starting points for a new profile, as RawlineMobile's "new profile" type list.
+    /// Starting points for a new profile: RawlineMobile's list of types, in its order.
     static let templates: [(String, String)] = [
-        ("VLESS", #"{"type":"vless","server":"","server_port":443,"uuid":"","tls":{"enabled":true}}"#),
-        ("VMess", #"{"type":"vmess","server":"","server_port":443,"uuid":"","security":"auto"}"#),
-        ("Trojan", #"{"type":"trojan","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
-        ("Shadowsocks", #"{"type":"shadowsocks","server":"","server_port":8388,"method":"2022-blake3-aes-128-gcm","password":""}"#),
-        ("Hysteria2", #"{"type":"hysteria2","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
-        ("TUIC", #"{"type":"tuic","server":"","server_port":443,"uuid":"","password":"","tls":{"enabled":true,"alpn":["h3"]}}"#),
-        ("AnyTLS", #"{"type":"anytls","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
-        ("SOCKS5", #"{"type":"socks","server":"","server_port":1080}"#),
+        ("SOCKS", #"{"type":"socks","server":"","server_port":1080}"#),
         ("HTTP", #"{"type":"http","server":"","server_port":8080}"#),
-        ("SSH", #"{"type":"ssh","server":"","server_port":22,"user":"root"}"#),
+        ("Shadowsocks", #"{"type":"shadowsocks","server":"","server_port":8388,"method":"2022-blake3-aes-128-gcm","password":""}"#),
+        ("ShadowsocksR", #"{"type":"shadowsocksr","server":"","server_port":8388,"method":"aes-256-cfb","password":"","protocol":"origin","obfs":"plain"}"#),
+        ("VMess", #"{"type":"vmess","server":"","server_port":443,"uuid":"","security":"auto"}"#),
+        ("VLESS", #"{"type":"vless","server":"","server_port":443,"uuid":"","tls":{"enabled":true}}"#),
+        ("VLESS (Xray)", #"{"protocol":"vless","settings":{"address":"","port":443,"id":"","encryption":"none"},"streamSettings":{"network":"raw","security":"tls","tlsSettings":{}}}"#),
+        ("Trojan", #"{"type":"trojan","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
+        ("Mieru", #"{"type":"mieru","server":"","server_port":443,"transport":"TCP","username":"","password":""}"#),
+        ("Naïve", #"{"type":"naive","server":"","server_port":443,"username":"","password":"","tls":{"enabled":true}}"#),
+        ("Hysteria2", #"{"type":"hysteria2","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
+        ("Hysteria", #"{"type":"hysteria","server":"","server_port":443,"up_mbps":50,"down_mbps":100,"auth_str":"","tls":{"enabled":true}}"#),
+        ("TUIC", #"{"type":"tuic","server":"","server_port":443,"uuid":"","password":"","tls":{"enabled":true,"alpn":["h3"]}}"#),
+        ("Juicity", #"{"type":"juicity","server":"","server_port":443,"uuid":"","password":"","tls":{"enabled":true}}"#),
+        ("ShadowTLS", #"{"type":"shadowtls","server":"","server_port":443,"version":3,"password":"","tls":{"enabled":true}}"#),
+        ("AnyTLS", #"{"type":"anytls","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
         ("TrustTunnel", #"{"type":"trusttunnel","server":"","server_port":443,"username":"","password":"","tls":{"enabled":true}}"#),
+        ("Snell", #"{"type":"snell","server":"","server_port":443,"psk":"","version":4}"#),
+        ("SSH", #"{"type":"ssh","server":"","server_port":22,"user":"root"}"#),
+        ("WireGuard", #"{"type":"wireguard","address":["10.0.0.2/32"],"private_key":"","peers":[{"address":"","port":51820,"public_key":"","allowed_ips":["0.0.0.0/0","::/0"]}]}"#),
+        ("MASQUE", #"{"type":"masque","server":"","server_port":443,"private_key":"","peer_public_key":"","address":["172.16.0.2/32"]}"#),
+        ("OpenVPN", #"{"type":"openvpn-client","network":"udp","servers":[{"server":"","server_port":1194}],"username":"","password":"","tls":{}}"#),
+        ("OpenConnect", #"{"type":"openconnect","server":"","username":"","password":""}"#),
+        ("DNSTT / VayDNS", #"{"type":"dnstt","mode":"dnstt","domain":"","public_key":"","socks":{}}"#),
+        ("MasterDNS", #"{"type":"masterdns","mode":"socks5","domain":[],"encryption_method":"xor","encryption_key":""}"#),
         ("IKEv2", #"{"type":"ikev2","server":"","server_port":500,"username":"","password":""}"#),
         ("L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":500,"username":"","password":"","psk":""}"#),
+        ("Прямое", #"{"type":"direct"}"#),
     ]
 
     static func pretty(_ json: String) -> String {

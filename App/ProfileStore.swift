@@ -140,7 +140,7 @@ final class ProfileStore: ObservableObject {
 
     /// Saves the editor's result: a new profile (`replacing` nil) or an edited one, which keeps its id
     /// and drops out of its subscription so the next update does not overwrite it.
-    func saveEdited(profileJSON: String, replacing old: StoredProfile?) throws {
+    func saveEdited(profileJSON: String, replacing old: StoredProfile?, group: String? = nil, local: Bool? = nil) throws {
         var error: NSError?
         let config = RliosBuildConfigJSON(profileJSON, settings.json, &error)
         if let error { throw error }
@@ -152,8 +152,11 @@ final class ProfileStore: ObservableObject {
             profile.id = old.id
             // An edited server stays in its subscription.
             profile.group = old.group
+            profile.local = old.local
             db.profiles[i] = profile
         } else {
+            profile.group = group
+            profile.local = local
             db.profiles.append(profile)
             if db.selected == nil { db.selected = profile.id }
         }
@@ -162,8 +165,9 @@ final class ProfileStore: ObservableObject {
 
     @Published private(set) var registeringWarp = false
 
-    /// Registers a free Cloudflare WARP device ("wireguard" or "masque") and adds it as a profile.
-    func addWarp(mode: String) async {
+    /// Registers a free Cloudflare WARP device ("wireguard", "amnezia" or "masque") as a profile of its own in the
+    /// group ("" is the server list); with a server, also a chain that goes through it first.
+    func addWarp(name: String, mode: String, group: String, through server: UUID?) async -> Bool {
         registeringWarp = true
         defer { registeringWarp = false }
         let result: Result<String, Error> = await Task.detached {
@@ -173,10 +177,24 @@ final class ProfileStore: ObservableObject {
             return .success(json)
         }.value
         do {
-            try saveEdited(profileJSON: try result.get(), replacing: nil)
+            let warp = WarpProfiles.named(try result.get(), name)
+            // The group may have gone while Cloudflare answered.
+            let place = db.subscriptions.contains { $0.id.uuidString == group } ? group : nil
+            try saveEdited(profileJSON: warp, replacing: nil, group: place, local: true)
             message = String(localized: "WARP добавлен")
+            guard let server, let first = db.profiles.first(where: { $0.id == server }) else { return true }
+            do {
+                var error: NSError?
+                let chain = RliosNewGroupJSON("chain", first.name + " + " + name, "[" + first.json + "," + warp + "]", &error)
+                if let error { throw error }
+                try saveEdited(profileJSON: chain, replacing: nil, group: place, local: true)
+            } catch {
+                message = String(localized: "WARP создан, но цепочка не собрана: \(error.localizedDescription)")
+            }
+            return true
         } catch {
             message = "WARP: \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -238,9 +256,12 @@ final class ProfileStore: ObservableObject {
             if sub.sortRule == 2 {
                 fresh.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             }
+            // What was made here and put into this group is no server the provider sent.
+            let sent = db.profiles.filter { $0.group == sub.id.uuidString && $0.local != true }
+            let own = db.profiles.filter { $0.group == sub.id.uuidString && $0.local == true }
             // A server the provider still lists keeps its id: pins, the selection and test results stay on it.
             var oldIDs: [String: UUID] = [:]
-            for p in db.profiles where p.group == sub.id.uuidString {
+            for p in sent {
                 let key = p.link.flatMap { $0.isEmpty ? nil : $0 } ?? p.json
                 if oldIDs[key] == nil { oldIDs[key] = p.id }
             }
@@ -253,7 +274,7 @@ final class ProfileStore: ObservableObject {
             // One whose link has changed (a new key or address) is known by its name and protocol, when only one
             // server of the subscription had them: route rules that go through it keep going there.
             var byName: [String: [UUID]] = [:]
-            for p in db.profiles where p.group == sub.id.uuidString { byName[p.type + "\n" + p.name, default: []].append(p.id) }
+            for p in sent { byName[p.type + "\n" + p.name, default: []].append(p.id) }
             for i in unmatched {
                 if let ids = byName[fresh[i].type + "\n" + fresh[i].name], ids.count == 1, reused.insert(ids[0]).inserted { fresh[i].id = ids[0] }
             }
@@ -261,7 +282,7 @@ final class ProfileStore: ObservableObject {
             // One whose link and name have both changed is still known by its address.
             var previous: [UUID: StoredProfile] = [:]
             var byAddress: [String: [StoredProfile]] = [:]
-            for p in db.profiles where p.group == sub.id.uuidString && p.native {
+            for p in sent where p.native {
                 previous[p.id] = p
                 let address = RliosRelayAddress(p.json)
                 if !address.isEmpty { byAddress[address, default: []].append(p) }
@@ -275,7 +296,7 @@ final class ProfileStore: ObservableObject {
                 if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
             }
             db.profiles.removeAll { $0.group == sub.id.uuidString }
-            db.profiles.append(contentsOf: fresh)
+            db.profiles.append(contentsOf: fresh + own)
             // The selected server, its id kept, stays selected when the provider still lists it.
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
                 db.subscriptions[i].updated = Date()

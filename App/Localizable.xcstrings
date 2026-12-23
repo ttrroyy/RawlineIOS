@@ -651,16 +651,6 @@
         }
       }
     },
-    "Новое устройство WARP": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New WARP device"
-          }
-        }
-      }
-    },
     "Новый профиль": {
       "localizations": {
         "en": {
@@ -997,16 +987,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Direct DNS"
-          }
-        }
-      }
-    },
-    "Регистрирует бесплатное устройство в Cloudflare WARP и добавляет его как сервер.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Registers a free Cloudflare WARP device and adds it as a server."
           }
         }
       }
@@ -1377,6 +1357,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "The accounts could not be read: the iOS Keychain did not answer. Unlock the device and try again."
+          }
+        }
+      }
+    },
+    "Новый WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New WARP"
+          }
+        }
+      }
+    },
+    "Отдельные WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate WARPs"
+          }
+        }
+      }
+    },
+    "Создать WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create WARP"
+          }
+        }
+      }
+    },
+    "Сразу собрать цепочку через сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also build a chain through a server"
+          }
+        }
+      }
+    },
+    "Трафик идёт через Cloudflare WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traffic goes through Cloudflare WARP"
+          }
+        }
+      }
+    },
+    "Своя регистрация в Cloudflare. Появится в выбранной группе как обычный профиль для цепочек и правил маршрутизации. Можно выбрать и подписку: при её обновлении WARP останется в группе.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has its own Cloudflare registration. It appears in the chosen group as an ordinary profile for chains and routing rules. A subscription works too: its update keeps the WARP in the group."
+          }
+        }
+      }
+    },
+    "WARP создан, но цепочка не собрана: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP was created, but the chain was not: %@"
           }
         }
       }

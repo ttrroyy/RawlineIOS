@@ -259,7 +259,11 @@ func parseMrtt(link string) (Profile, error) {
 		p.Note = "runs on the bound «Первый мессенджер Пашки» account"
 	default:
 		if v, ok := grant["workers"]; ok {
-			cfg["workers"] = min(workers, max(1, int(num(v))))
+			limit := max(1, int(num(v)))
+			cfg["workers"] = min(workers, limit)
+			if limit < mrttMaxWorkers {
+				cfg["max_workers"] = limit
+			}
 		}
 		cfg["binding"] = map[string]any{"provider": grant["provider"], "url": grant["url"], "grant": grant["grant"],
 			"pin": grant["pin"], "dns": str(grant["dns"]), "dk": str(grant["dk"])}
@@ -268,9 +272,9 @@ func parseMrtt(link string) (Profile, error) {
 }
 
 // parseWdtt reads the plain WDTT links (wdtt://<base64 JSON> of the WDTT panel and
-// wdtt://server:dtls:wg:local:password[:hashes]): RawlineMobile runs those on the qWDTT engine,
-// which speaks the WDTT servers' WRAP, and so does iOS. A wdtt://connect?v=1 link is WDTT Plus
-// (TARVIS) and needs its own client, which iOS does not run yet.
+// wdtt://server:dtls:wg:local:password[:hashes]): they name no client, so the settings choose it
+// as in RawlineMobile: qWDTT, which speaks the WDTT servers' WRAP, or WDTT Plus (TARVIS), whose own link is
+// wdtt://connect?v=1.
 func parseWdtt(link string) (Profile, error) {
 	text := strings.TrimSpace(link)
 	if strings.HasPrefix(strings.ToLower(text), "wdtt://connect?") {
@@ -281,7 +285,7 @@ func parseWdtt(link string) (Profile, error) {
 		value, name = value[:i], unescape(value[i+1:])
 	}
 	var host, password, hashes, device string
-	dtls := 56000
+	dtls, wg, local := 56000, 0, 0
 	if !strings.Contains(value, ":") {
 		raw, err := decodeB64(value)
 		var j map[string]any
@@ -310,6 +314,12 @@ func parseWdtt(link string) (Profile, error) {
 		if dtls, err = strconv.Atoi(parts[1]); err != nil {
 			return Profile{}, errors.New("bad WDTT port")
 		}
+		if wg, err = strconv.Atoi(parts[2]); err != nil {
+			return Profile{}, errors.New("bad WDTT port")
+		}
+		if local, err = strconv.Atoi(parts[3]); err != nil {
+			return Profile{}, errors.New("bad WDTT port")
+		}
 		host, password = parts[0], unescape(parts[4])
 		if len(parts) == 6 {
 			hashes = unescape(parts[5])
@@ -318,8 +328,22 @@ func parseWdtt(link string) (Profile, error) {
 	if host == "" || dtls < 1 || dtls > 65535 {
 		return Profile{}, errors.New("bad WDTT server")
 	}
+	if relayString("wdttplus", "engine", "qwdtt") == "wdttplus" {
+		if wg == 0 {
+			wg = dtls + 1
+		}
+		if local == 0 {
+			local = 9000
+		}
+		p, err := parseTarvis("wdtt://connect?" + url.Values{"v": {"1"}, "host": {host}, "dtls": {strconv.Itoa(dtls)}, "wg": {strconv.Itoa(wg)},
+			"local": {strconv.Itoa(local)}, "password": {password}, "hashes": {hashes}, "name": {name}}.Encode())
+		if err == nil && device != "" {
+			p.Carrier["device_id"] = device
+		}
+		return p, err
+	}
 	q := url.Values{"peer": {net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(dtls))}, "pass": {password},
-		"hashes": {hashes}, "mode": {"wg"}, "turn_transport": {"udp"}}
+		"hashes": {hashes}, "mode": {relayString("wdttplus", "mode", "wg")}, "turn_transport": {"udp"}}
 	if device != "" {
 		q.Set("device_id", device)
 	}
@@ -380,6 +404,9 @@ func parseTarvis(link string) (Profile, error) {
 		"captcha_mode":      relayString("wdttplus", "captcha_mode", "auto"),
 		"tcp_only":          relayBool("wdttplus", "tcp_only", false),
 		"rt_masque":         relayBool("wdttplus", "rt_masque", false)}
+	if q.Get("max_workers") != "" {
+		cfg["max_workers"] = limit // the server's own limit: the profile's form offers no more
+	}
 	p := Profile{Name: firstNonEmpty(q.Get("name"), u.Fragment, "WDTT Plus "+host), Type: "wdttplus", Carrier: cfg, Native: true}
 	if len(hashes) == 0 {
 		// No hashes: TURN comes from the bound VK account through the loopback helper

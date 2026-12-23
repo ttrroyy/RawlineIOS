@@ -58,6 +58,16 @@ func TestWdttLegacyLinks(t *testing.T) {
 	if err != nil || !p.Supported || p.Name != "T" || p.Carrier["workers"] != 27 || len(p.Carrier["hashes"].([]any)) != 2 {
 		t.Fatalf("tarvis %v %+v", err, p)
 	}
+	defer SetRelayImportDefaults("")
+	SetRelayImportDefaults(`{"wdttplus":{"mode":"raw"}}`)
+	if p, err = ParseLink("wdtt://203.0.113.7:56000:0:0:secret:abcdef"); err != nil || p.Type != "qwdtt" || p.Carrier["peer"] != "203.0.113.7:56003" {
+		t.Fatalf("raw %v %+v", err, p)
+	}
+	SetRelayImportDefaults(`{"wdttplus":{"engine":"wdttplus"}}`)
+	p, err = ParseLink("wdtt://203.0.113.7:56000:0:0:secret:abcdef#Home")
+	if err != nil || p.Type != "wdttplus" || p.Name != "Home" || p.Carrier["wg_port"] != 56001 || p.Carrier["local_port"] != 9000 {
+		t.Fatalf("engine %v %+v", err, p)
+	}
 }
 
 func TestBindVKAccount(t *testing.T) {

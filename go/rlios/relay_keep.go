@@ -43,6 +43,10 @@ func KeepRelaySettings(freshJSON, oldJSON string) string {
 			c[k] = v
 		}
 	}
+	// The server's own limit is today's, whatever was chosen before.
+	if limit := int(num(c["max_workers"])); limit > 0 && int(num(c["workers"])) > limit {
+		c["workers"] = limit
+	}
 	switch fresh.Type {
 	case "qwdtt":
 		keepQwdttMode(c, was)

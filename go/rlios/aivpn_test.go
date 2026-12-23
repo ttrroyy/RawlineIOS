@@ -48,7 +48,7 @@ func aivpnLink(t *testing.T, fields map[string]any) string {
 func TestAivpnLinks(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	p, err := ParseLink(aivpnLink(t, map[string]any{"s": "vpn.example.com:443", "k": key, "p": key, "i": "10.0.0.2"}))
-	if err != nil || p.Type != "aivpn" || p.Name != "vpn.example.com" || !p.TCPOnly || p.Carrier["mask"] != "auto" {
+	if err != nil || p.Type != "aivpn" || p.Name != "vpn.example.com" || p.TCPOnly || p.Carrier["mask"] != "auto" {
 		t.Fatalf("%+v %v", p, err)
 	}
 	k, _ := decodeAivpnKey(p.Carrier["key"].(string))

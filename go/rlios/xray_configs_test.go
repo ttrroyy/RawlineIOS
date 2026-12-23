@@ -36,3 +36,22 @@ func TestXrayConfigList(t *testing.T) {
 		t.Fatal(err, out)
 	}
 }
+
+// Xray reads the multiplexer from the protocol's own settings and ignores the outbound's "mux".
+func TestXrayMuxMoves(t *testing.T) {
+	out := func(mux any) map[string]any {
+		return map[string]any{"protocol": "vless", "settings": map[string]any{"address": "a", "port": 1}, "mux": mux}
+	}
+	got := flatXray(out(map[string]any{"enabled": true, "xudpConcurrency": float64(16), "maxConnections": float64(2), "xudpProxyUDP443": "allow"}))
+	want := map[string]any{"concurrency": 8, "xudpConcurrency": 16, "maxConnections": 2, "xudpProxyUDP443": "allow"}
+	if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, want) || got["mux"] != nil {
+		t.Fatalf("%v", got)
+	}
+	got = flatXray(out(map[string]any{"enabled": false, "concurrency": float64(8)}))
+	if got["mux"] != nil || got["settings"].(map[string]any)["multiplex"] != nil {
+		t.Fatalf("%v", got)
+	}
+	if got = flatXray(map[string]any{"protocol": "vless", "mux": map[string]any{"enabled": true}}); got["settings"].(map[string]any)["multiplex"] == nil {
+		t.Fatal("an outbound without settings")
+	}
+}

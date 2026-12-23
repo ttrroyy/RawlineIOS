@@ -330,7 +330,7 @@ struct ProfileEditorView: View {
 
     private var hasForm: Bool {
         guard let object = ProfileFormFields.object(text) else { return false }
-        return native || ProtocolForms.screen(for: object) != nil
+        return NativeForms.kind(of: object, native: native) != nil || ProtocolForms.screen(for: object) != nil
     }
 
     var body: some View {
@@ -349,8 +349,8 @@ struct ProfileEditorView: View {
                         .buttonStyle(.plain)
                     }
                 }.mobileRow()
-                if native {
-                    NativeTransportFields(text: $text)
+                if let object = ProfileFormFields.object(text), NativeForms.kind(of: object, native: native) != nil {
+                    NativeTransportFields(text: $text, native: native)
                 } else {
                     ProfileFormFields(text: $text)
                 }

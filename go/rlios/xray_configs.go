@@ -135,5 +135,33 @@ func flatXray(out map[string]any) map[string]any {
 		}
 		out["settings"] = settings
 	}
+	return withMultiplex(out)
+}
+
+// withMultiplex moves a VLESS or VMess outbound's "mux" to settings.multiplex, where Xray reads it now (it ignores
+// the old block with a warning). -1 was "not through the mux" and 0 streams Xray's 8.
+func withMultiplex(out map[string]any) map[string]any {
+	mux, ok := out["mux"].(map[string]any)
+	if protocol := strings.ToLower(str(out["protocol"])); !ok || protocol != "vless" && protocol != "vmess" {
+		return out
+	}
+	delete(out, "mux")
+	settings, _ := out["settings"].(map[string]any)
+	settings = copyMap(settings)
+	if on, _ := mux["enabled"].(bool); !on || settings["multiplex"] != nil {
+		return out
+	}
+	streams, udp := int(num(mux["concurrency"])), int(num(mux["xudpConcurrency"]))
+	if streams == 0 {
+		streams = 8
+	}
+	multiplex := map[string]any{"concurrency": max(streams, 0), "xudpConcurrency": max(udp, 0)}
+	if n := int(num(mux["maxConnections"])); n > 0 {
+		multiplex["maxConnections"] = n
+	}
+	if v := str(mux["xudpProxyUDP443"]); v != "" {
+		multiplex["xudpProxyUDP443"] = v
+	}
+	settings["multiplex"], out["settings"] = multiplex, settings
 	return out
 }

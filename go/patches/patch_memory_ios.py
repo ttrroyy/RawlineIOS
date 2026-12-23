@@ -733,13 +733,100 @@ func (s *replaySeen) take(index uint64) bool {
 }
 """
 
-RELAY_COPY = f"""
-// relayCopy (patch_memory_ios.py) is io.Copy with {LOCAL // KB} KB: the 32 KB for each direction were several MB for a few dozen
-// connections. iOS has no splice, so the connections' own ReadFrom and WriteTo are that same loop.
-func relayCopy(to io.Writer, from io.Reader) (int64, error) {{
-	return io.CopyBuffer(struct{{ io.Writer }}{{to}}, struct{{ io.Reader }}{{from}}, make([]byte, {LOCAL}))
-}}
+BLOCK_BUFFER = """package connutil
+
+import "sync"
+
+// blockBuffer (patch_memory_ios.py) is the part of bytes.Buffer that a pipe uses, in blocks from a pool: an empty one
+// holds nothing.
+type blockBuffer struct {
+	blocks []*[bufferBlock]byte
+	start  int // read of the first block
+	size   int
+}
+
+const bufferBlock = 2048
+
+var bufferBlocks = sync.Pool{New: func() any { return new([bufferBlock]byte) }}
+
+func (b *blockBuffer) Len() int { return b.size }
+
+func (b *blockBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		at := (b.start + b.size) % bufferBlock
+		if at == 0 && b.start+b.size == len(b.blocks)*bufferBlock {
+			b.blocks = append(b.blocks, bufferBlocks.Get().(*[bufferBlock]byte))
+		}
+		k := copy(b.blocks[len(b.blocks)-1][at:], p)
+		p = p[k:]
+		b.size += k
+	}
+	return n, nil
+}
+
+func (b *blockBuffer) Read(p []byte) (n int, _ error) {
+	for len(p) > 0 && b.size > 0 {
+		k := copy(p, b.blocks[0][b.start:min(bufferBlock, b.start+b.size)])
+		p = p[k:]
+		n += k
+		b.start += k
+		b.size -= k
+		if b.start == bufferBlock || b.size == 0 {
+			bufferBlocks.Put(b.blocks[0])
+			b.blocks[0] = nil
+			b.blocks, b.start = b.blocks[1:], 0
+		}
+	}
+	if b.size == 0 {
+		b.blocks = nil
+	}
+	return n, nil
+}
 """
+
+RELAY_COPY = """
+var relayBuffers = sync.Pool{New: func() any { return new([%d]byte) }}
+
+// relayCopy (patch_memory_ios.py) is io.Copy that waits with 2 KB and takes 16 KB only for a stream that fills them:
+// the 32 KB for each direction were several MB for a few dozen connections. iOS has no splice, so the connections'
+// own ReadFrom and WriteTo are that same loop.
+func relayCopy(to io.Writer, from io.Reader) (copied int64, err error) {
+	var large *[%d]byte
+	defer func() {
+		if large != nil {
+			relayBuffers.Put(large)
+		}
+	}()
+	small := make([]byte, 2048)
+	buf := small
+	for {
+		n, readErr := from.Read(buf)
+		if n > 0 {
+			written, writeErr := to.Write(buf[:n])
+			copied += int64(written)
+			if writeErr != nil {
+				return copied, writeErr
+			}
+			if written != n {
+				return copied, io.ErrShortWrite
+			}
+		}
+		if readErr == io.EOF {
+			return copied, nil
+		} else if readErr != nil {
+			return copied, readErr
+		}
+		if large == nil && n == len(small) {
+			large = relayBuffers.Get().(*[%d]byte)
+			buf = large[:]
+		} else if large != nil && n <= len(small) {
+			relayBuffers.Put(large)
+			large, buf = nil, small
+		}
+	}
+}
+""" % ((UDP_PACKET,) * 3)
 
 
 def relays(core: Path):
@@ -773,10 +860,13 @@ def relays(core: Path):
     if count != 1:
         raise ValueError(f"Pinned source changed; review {obfs}")
     obfs.write_text(text, encoding="utf-8", newline="\n")
-    # The pipe between DTLS and the call kept the largest burst it ever held, two for each session.
+    # The pipe between DTLS and the call kept the largest burst it ever held, two for each session: 6 MB for a
+    # hundred sessions with nothing in them. Its bytes are in blocks that all pipes share.
     pipe = own_copy(core, "github.com/cbeuw/connutil") / "bufferedPacketPipe.go"
-    replace(pipe, "\tp.pLens = p.pLens[1:]\n",
-            f"\tp.pLens = p.pLens[1:]\n\tif p.buf.Len() == 0 && p.buf.Cap() > {32 * KB} {{\n\t\tp.buf, p.pLens = bytes.Buffer{{}}, nil\n\t}}\n")
+    replace(pipe, "\tbuf       bytes.Buffer\n", "\tbuf       blockBuffer\n")
+    replace(pipe, "\t\"bytes\"\n", "")
+    replace(pipe, "\tp.pLens = p.pLens[1:]\n", "\tp.pLens = p.pLens[1:]\n\tif len(p.pLens) == 0 {\n\t\tp.pLens = nil\n\t}\n")
+    (pipe.parent / "block_buffer.go").write_text(BLOCK_BUFFER, encoding="utf-8", newline="\n")
     # A limited one stopped its writer for as long as nobody read: DTLS says goodbye without a deadline, and one
     # over TCP lost its session after a stall of three seconds. A packet that found no room is lost, as in a network.
     replace(pipe, "type bufferedPacketPipe struct {\n", "type bufferedPacketPipe struct {\n\tlossy     bool\n")
@@ -820,6 +910,8 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     # 64 KB to read packets of 1.5 KB with.
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
     replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {UDP_PACKET})")
+    # Room for 1024 packets in every allocation, taken before the first one: 8 KB for each of a hundred.
+    replace(client.parent / "internal/client/udp_conn.go", "maxReadQueueSize              = 1024", "maxReadQueueSize              = 256")
     for path, before, after, count in (
             ("qwdtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
             ("mrtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
@@ -828,7 +920,11 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
             ("wdttplus/http_connect_server.go", "io.Copy(client, upstream)", "relayCopy(client, upstream)", 1),
             ("freeturn/bridge.go", "io.Copy(remote, lbr)", "relayCopy(remote, lbr)", 1), ("freeturn/bridge.go", "io.Copy(local, remote)", "relayCopy(local, remote)", 1)):
         replace(carriers / path, before, after, count)
+    # It reads a request and passes what follows to relayCopy, whose large reads go past it.
+    replace(carriers / "freeturn/socks5.go", "bufio.NewReaderSize(c, 64<<10)", f"bufio.NewReaderSize(c, {4 * KB})")
     for path in ("qwdtt/bridge_socks.go", "mrtt/bridge_socks.go", "wdttplus/socks5_server.go", "freeturn/bridge.go"):
+        if '\t"sync"\n' not in (carriers / path).read_text(encoding="utf-8"):
+            replace(carriers / path, '\t"io"\n', '\t"io"\n\t"sync"\n')
         with open(carriers / path, "a", encoding="utf-8", newline="\n") as file:
             file.write(RELAY_COPY)
 

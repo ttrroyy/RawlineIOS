@@ -40,6 +40,7 @@ struct MobileSettingsView: View {
                     link("cpu", "Настройки ядра") { CoreSettingsView() }
                     link("globe", "Настройки DNS") { DNSSettingsView() }
                     link("arrow.triangle.branch", "Настройки маршрутизации") { MobileRoutingView() }
+                    link("cloud", "Cloudflare WARP") { WarpView() }
                     link("list.bullet.rectangle", "Настройки подписок") { SubscriptionSettingsView() }
                     link("bubble.left", "Лаборатория аккаунтов") { AccountLabView() }
                     link("server.rack", "Деплой протоколов") { DeployListView().mobileForm() }

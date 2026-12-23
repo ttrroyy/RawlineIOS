@@ -356,6 +356,10 @@ func parseOpenFluxKey(link string) (Profile, error) {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return Profile{}, errors.New("openflux import data is not JSON")
 	}
+	return openFluxKeyProfile(in)
+}
+
+func openFluxKeyProfile(in map[string]any) (Profile, error) {
 	cfg := map[string]any{}
 	for _, k := range []string{"transport", "doc_url", "doc_urls", "key_token", "control_url", "e2e_encryption", "max_token", "max_uid", "mtu"} {
 		if v, ok := in[k]; ok {
@@ -535,6 +539,9 @@ func parseWhiteDNS(link, scheme string) (Profile, error) {
 	}
 	cfg := map[string]any{"type": "cottendns", "domain": strings.Join(domains, ","), "mkey": key, "encryption": method,
 		"resolvers": anyList(resolvers), "system_resolvers": publicResolvers, "options": cottenOptions(j.Profile.Cotten)}
+	if len(j.Profile.Cotten) > 0 {
+		cfg["cotten"] = j.Profile.Cotten // the editor's: changing the preset makes the options anew
+	}
 	return Profile{Name: firstNonEmpty(name, "CottenDNS "+domains[0]), Type: "cottendns", Carrier: cfg, Native: true}, nil
 }
 

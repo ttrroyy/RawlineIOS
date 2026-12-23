@@ -36,8 +36,19 @@ def csqtt(client: Path, symbol: str, framework: str):
     if relay.exists():
         relay.write_text(once(relay.read_text(encoding="utf-8"), "mpsc::channel::<Vec<u8>>(10000)",
                               "mpsc::channel::<Vec<u8>>(1024)", "csqtt direct relay"), encoding="utf-8", newline="\n")
+    # The pool of packets: sized for a hundred workers where the extension runs ten, and it kept up to 8 MB of
+    # them after a burst. Now what the workers of this run can have in their queues, and 512 KB kept.
+    packet = client / "packet.rs"
+    text, count = re.subn(r"const PACKET_POOL_RETAINED_MAX: usize = \d+;", "const PACKET_POOL_RETAINED_MAX: usize = 256;",
+                          packet.read_text(encoding="utf-8"))
+    assert count == 1, "csqtt packet pool changed upstream"
+    packet.write_text(text, encoding="utf-8", newline="\n")
     main = client / "main.rs"
     s = main.read_text(encoding="utf-8")
+    if "packet_pool_size(MAX_WORKERS)" in s:
+        s = once(s, "packet_pool_size(MAX_WORKERS)", "packet_pool_size(arguments.workers.clamp(1, MAX_WORKERS))", "csqtt packet pool")
+    else:
+        assert "packet_pool_size(workers)" in s, "csqtt packet pool changed upstream"
     start, end = main_body(s)
     body = s[start:end]
     body = body.replace("fn main() {\n", "pub fn rlios_main() -> i32 {\n", 1)
@@ -134,22 +145,98 @@ def slipstream(root: Path):
                                             ("tokio::net::tcp::OwnedWriteHalf", "tokio::net::unix::OwnedWriteHalf")])
     patch(src / "streams" / "command_dispatch.rs", [("            let _ = stream.set_nodelay(true);\n", "")])
 
-    # Memory of the extension (50 MB for everything). A stream may hold 2 MB its reader has not taken and is
-    # stopped past that; 25 paused downloads would be the whole limit. While all streams hold over 8 MB
-    # together, one of them may hold 256 KB. An upload reads 256 KB ahead of the tunnel, not 4 MB.
-    patch(src / "streams" / "callback.rs", [
-        ("    {\n        let Some(stream) = state.streams.get_mut(&stream_id) else {\n            warn!(\n"
-         "                \"stream {}: data for unknown stream",
-         "    let held: usize = state.streams.values().map(|s| s.flow.queued_bytes).sum();\n"
-         "    let mut receive = StreamReceiveConfig::new(multi_stream, reserve_bytes);\n"
-         "    if held > 8 * 1024 * 1024 {\n        receive.max_queue = receive.max_queue.min(256 * 1024);\n    }\n\n"
-         "    {\n        let Some(stream) = state.streams.get_mut(&stream_id) else {\n            warn!(\n"
-         "                \"stream {}: data for unknown stream"),
-        ("            StreamReceiveConfig::new(multi_stream, reserve_bytes),\n", "            receive,\n"),
+    # Memory of the extension (50 MB for everything). Upstream takes every byte the apps upload into picoquic's send
+    # queue at once, whatever the tunnel carries, and lets the server send 2 MB for each download its app has
+    # paused, then ends that download. Here the peers wait instead: an upload is read while its stream has
+    # little unsent, and the server may send a stream only so much past what its app has taken. Both shares
+    # shrink as streams multiply. The connection's own credit is given at once, so a paused stream stops no other.
+    patch(src / "streams" / "command_dispatch.rs", [
+        ("        slipstream_core::drain_stream_data!(state.streams, data_rx, pending, closed_streams);\n",
+         """        let unsent_max = rlios_share(state.streams.len(), 64 * 1024, 512 * 1024);
+        for (key, stream) in state.streams.iter_mut() {
+            let Some(rx) = stream.data_rx.as_mut() else {
+                continue;
+            };
+            let sent = unsafe { slipstream_stream_sent_offset(cnx, *key) };
+            let mut unsent = stream.tx_bytes.saturating_sub(sent);
+            while unsent < unsent_max {
+                match rx.try_recv() {
+                    Ok(data) => {
+                        unsent += data.len() as u64;
+                        pending.push((*key, data));
+                    }
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => {
+                        stream.data_rx = None;
+                        closed_streams.push(*key);
+                        break;
+                    }
+                }
+            }
+        }
+"""),
+        ("pub(crate) fn drain_commands(\n",
+         """/// One stream's part of the 4 MB all of them may hold in one direction.
+fn rlios_share(streams: usize, least: u64, most: u64) -> u64 {
+    (4 * 1024 * 1024 / streams.max(1) as u64).clamp(least, most)
+}
+
+pub(crate) fn drain_commands(\n"""),
+        ("            let mut remove_stream = false;\n            if let Some(stream) = state.streams.get_mut(&stream_id) {\n"
+         "                if stream.flow.discarding {\n",
+         "            let mut remove_stream = false;\n            let window = rlios_share(state.streams.len(), 64 * 1024, 1024 * 1024);\n"
+         "            if let Some(stream) = state.streams.get_mut(&stream_id) {\n                if stream.flow.discarding {\n"),
+        ("                stream.flow.queued_bytes = stream.flow.queued_bytes.saturating_sub(bytes);\n",
+         "                stream.flow.queued_bytes = stream.flow.queued_bytes.saturating_sub(bytes);\n"
+         "                let taken = stream.flow.rx_bytes.saturating_sub(stream.flow.queued_bytes as u64);\n"
+         "                unsafe { slipstream_set_stream_limit(cnx, stream_id, taken + window, window / 4) };\n"),
+        ("    picoquic_get_next_local_stream_id, picoquic_mark_active_stream, picoquic_stream_data_consumed,\n",
+         "    picoquic_get_next_local_stream_id, picoquic_mark_active_stream, picoquic_stream_data_consumed,\n"
+         "    slipstream_set_stream_limit, slipstream_stream_sent_offset,\n"),
     ])
+    ffi = root / "crates" / "slipstream-ffi"
+    patch(ffi / "src" / "picoquic.rs", [
+        ("    pub fn slipstream_request_poll(cnx: *mut picoquic_cnx_t);\n",
+         "    pub fn slipstream_request_poll(cnx: *mut picoquic_cnx_t);\n"
+         "    pub fn slipstream_stream_sent_offset(cnx: *mut picoquic_cnx_t, stream_id: u64) -> u64;\n"
+         "    pub fn slipstream_set_stream_limit(cnx: *mut picoquic_cnx_t, stream_id: u64, limit: u64, step: u64);\n")])
+    poll = ffi / "cc" / "slipstream_poll.c"
+    poll.write_text(poll.read_text(encoding="utf-8") + """
+/* What of a stream has left for the network; everything when the stream is gone. */
+uint64_t slipstream_stream_sent_offset(picoquic_cnx_t *cnx, uint64_t stream_id) {
+    picoquic_stream_head_t *stream = cnx == NULL ? NULL : picoquic_find_stream(cnx, stream_id);
+    return stream == NULL ? UINT64_MAX : stream->sent_offset;
+}
+
+/* Lets the peer send the stream up to limit; steps smaller than step wait. */
+void slipstream_set_stream_limit(picoquic_cnx_t *cnx, uint64_t stream_id, uint64_t limit, uint64_t step) {
+    picoquic_stream_head_t *stream = cnx == NULL ? NULL : picoquic_find_stream(cnx, stream_id);
+    if (stream == NULL || stream->fin_received || stream->reset_received || limit < stream->maxdata_local + step) {
+        return;
+    }
+    stream->app_limit = limit;
+    cnx->max_stream_data_needed = 1;
+}
+""", encoding="utf-8", newline="\n")
+    pico = root / "vendor" / "picoquic" / "picoquic"
+    patch(pico / "picoquic_internal.h", [
+        ("    uint64_t maxdata_local; /* flow control limit of how much the peer is authorized to send */\n",
+         "    uint64_t maxdata_local; /* flow control limit of how much the peer is authorized to send */\n"
+         "    uint64_t app_limit; /* RawlineIOS: what the application allows the peer to send, the only source of maxdata_local */\n")])
+    patch(pico / "quicctx.c", [
+        ("    tp->initial_max_stream_data_bidi_local = 0x200000;\n", "    tp->initial_max_stream_data_bidi_local = 0x20000;\n"),
+        ("    if (!stream->fin_received && !stream->reset_received && 2 * stream->consumed_offset > stream->maxdata_local) {\n",
+         "    if (!stream->fin_received && !stream->reset_received && stream->app_limit > stream->maxdata_local) {\n")])
+    patch(pico / "frames.c", [
+        ("                if (!stream->fin_received && !stream->reset_received && 2 * stream->consumed_offset > stream->maxdata_local) {\n",
+         "                if (!stream->fin_received && !stream->reset_received && stream->app_limit > stream->maxdata_local) {\n"),
+        ("            uint64_t new_window = picoquic_cc_increased_window(cnx, stream->maxdata_local);\n\n"
+         "            if (!stream->reset_received && 2 * stream->consumed_offset > stream->maxdata_local) {\n",
+         "            if (!stream->reset_received && stream->app_limit > stream->maxdata_local) {\n"),
+        ("is_pure_ack, stream->maxdata_local + new_window)) == bytes0) {\n", "is_pure_ack, stream->app_limit)) == bytes0) {\n")])
     patch(root / "crates" / "slipstream-core" / "src" / "tcp.rs", [
-        ("STREAM_READ_BUFFER_MIN_BYTES: usize = 4 * 1024 * 1024;", "STREAM_READ_BUFFER_MIN_BYTES: usize = 256 * 1024;"),
-        ("STREAM_READ_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;", "STREAM_READ_BUFFER_MAX_BYTES: usize = 256 * 1024;"),
+        ("STREAM_READ_BUFFER_MIN_BYTES: usize = 4 * 1024 * 1024;", "STREAM_READ_BUFFER_MIN_BYTES: usize = 64 * 1024;"),
+        ("STREAM_READ_BUFFER_MAX_BYTES: usize = 16 * 1024 * 1024;", "STREAM_READ_BUFFER_MAX_BYTES: usize = 64 * 1024;"),
     ])
 
     # picoquic and picotls through CMake for iOS (device or simulator by Cargo's TARGET); the vendored

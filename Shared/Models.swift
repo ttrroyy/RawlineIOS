@@ -12,6 +12,8 @@ struct StoredProfile: Codable, Identifiable, Hashable {
     var group: String?
     var link: String?
     var json: String
+    /// Made here (a WARP): the update of the subscription it was put into leaves it alone.
+    var local: Bool?
 
     var isGroup: Bool { type == "chain" || type == "urltest" }
 

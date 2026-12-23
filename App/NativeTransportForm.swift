@@ -18,13 +18,13 @@ enum NativeForms {
                   "client_ids", "custom_turn_ips", "device_id"],
         "wdttplus": ["name", "peer", "server", "server_port", "engine", "mode", "raw_port", "wg_port", "local_port", "password", "workers", "tcp_only",
                      "turn_sni", "rt_masque", "rt_masque_server_bootstrap", "device_id"],
-        "openflux": ["name", "secret", "context"],
+        "openflux": ["name", "secret"] + ["yandex", "vyandex", "boards", "mailru", "cupsonline", "avito", "telemost", "direct"].map { "transport_" + $0 } + ["context"],
         "dnstt": ["name", "domain", "pubkey", "resolvers"] + backend,
         "vaydns": ["name", "domain", "pubkey", "resolvers", "record_type", "dnstt_compat", "clientid_size", "idle_timeout", "keepalive"] + backend,
         "slipstream": ["name", "domain", "cert", "resolvers", "authoritative", "congestion_control", "keep_alive_interval"] + backend,
         "masterdns": ["name", "domain", "mkey", "encryption", "cotten.configPreset", "resolvers"],
         "cottendns": ["name", "domain", "mkey", "encryption", "cotten.configPreset", "resolvers"],
-        "soar": ["name", "domain", "pubkey", "server_public_key", "resolvers", "soar.discovery", "soar.country"],
+        "soar": ["name", "domain", "pubkey", "resolvers", "soar.discovery", "soar.country"],
         "sstp": ["name", "server", "server_port", "username", "password", "sni", "allow_insecure", "use_server_dns"],
         "l2tp": ["name", "server", "server_port", "username", "password", "psk"],
         "ikev2": ["name", "server", "server_port", "username", "password", "psk", "local_id", "remote_id", "ca"],
@@ -32,9 +32,31 @@ enum NativeForms {
                      "streams_per_cred", "obf_profile", "obf_key", "obf_timing", "client_id", "dns_mode", "dns_servers", "turn_host"],
         "openfluxkey": ["name", "transport", "doc_url", "doc_urls", "max_uid", "max_token", "key_token", "e2e_encryption"],
         "aivpn": ["name", "key", "mask", "polymorphic", "adaptive_level", "dns"],
-        "s3bypass": ["name"] + ["endpoint", "region", "bucket", "prefix", "sessionsDir", "accessKey", "secretKey"].map { "storage." + $0 }
-            + ["pollIntervalMs", "writeIntervalMs", "idleTimeoutSec", "maxFileSizeBytes"].map { "tuning." + $0 },
+        "s3bypass": ["name"] + ["endpoint", "region", "bucket", "prefix", "sessionsDir", "accessKey", "secretKey"].map { "settings.storage." + $0 }
+            + ["pollIntervalMs", "writeIntervalMs", "idleTimeoutSec", "maxFileSizeBytes"].map { "settings.tuning." + $0 },
     ]
+    /// What the screen shows for a setting the profile does not name. The core fills the native transports' own
+    /// (rlios.CarrierEditable); these profiles are plain outbounds.
+    static let defaults: [String: [String: AnyHashable]] = [
+        "l2tp": ["psk": ""],
+        "ikev2": ["psk": "", "local_id": "", "remote_id": "", "ca": ""],
+        "s3bypass": ["settings.storage.endpoint": "", "settings.storage.region": "", "settings.storage.bucket": "", "settings.storage.prefix": "",
+                     "settings.storage.accessKey": "", "settings.storage.secretKey": "", "settings.storage.sessionsDir": "sessions",
+                     "settings.tuning.pollIntervalMs": 100, "settings.tuning.writeIntervalMs": 80, "settings.tuning.idleTimeoutSec": 3600,
+                     "settings.tuning.maxFileSizeBytes": 16_777_216],
+    ]
+
+    /// The screen of an editor JSON; nil for the protocols that have a screen of their own (ProtocolForms).
+    static func kind(of object: [String: Any], native: Bool) -> String? {
+        if object["protocol"] as? String == "fedarisha" { return "s3bypass" }
+        guard let type = object["type"] as? String else { return nil }
+        return native || defaults[type] != nil ? type : nil
+    }
+
+    static func value(_ path: String, type: String, object: [String: Any]) -> Any? {
+        ProfileFormFields.value(object, path) ?? defaults[type]?[path]?.base
+    }
+
     private static let backend = ["backend.type", "backend.user", "backend.password", "backend.pk", "backend.method"]
     /// olcRTC and the rest (the activity's `else` branch).
     private static let other = ["name", "provider", "transport", "room", "key", "token", "channel", "dns", "device_id"]
@@ -52,6 +74,9 @@ enum NativeForms {
         "dpi_split": "Дробление TCP/TLS",
         "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация «Первый мессенджер Пашки»", "captcha_mode": "Режим капчи",
         "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Резерв MASQUE с сервера",
+        "transport_yandex": "Документ Яндекс", "transport_mailru": "Документ Mail.ru", "transport_cupsonline": "Документ Cups.online",
+        "transport_vyandex": "Документ Яндекс (Volga)", "transport_boards": "Доска Яндекс", "transport_telemost": "Конференция Телемост",
+        "transport_avito": "Комната Авито", "transport_direct": "Сервер (адрес:порт)",
         "secret": "Секрет", "context": "Контекст", "codec": "Кодек",
         "provider": "Сервис", "transport": "Транспорт", "room": "Комната / ссылка",
         "key": "Ключ (64 HEX)", "token": "Токен сервиса", "channel": "Канал комнаты", "dns": "DNS",
@@ -86,18 +111,25 @@ enum NativeForms {
     static let multiline: Set<String> = ["resolvers", "doc_urls", "links", "wg_config", "cert", "ca", "custom_turn_ips", "client_ids", "dns_servers"]
 
     /// The activity's `choices` with its `captions`, the base set then the type's own.
-    static func choices(_ key: String, type: String) -> [(String, String)]? {
+    static func choices(_ key: String, type: String, object: [String: Any] = [:]) -> [(String, String)]? {
         func zip2(_ values: [String], _ captions: [String]? = nil) -> [(String, String)] {
             values.enumerated().map { (captions?[safe: $0.offset] ?? $0.element, $0.element) }
         }
         switch (type, key) {
+        // One hash carries 27 workers of qWDTT, but Android offers the whole list; a TARVIS server names its own limit.
+        case ("qwdtt", "workers"): return zip2(stride(from: 9, through: 162, by: 9).map(String.init))
+        case ("csqtt", "workers"): return zip2(["5"] + stride(from: 10, through: 100, by: 10).map(String.init))
+        case ("wdttplus", "workers"):
+            let own = (object["max_workers"] as? Int ?? 0) / 9 * 9
+            return zip2(stride(from: 9, through: own >= 9 ? min(own, 108) : 108, by: 9).map(String.init))
         case ("mrtt", "provider"): return zip2(["vk", "max", "teams"], ["«Первый мессенджер Пашки»", "«Мессенджер, который ловит даже на парковке»", "«Первый мессенджер Пашки» Teams (без аккаунта)"])
         case ("mrtt", "turn_transport"): return zip2(["udp", "tcp"], ["UDP", "TCP"])
-        case ("csqtt", "obfs"): return zip2(["unified", "audio", "video"], ["Универсальная", "Аудио", "Видео"])
+        case ("csqtt", "obfs"): return zip2(["unified", "audio", "video"], ["Аудио + видео", "Аудио", "Видео"])
         case ("csqtt", "turn_transport"): return zip2(["udp", "tcp_tls"], ["UDP", "TCP/TLS"])
         case ("csqtt", "hash_source"): return zip2(["manual", "auto", "auto_js"], ["Вручную", "Созданные в клиенте", "Auto JS"])
         case ("csqtt", "fingerprint"): return zip2(["firefox", "chrome", "safari", "edge", "opera"])
         case ("freeturn", "provider"): return zip2(["vk", "direct"], ["Через TURN звонка «Первый мессенджер Пашки»", "Напрямую к серверу"])
+        case (_, "turn_tcp"): return zip2(["false", "true"], ["UDP", "TCP"])
         case ("aivpn", "mask"):
             let masks = ["auto", "webrtc_zoom_v3", "quic_https_v2", "webrtc_yandex_telemost_v1", "webrtc_vk_teams_v1", "webrtc_sberjazz_v1",
                          "telegram_calls_v1", "whatsapp_voip_v1", "vk_video_v1", "sber_salute_v1", "avito_api_v1"]
@@ -130,7 +162,7 @@ enum NativeForms {
             return zip2(["default", "speed", "survival", "tcp-survival", "master-storm"], ["Default", "Speed", "Survival", "TCP Survival", "Master/Storm"])
         case (_, "method"): return zip2(["chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"])
         case (_, "engine"): return zip2(["wdttplus", "qwdtt"], ["TARVIS (WDTT Plus)", "qWDTT"])
-        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTT 2.6", "CSQTT 2.1.9"])
+        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTT 2.6 (SanityProtocol)", "CSQTT 2.1.9"])
         case (_, "tunnel_mode"): return zip2(["udp", "tcp"], ["UDP: встроенный WireGuard", "TCP: первое звено цепочки"])
         case (_, "relay_transport"): return zip2(["tcp", "udp"], ["TCP/TLS", "UDP"])
         case (_, "obf_profile"): return zip2(["none", "rtpopus", "rtpopus2", "rtpopus3"])
@@ -139,10 +171,46 @@ enum NativeForms {
         }
     }
 
+    /// The values offered beside a field that also takes any other (AnchoredTextPreference).
+    static func suggestions(_ key: String) -> [String] {
+        switch key {
+        case "go_dns": return ["yandex", "cloudflare", "google", "doh-yandex", "doh-cloudflare", "doh-google", "operator"]
+        case "dns": return ["8.8.8.8:53", "1.1.1.1:53", "77.88.8.8:53"]
+        default: return []
+        }
+    }
+
+    /// The ranges of the activity's optionLimits: a number outside them is not taken.
+    static let limits: [String: ClosedRange<Int>] = [
+        "vp8-fps": 1...120, "vp8-batch": 1...64, "fps": 1...120, "batch": 1...64, "frag": 1...65535, "ack-ms": 1...60000, "video-w": 1...4096,
+        "video-h": 1...4096, "video-fps": 1...120, "video-qr-size": 0...65535, "video-tile-module": 1...270, "video-tile-rs": 0...200,
+        "server_port": 1...65535, "raw_port": 1...65535, "direct_port": 1...65535, "threads": 0...256, "streams_per_cred": 0...256,
+    ]
+
+    /// The channel a service needs when the chosen one does not run on it.
+    static func olcTransport(_ provider: String, _ current: String) -> String? {
+        switch provider {
+        case "salutejazz", "max", "ktalk": return "datachannel"
+        case "vkcalls", "vkteams", "mtslink", "dion": return "vp8channel"
+        case "telemost": return ["datachannel", "seichannel"].contains(current) ? "vp8channel" : nil
+        case "wbstream": return current == "datachannel" ? "vp8channel" : nil
+        default: return nil
+        }
+    }
+
+    private static func olcOption(_ key: String, _ transport: String) -> Bool {
+        switch transport {
+        case "videochannel": return key.hasPrefix("video-")
+        case "vp8channel": return key.hasPrefix("vp8-")
+        case "seichannel": return !key.contains("-") || key == "ack-ms"
+        default: return false
+        }
+    }
+
     /// The fields the activity shows for this transport, in its order, that the profile carries.
     static func fields(type: String, object: [String: Any]) -> [Field] {
         let list = order[type] ?? other
-        return list.filter { $0 != "name" && ProfileFormFields.value(object, $0) != nil && !(ProfileFormFields.value(object, $0) is [String: Any]) }
+        return list.filter { $0 != "name" && value($0, type: type, object: object) != nil && !(value($0, type: type, object: object) is [String: Any]) }
             .filter { visible($0, type: type, object: object) }
             .map(Field.init)
     }
@@ -151,12 +219,17 @@ enum NativeForms {
     static func visible(_ path: String, type: String, object: [String: Any]) -> Bool {
         func string(_ p: String) -> String { ProfileFormFields.value(object, p).map { "\($0)" } ?? "" }
         switch (type, path) {
+        case ("openfluxkey", "e2e_encryption"): return !["mailru", "boards", "telemost", "cupsonline", "avito"].contains(string("transport"))
         case ("openfluxkey", "doc_url"): return !["max", "yandex_multistream"].contains(string("transport"))
         case ("openfluxkey", "doc_urls"): return string("transport") == "yandex_multistream"
         case ("openfluxkey", "max_uid"), ("openfluxkey", "max_token"): return string("transport") == "max"
         case (_, "raw_port"): return string("mode") != "wg"
         case (_, "dpi_split"): return string("csqtt_version") == "2.6.0" && string("turn_transport") != "udp"
         default: break
+        }
+        if type == "olcrtc", path.hasPrefix("options.") {
+            let key = String(path.dropFirst("options.".count)), transport = string("transport")
+            return olcOption(key, transport)
         }
         if path.hasPrefix("backend."), path != "backend.type" {
             let uses: [String]
@@ -187,9 +260,10 @@ extension Array {
 /// The settings of a native transport as Android's preference rows.
 struct NativeTransportFields: View {
     @Binding var text: String
+    var native = true
 
     var body: some View {
-        if let object = ProfileFormFields.object(text), let type = object["type"] as? String {
+        if let object = ProfileFormFields.object(text), let type = NativeForms.kind(of: object, native: native) {
             let fields = NativeForms.fields(type: type, object: object)
             if !fields.isEmpty {
                 Section("Настройки сервера") {
@@ -201,17 +275,22 @@ struct NativeTransportFields: View {
 
     @ViewBuilder
     private func row(_ field: NativeForms.Field, _ object: [String: Any], _ type: String) -> some View {
-        let current = ProfileFormFields.value(object, field.path)
-        let title = NativeForms.labels[field.key] ?? field.key
-        if JSONKind.isBool(current), let flag = current as? Bool {
+        let current = NativeForms.value(field.path, type: type, object: object)
+        let title = type == "aivpn" && field.key == "key" ? "Ключ подключения (aivpn://…)"
+            : type == "aivpn" && field.key == "dns" ? "DNS внутри туннеля (до четырёх IPv4 через запятую; пусто — как в оригинале)"
+            : NativeForms.labels[field.key] ?? field.key
+        if field.key != "turn_tcp", JSONKind.isBool(current), let flag = current as? Bool {
             Toggle(title, isOn: Binding(get: { flag }, set: { write(field.path, $0) }))
-        } else if let base = NativeForms.choices(field.key, type: type) {
-            let value = current.map { "\($0)" } ?? ""
+        } else if type == "mrtt", field.key == "workers", let count = current as? Int {
+            PrefSliderRow(title: title, range: 1...max(1, min(100, object["max_workers"] as? Int ?? 100)), value: Binding(get: { count }, set: { write(field.path, $0) }))
+        } else if let base = NativeForms.choices(field.key, type: type, object: object) {
+            let value = JSONKind.isBool(current) ? (current as? Bool == true ? "true" : "false") : current.map { "\($0)" } ?? ""
             let options = base.contains { $0.1 == value } || value.isEmpty ? base : base + [(value, value)]
             PrefChoiceRow(title: title, options: options, selection: Binding(
                 get: { value },
                 set: { (new: String) in
-                    if JSONKind.isNumber(current), let n = Int(new) { write(field.path, n) } else { write(field.path, new) }
+                    if JSONKind.isBool(current) { write(field.path, new == "true") }
+                    else if JSONKind.isNumber(current), let n = Int(new) { write(field.path, n) } else { write(field.path, new) }
                 }))
         } else if let array = current as? [Any] {
             PrefTextRow(title: title, value: Binding(
@@ -222,16 +301,22 @@ struct NativeTransportFields: View {
                 get: { current.map { "\($0)" } ?? "" },
                 set: { (new: String) in
                     let t = new.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if JSONKind.isNumber(current) { write(field.path, Int(t) ?? 0) } else { write(field.path, new) }
+                    if let range = NativeForms.limits[field.key], !(Int(t).map(range.contains) ?? false) { return }
+                    if JSONKind.isNumber(current) { if let n = Int(t) { write(field.path, n) } } else { write(field.path, new) }
                 }),
                 secret: NativeForms.secrets.contains(field.key), numeric: JSONKind.isNumber(current),
-                multiline: NativeForms.multiline.contains(field.key))
+                multiline: NativeForms.multiline.contains(field.key),
+                suggestions: type == "aivpn" ? [] : NativeForms.suggestions(field.path))
         }
     }
 
     private func write(_ path: String, _ value: Any) {
         guard var object = ProfileFormFields.object(text) else { return }
         ProfileFormFields.set(&object, path.split(separator: ".").map(String.init), value)
+        if object["type"] as? String == "olcrtc", path == "provider", let provider = value as? String,
+           let transport = NativeForms.olcTransport(provider, object["transport"] as? String ?? "") {
+            object["transport"] = transport
+        }
         if let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
            let json = String(data: data, encoding: .utf8) {
             text = json
@@ -250,15 +335,23 @@ struct PrefTextRow: View {
     var numeric = false
     var multiline = false
     var placeholder: String?
+    /// Ready values: a tap offers them, with typing one's own last.
+    var suggestions: [String] = []
     @State private var editing = false
     @State private var draft = ""
 
     var body: some View {
-        Button {
-            draft = value
-            editing = true
-        } label: {
-            PrefLabel(title: title, summary: summary)
+        Group {
+            if suggestions.isEmpty {
+                Button(action: edit) { PrefLabel(title: title, summary: summary) }
+            } else {
+                Menu {
+                    Picker(title, selection: $value) {
+                        ForEach(value.isEmpty || suggestions.contains(value) ? suggestions : suggestions + [value], id: \.self) { Text($0).tag($0) }
+                    }
+                    Button("Ввести вручную", action: edit)
+                } label: { PrefLabel(title: title, summary: summary) }
+            }
         }
         .buttonStyle(.plain)
         .alert(title, isPresented: Binding(get: { editing && !multiline }, set: { editing = $0 })) {
@@ -290,6 +383,11 @@ struct PrefTextRow: View {
         }
     }
 
+    private func edit() {
+        draft = value
+        editing = true
+    }
+
     private var summary: String {
         if value.isEmpty { return placeholder ?? "Не задано" }
         if secret { return String(repeating: "•", count: min(value.count, 12)) }
@@ -312,6 +410,34 @@ struct PrefChoiceRow: View {
             PrefLabel(title: title, summary: options.first { $0.1 == selection }?.0 ?? (selection.isEmpty ? "Не задано" : selection))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// SeekBarPreference: the title with the value beside its slider. The profile takes the value when the finger lifts.
+struct PrefSliderRow: View {
+    @Environment(\.palette) private var palette
+    let title: String
+    let range: ClosedRange<Int>
+    @Binding var value: Int
+    @State private var dragged: Double?
+
+    var body: some View {
+        let shown = dragged ?? Double(min(max(value, range.lowerBound), range.upperBound))
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(.geologica(16)).foregroundStyle(palette.text)
+                Spacer()
+                Text(String(Int(shown))).font(.geologica(14)).foregroundStyle(palette.muted).monospacedDigit()
+            }
+            Slider(value: Binding(get: { shown }, set: { dragged = $0 }),
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { editing in
+                guard !editing, let picked = dragged else { return }
+                value = Int(picked)
+                dragged = nil
+            }
+            .accessibilityLabel(Text(title))
+        }
+        .padding(.vertical, 2)
     }
 }
 

@@ -49,20 +49,6 @@ func configFlag(flag string) func(string) []string {
 	return func(path string) []string { return []string{flag, path} }
 }
 
-// capInt lowers an integer config value (JSON numbers decode as float64) to limit.
-func capInt(cfg map[string]any, key string, limit int) {
-	switch v := cfg[key].(type) {
-	case float64:
-		if v > float64(limit) {
-			cfg[key] = limit
-		}
-	case int:
-		if v > limit {
-			cfg[key] = limit
-		}
-	}
-}
-
 // programLaunch makes program starts take turns (Start).
 var programLaunch sync.Mutex
 
