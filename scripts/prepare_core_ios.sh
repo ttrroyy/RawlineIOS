@@ -91,12 +91,15 @@ soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec
 dnstun https://github.com/net2share/vaydns.git a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
 mdtt https://github.com/ttrroyy/MRTT.git a647599e280c3e2a1044a2403ac6c85242a6e4ee mdtt
 mrtt https://github.com/ttrroyy/MRTT.git 7aeedca3060bb07549f60e8c24ada1dee6255068 go_client
-wdttplus https://github.com/Ivan4537/WDTT-Plus.git d5b1048bf8adceb173bd6bbd6f4b042714a55055 go_client
+wdttplus https://github.com/Ivan4537/WDTT-Plus.git dac381251e803d94092a329af0674201649e2643 go_client
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's
 # scripts/build_carrier_clients.sh pins, grafted into the core's own Xray.
 fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray-core-fedarisha.git 5a3184e175b4126f585060f6a991d749844bdd56
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$("$PY" "$ROOT/go/patches/patch_fedarisha_ios.py" "$RAWLINE/.rlios-src/fedarisha" "$CORE" | tr -d '\r')" "$CORE"
+# The core's own pin of DTLS, which merge_gomod.py keeps, is older than two holes closed in 3.1.13: a server could be
+# impersonated (GHSA-7c2r-jhm9-43vf) and could fill the memory (GHSA-jm57-r6vj-mwg9). FreeTurn asks for this one.
+(cd "$CORE" && go mod edit -require=github.com/pion/dtls/v3@v3.1.16)
 # go.sum for every transport program, for iOS and for the Linux checks in CI.
 for os in ios linux; do
   (cd "$CORE" && GOFLAGS=-mod=mod GOOS=$os GOARCH=arm64 CGO_ENABLED=0 go list -deps \

@@ -78,6 +78,8 @@ func startupFailure(line string) string {
 		return after(line, "[MRTT] FATAL_AUTH:")
 	case strings.Contains(line, "[MRTT] FATAL_PROTOCOL:"):
 		return after(line, "[MRTT] FATAL_PROTOCOL:")
+	case strings.HasPrefix(line, aivpnRefusal):
+		return aivpnRefusalMessage(after(line, aivpnRefusal))
 	case strings.Contains(line, "FATAL_FREETURN:"):
 		return "Ошибка FreeTurn: " + after(line, "FATAL_FREETURN:")
 	case strings.Contains(line, "SSTP_AUTH_FAILED"):

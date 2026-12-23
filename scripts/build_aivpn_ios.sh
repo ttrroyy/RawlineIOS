@@ -5,7 +5,7 @@
 # Not static: rust_eh_personality would be a fourth personality routine in the extension, which Xcode 26's ld rejects.
 set -euo pipefail
 OUT=${1:?output folder}
-AIVPN=075f7d32d584ec96fac82c5721bd2574dcfd56e8
+AIVPN=76fbbc4305ecdb6a0960deff8d60a62e0a615d2e
 TOOLCHAIN=1.97.1
 WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/aivpn.XXXXXX")
 git init -q "$WORK/aivpn"

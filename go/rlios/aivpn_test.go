@@ -65,6 +65,32 @@ func TestAivpnLinks(t *testing.T) {
 	}
 }
 
+func TestAivpnKeyNetwork(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	k, err := decodeAivpnKey(aivpnLink(t, map[string]any{"s": "h:1", "k": key, "i": "10.0.0.2",
+		"n": map[string]any{"client_ip": "10.7.3.9", "server_vpn_ip": "10.7.0.1", "prefix_len": 20}}))
+	if err != nil || k.VPNIP != "10.7.3.9" {
+		t.Fatalf("%+v %v", k, err)
+	}
+}
+
+// A refused key ends the transport with the server's reason; a suspended one and a lost session do not.
+func TestAivpnRefusal(t *testing.T) {
+	h := newTransportHealth("aivpn", nil)
+	h.accept("AIVPN: the server has suspended this key, next try in 30 s")
+	h.accept("AIVPN session ended (-1), reconnecting")
+	if h.failure() != "" || h.needsRestart(false) {
+		t.Fatal("a session that may come back was given up")
+	}
+	h.accept(aivpnRefusal + "5")
+	if !strings.Contains(h.failure(), "отозван") {
+		t.Fatal(h.failure())
+	}
+	if aivpnRefusalMessage("0") == "" {
+		t.Fatal("no text for an unknown reason")
+	}
+}
+
 func TestServeSOCKS(t *testing.T) {
 	echo, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer echo.Close()

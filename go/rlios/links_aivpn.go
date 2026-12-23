@@ -28,6 +28,26 @@ type aivpnKey struct {
 	MaskOp    []byte
 }
 
+// aivpnRefusal and the reason the server gave: a line of the transport after which it is not tried again.
+const (
+	aivpnRefusal            = "FATAL_AIVPN:"
+	aivpnCertificateRefused = 4
+)
+
+func aivpnRefusalMessage(reason string) string {
+	switch strings.TrimSpace(reason) {
+	case "1":
+		return "Одноразовый ключ AIVPN уже использован. Получите новый ключ на сервере"
+	case "2":
+		return "Срок действия ключа AIVPN истёк. Продлите доступ на сервере"
+	case "4":
+		return "Сервер AIVPN не принял сертификат устройства"
+	case "5":
+		return "Доступ по этому ключу AIVPN отозван на сервере"
+	}
+	return "Сервер AIVPN отказал в доступе"
+}
+
 func decodeAivpnKey(link string) (aivpnKey, error) {
 	body := strings.TrimSpace(link)
 	if len(body) < 8 || !strings.EqualFold(body[:8], "aivpn://") {
@@ -45,6 +65,10 @@ func decodeAivpnKey(link string) (aivpnKey, error) {
 		return aivpnKey{}, errors.New("bad AIVPN key")
 	}
 	k := aivpnKey{VPNIP: str(in["i"])}
+	// A key of a newer server carries its network, whose address goes before the old field.
+	if network, ok := in["n"].(map[string]any); ok {
+		k.VPNIP = str(network["client_ip"])
+	}
 	host, port, err := net.SplitHostPort(str(in["s"]))
 	if err != nil {
 		host, port = strings.Trim(str(in["s"]), "[]"), "443"

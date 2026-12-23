@@ -21,6 +21,10 @@ extern int aivpn_run_tunnel(int tun_fd, const char *server_host, int server_port
 extern void aivpn_stop_tunnel(void);
 extern void aivpn_clear_pending_stop(void);
 extern unsigned int aivpn_get_assigned_vpn_ip(void);
+extern int aivpn_cert_was_rejected(void);
+extern int aivpn_handshake_was_rejected(void);
+extern int aivpn_get_handshake_reject_reason(void);
+extern int aivpn_access_retry_seconds(void);
 
 extern void rliosAivpnReady(char *host, void *ctx);
 
@@ -206,6 +210,28 @@ func (c *aivpnCarrier) Start(ctx context.Context, spec CarrierSpec, log func(str
 				C.uintptr_t(id), signing, poly, preferred, mop)
 			if run.Err() != nil {
 				return
+			}
+			// The server knows this key and refused it: asking again changes nothing. The watchdog stops the
+			// transport with the reason (startupFailure); a test in the app has none, so the session ends here.
+			refused, reason := C.aivpn_handshake_was_rejected() != 0, int(C.aivpn_get_handshake_reject_reason())
+			if C.aivpn_cert_was_rejected() != 0 {
+				refused, reason = true, aivpnCertificateRefused
+			}
+			if refused {
+				log(fmt.Sprintf("%s%d", aivpnRefusal, reason))
+				c.cancel()
+				return
+			}
+			// Switched off on the server for now: it asks for the pause itself.
+			if pause := int(C.aivpn_access_retry_seconds()); pause > 0 {
+				log(fmt.Sprintf("AIVPN: the server has suspended this key, next try in %d s", pause))
+				select {
+				case <-run.Done():
+					return
+				case <-time.After(time.Duration(pause) * time.Second):
+				}
+				attempt = -1
+				continue
 			}
 			// 0 is a rekey: the next session starts at once, unless sessions keep ending right away.
 			if code == 0 && time.Since(began) >= 5*time.Second {
