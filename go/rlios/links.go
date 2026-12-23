@@ -92,6 +92,14 @@ func ParseText(text string) ([]Profile, error) {
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
 			continue
 		}
+		if isAddLink(line) {
+			list, err := parseAddLink(line)
+			if err != nil {
+				failures = append(failures, err.Error())
+			}
+			profiles = append(profiles, list...)
+			continue
+		}
 		profile, err := ParseLink(line)
 		if err != nil {
 			failures = append(failures, err.Error())
@@ -943,6 +951,35 @@ var proxyLinkKeys = map[string]bool{"path": true, "headers": true,
 	"reuse_addr": true, "connect_timeout": true, "tcp_fast_open": true, "tcp_multi_path": true, "udp_fragment": true,
 	"quic_opener": true, "bind_interface": true, "inet4_bind_address": true, "inet6_bind_address": true}
 
+// linkHTTPVersion reads http_version and disable_version_fallback into the outbound, over what is there already. A
+// wrong value refuses the link: "HTTP/3 only" must not turn into any version.
+func linkHTTPVersion(q url.Values, out map[string]any) error {
+	for _, k := range []string{"http_version", "disable_version_fallback"} {
+		if len(q[k]) > 1 {
+			return fmt.Errorf("%s is given twice", k)
+		}
+	}
+	if q.Has("http_version") {
+		version, known := map[string]int{"0": 0, "1": 1, "2": 2, "3": 3}[q.Get("http_version")]
+		if !known {
+			return fmt.Errorf("bad http_version %q", q.Get("http_version"))
+		}
+		if delete(out, "version"); version != 0 {
+			out["version"] = version
+		}
+	}
+	if q.Has("disable_version_fallback") {
+		off, err := linkSwitch(q, "disable_version_fallback")
+		if err != nil {
+			return err
+		}
+		if delete(out, "disable_version_fallback"); off {
+			out["disable_version_fallback"] = true
+		}
+	}
+	return nil
+}
+
 func parseHTTP(link, scheme string) (Profile, error) {
 	u, err := parseURL(link)
 	if err != nil {
@@ -953,10 +990,7 @@ func parseHTTP(link, scheme string) (Profile, error) {
 		return Profile{}, ErrSubscriptionURL
 	}
 	q := u.Query()
-	for k, values := range q {
-		if len(values) > 1 && (k == "http_version" || k == "disable_version_fallback") {
-			return Profile{}, fmt.Errorf("%s is given twice", k)
-		}
+	for k := range q {
 		if !proxyLinkKeys[k] && !strings.HasPrefix(k, "tls_") && !strings.HasPrefix(k, "ech_") {
 			return Profile{}, ErrSubscriptionURL
 		}
@@ -990,24 +1024,8 @@ func parseHTTP(link, scheme string) (Profile, error) {
 	if scheme == "https" || linkSecurity(q) == "tls" {
 		out["tls"] = tlsOptions(q, server, true)
 	}
-	// As in a MASQUE link. A wrong value refuses it: "HTTP/3 only" must not turn into any version.
-	if q.Has("http_version") {
-		version, known := map[string]int{"0": 0, "1": 1, "2": 2, "3": 3}[q.Get("http_version")]
-		if !known {
-			return Profile{}, fmt.Errorf("bad http_version %q", q.Get("http_version"))
-		}
-		if version != 0 {
-			out["version"] = version
-		}
-	}
-	if q.Has("disable_version_fallback") {
-		off, err := linkSwitch(q, "disable_version_fallback")
-		if err != nil {
-			return Profile{}, err
-		}
-		if off {
-			out["disable_version_fallback"] = true
-		}
+	if err := linkHTTPVersion(q, out); err != nil {
+		return Profile{}, err
 	}
 	if path := q.Get("path"); path != "" {
 		out["path"] = path
@@ -1255,6 +1273,10 @@ func parseJSON(text string) ([]Profile, error) {
 			name, _ := obj["tag"].(string)
 			delete(obj, "tag")
 			profiles = append(profiles, Profile{Name: firstNonEmpty(name, protocol), Type: protocol, Xray: obj, Supported: true, Note: "Xray"})
+			continue
+		}
+		if p, ok := ownProfile(obj); ok {
+			profiles = append(profiles, p)
 			continue
 		}
 		typ, _ := obj["type"].(string)

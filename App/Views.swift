@@ -569,7 +569,7 @@ struct ServerQRView: View {
     var note: LocalizedStringKey = "Ссылка даёт полный доступ к серверу: показывайте код только своим устройствам."
     @Environment(\.dismiss) private var dismiss
 
-    init(profile: StoredProfile) { title = profile.name; link = profile.link }
+    init(profile: StoredProfile) { title = profile.name; link = profile.shareLink }
     init(title: String, link: String) { self.title = title; self.link = link }
     init(title: String, link: String, note: LocalizedStringKey) { self.title = title; self.link = link; self.note = note }
 

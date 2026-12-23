@@ -268,6 +268,12 @@ func TestTCPOnlyServersRefuseWireGuardWarp(t *testing.T) {
 		{"ssh and Xray's trojan", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}),
 			{Type: "trojan", Xray: map[string]any{"protocol": "trojan", "streamSettings": map[string]any{"network": "raw"}}}}}, false},
 		{"ssh and hysteria2", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "hysteria2"})}}, true},
+		{"ssh and MASQUE with a fallback", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "masque-client", "version": 3})}}, false},
+		{"ssh and MASQUE by HTTP/3 only", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}),
+			hop(map[string]any{"type": "masque-client", "version": 3.0, "disable_version_fallback": true})}}, true},
+		{"ssh and XHTTP that downloads by h3", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}),
+			{Type: "vless", Xray: map[string]any{"protocol": "vless", "streamSettings": map[string]any{"network": "xhttp", "xhttpSettings": map[string]any{"extra": map[string]any{
+				"downloadSettings": map[string]any{"network": "splithttp", "tlsSettings": map[string]any{"alpn": []any{"h3"}}}}}}}}}}, true},
 		{"ssh and mieru", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "mieru", "transport": "TCP"})}}, false},
 		{"ssh and mieru over UDP", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "mieru", "transport": "UDP"})}}, true},
 		{"ssh and trusttunnel over QUIC", Profile{Type: "chain", Members: []Profile{hop(map[string]any{"type": "ssh"}), hop(map[string]any{"type": "trusttunnel", "quic": true})}}, true},

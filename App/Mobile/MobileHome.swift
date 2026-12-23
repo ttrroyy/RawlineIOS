@@ -673,7 +673,7 @@ struct MobileHomeView: View {
     /// RawlineMobile's shareProfile: the link, its QR code and the JSON, in the swipe's place.
     private func shareChoices(_ profile: StoredProfile) -> [SwipeAction] {
         var list: [SwipeAction] = []
-        if let link = profile.link {
+        if let link = profile.shareLink {
             list.append(.choice("URL", "link") { copy(link) })
             list.append(.choice(String(localized: "QR-код"), "qrcode") { sharingQR = profile })
         }
@@ -706,7 +706,7 @@ struct MobileHomeView: View {
         if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
             Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
         }
-        if let link = profile.link {
+        if let link = profile.shareLink {
             Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
@@ -1204,7 +1204,7 @@ enum SubscriptionSwipe {
             list.append(.choice("URL", "link") { copy(sub.url) })
             list.append(.choice(String(localized: "QR-код"), "qrcode") { qr(QRLink(title: sub.name, link: sub.url)) })
         }
-        list.append(.choice(String(localized: "Профили"), "doc.on.doc") { copy(members().compactMap(\.link).joined(separator: "\n")) })
+        list.append(.choice(String(localized: "Профили"), "doc.on.doc") { copy(members().compactMap(\.shareLink).joined(separator: "\n")) })
         list.append(.choice("JSON", "curlybraces") { copy("[" + members().map(\.json).joined(separator: ",") + "]") })
         return list
     }

@@ -94,7 +94,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		// The core reads an empty object as none, and then sends the app's bytes to the SOCKS server without a handshake.
 		out["socks"] = map[string]any{"udp_over_tcp": false}
 	}
-	if tls, ok := out["tls"].(map[string]any); ok && out["type"] == "http" && fmt.Sprint(out["version"]) == "3" {
+	if tls, ok := out["tls"].(map[string]any); ok && dialsHTTP3(out) {
 		// HTTP/3 dials with Go's own TLS, which refuses uTLS and REALITY on every connection.
 		tls = copyMap(tls)
 		delete(tls, "utls")

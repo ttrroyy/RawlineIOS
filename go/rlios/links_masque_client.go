@@ -91,13 +91,17 @@ func parseMasqueServer(link string) (Profile, error) {
 	case strings.Contains(alpn, ",http/1.1,"):
 		out["version"], out["disable_version_fallback"] = 1, true
 	}
+	// alpn cannot tell "HTTP/3 only" from the automatic choice; these say it, and win.
+	if err := linkHTTPVersion(q, out); err != nil {
+		return Profile{}, err
+	}
 	if path := strings.TrimSpace(q.Get("path")); path != "" {
 		out["path"] = path
 	}
 	q.Del("alpn")
 	tls := tlsOptions(q, server, true)
 	delete(tls, "reality")
-	if out["version"] == nil {
+	if out["version"] == nil || out["version"] == 3 {
 		delete(tls, "utls") // HTTP/3 refuses a uTLS config on every connection
 	}
 	out["tls"] = tls

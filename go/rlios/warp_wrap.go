@@ -114,16 +114,29 @@ func chainTCPOnly(members []Profile) bool {
 	return false
 }
 
+func xrayOverUDP(settings any) bool {
+	stream, _ := settings.(map[string]any)
+	switch normalizeXrayNetwork(str(stream["network"])) {
+	case "kcp", "quic", "hysteria":
+		return true
+	case "xhttp":
+		// Xray's own test: exactly "h3", letter case included, and nothing beside it.
+		tls, _ := stream["tlsSettings"].(map[string]any)
+		return fmt.Sprint(tls["alpn"]) == "[h3]"
+	}
+	return false
+}
+
 // udpInStream: the server takes UDP inside a TCP connection.
 func udpInStream(p Profile) bool {
 	if p.Xray != nil {
-		stream, _ := p.Xray["streamSettings"].(map[string]any)
 		switch strings.ToLower(str(p.Xray["protocol"])) {
 		case "vless", "vmess", "trojan":
-			tls, _ := stream["tlsSettings"].(map[string]any)
-			alpn := fmt.Sprint(tls["alpn"]) // Xray's own test: XHTTP alone, exactly "h3" and nothing beside it
-			network := normalizeXrayNetwork(str(stream["network"]))
-			return network != "kcp" && network != "mkcp" && network != "quic" && network != "hysteria" && !(network == "xhttp" && alpn == "[h3]")
+			// XHTTP may download by a connection of its own.
+			stream, _ := p.Xray["streamSettings"].(map[string]any)
+			xhttp, _ := stream["xhttpSettings"].(map[string]any)
+			extra, _ := xhttp["extra"].(map[string]any)
+			return !xrayOverUDP(stream) && !xrayOverUDP(xhttp["downloadSettings"]) && !xrayOverUDP(extra["downloadSettings"])
 		}
 		return false
 	}
@@ -142,6 +155,9 @@ func udpInStream(p Profile) bool {
 	switch p.Outbound["type"] {
 	case "vless", "vmess", "trojan", "anytls", "mieru", "trusttunnel":
 		return !runsOverUDP(p)
+	case "masque-client":
+		// Kept to HTTP/3; with a fallback it can go over TCP.
+		return fmt.Sprint(p.Outbound["version"]) != "3" || p.Outbound["disable_version_fallback"] != true
 	}
 	return false
 }
@@ -182,6 +198,12 @@ func chainWithWarp(members []Profile) ([]Profile, error) {
 		}
 	}
 	return members, nil
+}
+
+// dialsHTTP3: an HTTP proxy or a MASQUE server of one's own that is asked by HTTP/3, if only first.
+func dialsHTTP3(out map[string]any) bool {
+	version := fmt.Sprint(out["version"])
+	return version == "3" && out["type"] == "http" || version != "1" && version != "2" && out["type"] == "masque-client"
 }
 
 // runsOverUDP: the server itself is reached by UDP, which is QUIC to port 443 for most.

@@ -746,3 +746,12 @@ final class IPTestCallback: NSObject, RliosIPTestCallbackProtocol {
         Task { @MainActor in done() }
     }
 }
+
+extension StoredProfile {
+    /// What the profile is shared by: its link, or Rawline's rawline://add form for a server made or changed here.
+    var shareLink: String? {
+        if let link { return link }
+        let made = RliosShareLink(json)
+        return made.isEmpty ? nil : made
+    }
+}
