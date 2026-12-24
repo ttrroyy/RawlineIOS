@@ -876,6 +876,62 @@ func relayCopy(to io.Writer, from io.Reader) (copied int64, err error) {
 """ % ((UDP_PACKET,) * 3)
 
 
+TURN_KEEPALIVE = """\
+	sessionWg.Add(1)
+	go func() {
+		defer sessionWg.Done()
+		t := time.NewTicker(10 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-sessCtx.Done():
+				return
+			case <-t.C:
+				tc.SendBindingRequest()
+			}
+		}
+	}()
+"""
+
+ASK_EVERY = """package %s
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// askEvery (patch_memory_ios.py) calls ask at that pace until ctx ends or the function it returns is called. No
+// goroutine sleeps in between, and the next turn is set when this one is over.
+func askEvery(ctx context.Context, pace time.Duration, ask func()) (stop func()) {
+	var access sync.Mutex
+	var timer *time.Timer
+	stopped := false
+	access.Lock()
+	defer access.Unlock()
+	timer = time.AfterFunc(pace, func() {
+		access.Lock()
+		over := stopped
+		access.Unlock()
+		if over || ctx.Err() != nil {
+			return
+		}
+		ask()
+		access.Lock()
+		defer access.Unlock()
+		if !stopped {
+			timer.Reset(pace)
+		}
+	})
+	return func() {
+		access.Lock()
+		defer access.Unlock()
+		stopped = true
+		timer.Stop()
+	}
+}
+"""
+
 TURN_TIMER = """\
 	// The next turn is set when this one is over, so they never overlap.
 	var access sync.Mutex
@@ -987,9 +1043,9 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     # And it had no end: an upload faster than the call waited in it whole. FreeTurn has a limit there too.
     for path, count in (("qwdtt/session.go", 2), ("mrtt/session.go", 2), ("wdttplus/session.go", 1)):
         replace(carriers / path, "connutil.AsyncPacketPipe()", f"connutil.LossyPacketPipe({64 * KB})", count)
-    # 64 KB to read packets of 1.5 KB with.
+    # 64 KB to read packets with that the relays make no larger than 1.7 KB.
     client = own_copy(core, "github.com/pion/turn/v5") / "client.go"
-    replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {UDP_PACKET})")
+    replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {4 * KB})")
     # Room for 1024 packets in every allocation, taken before the first one: 8 KB for each of a hundred.
     replace(client.parent / "internal/client/udp_conn.go", "maxReadQueueSize              = 1024", "maxReadQueueSize              = 256")
     # Three timers for each session, each a goroutine that slept between its turns: 300 of them for a hundred sessions.
@@ -999,6 +1055,10 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     if count != 1:
         raise ValueError(f"Pinned source changed; review {timer}")
     timer.write_text(text, encoding="utf-8", newline="\n")
+    # And one more for each session, that asked the TURN server for an answer every ten seconds.
+    for name in ("qwdtt", "mrtt", "wdttplus"):
+        replace(carriers / name / "session.go", TURN_KEEPALIVE, "\tdefer askEvery(sessCtx, 10*time.Second, func() { tc.SendBindingRequest() })()\n")
+        (carriers / name / "ask_every.go").write_text(ASK_EVERY % name, encoding="utf-8", newline="\n")
     for path, before, after, count in (
             ("qwdtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
             ("mrtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
