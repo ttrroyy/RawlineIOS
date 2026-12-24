@@ -720,6 +720,20 @@ func (c *Client) roomFor(n int) chan asyncReadPacket {
     replace(arq, "if !exists && len(s.rcvBuf) >= s.receiveWindowSize && sequenceNum != s.rcvNxt {",
             "if !exists && sequenceNum != s.rcvNxt && (len(s.rcvBuf) >= s.receiveWindowSize || s.holding.refuses(len(data))) {")
     replace(arq, "\t\ts.rcvBuf[sequenceNum] = data\n", "\t\ts.rcvBuf[sequenceNum] = data\n\t\ts.holding.hold(len(data))\n")
+    replace(arq, "\ts.dataRTO.base = s.rto\n", "\tif s.isClient {\n\t\ts.limit = min(s.limit, sendMost)\n\t}\n\ts.dataRTO.base = s.rto\n")
+    # Answers waiting to be read: 4096 at least, 16 MB of the largest. 1 MB is as good as a full queue.
+    runtime = arq.parent.parent / "runtime.go"
+    replace(runtime, "\t\tcase r.inbound <- inboundPacket{", "\t\tcase r.roomFor(cap(data)) <- inboundPacket{")
+    text = runtime.read_text(encoding="utf-8") + """
+// roomFor is the queue for a packet of n bytes, and none (which never takes it) while too much waits there.
+func (r *tunnelRuntime) roomFor(n int) chan inboundPacket {
+	if len(r.inbound)*n > %d {
+		return nil
+	}
+	return r.inbound
+}
+""" % MB
+    runtime.write_text(text, encoding="utf-8", newline="\n")
 
 
 REPLAY = """package %s
