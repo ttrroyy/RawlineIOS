@@ -876,6 +876,39 @@ func relayCopy(to io.Writer, from io.Reader) (copied int64, err error) {
 """ % ((UDP_PACKET,) * 3)
 
 
+TURN_TIMER = """\
+	// The next turn is set when this one is over, so they never overlap.
+	var access sync.Mutex
+	var timer *time.Timer
+	stopped := false
+	next := func() {
+		access.Lock()
+		defer access.Unlock()
+		if !stopped {
+			timer.Reset(t.interval)
+		}
+	}
+	access.Lock()
+	timer = time.AfterFunc(t.interval, func() {
+		access.Lock()
+		over := stopped
+		access.Unlock()
+		if !over {
+			t.timeoutHandler(t.id)
+			next()
+		}
+	})
+	access.Unlock()
+
+	t.stopFunc = func() {
+		access.Lock()
+		defer access.Unlock()
+		stopped = true
+		timer.Stop()
+	}
+"""
+
+
 def relays(core: Path):
     """The transports over calls: up to 18 sessions at once, so what one of them holds counts 18 times."""
     carriers = core / "carriers"
@@ -959,6 +992,13 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
     replace(client, "buf := make([]byte, maxDataBufferSize)", f"buf := make([]byte, {UDP_PACKET})")
     # Room for 1024 packets in every allocation, taken before the first one: 8 KB for each of a hundred.
     replace(client.parent / "internal/client/udp_conn.go", "maxReadQueueSize              = 1024", "maxReadQueueSize              = 256")
+    # Three timers for each session, each a goroutine that slept between its turns: 300 of them for a hundred sessions.
+    timer = client.parent / "internal/client/periodic_timer.go"
+    text = timer.read_text(encoding="utf-8")
+    text, count = re.subn(r"\tcancelCh := make\(chan struct\{\}\)\n.*?\tt\.stopFunc = func\(\) \{\n\t\tclose\(cancelCh\)\n\t\}\n", TURN_TIMER, text, flags=re.S)
+    if count != 1:
+        raise ValueError(f"Pinned source changed; review {timer}")
+    timer.write_text(text, encoding="utf-8", newline="\n")
     for path, before, after, count in (
             ("qwdtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
             ("mrtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
