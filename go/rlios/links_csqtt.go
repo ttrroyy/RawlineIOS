@@ -57,28 +57,61 @@ func csqttVersionedLink(p Profile) string {
 	if csqttVariants[version] == "" {
 		return p.Link
 	}
-	link := changeLinkQuery(p.Link, func(query string) string {
-		q, _ := url.ParseQuery(strings.ReplaceAll(strings.ReplaceAll(query, "&amp;", "&"), ";", "&"))
-		if csqttLinkVersion(q) == version {
-			return query
+	q, _, short, err := csqttQuery(p.Link)
+	if err != nil {
+		return p.Link
+	}
+	link := ""
+	if short { // it has no place for the version: nobody reads its parameters
+		enc := func(v string) string { return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") }
+		link = "csqtt://connect?v=2&host=" + enc(q.Get("host")) + "&peer=" + q.Get("peer") + "&password=" + enc(q.Get("password")) + "&csqtt_version=" + version
+		if p.Name != "" {
+			link += "#" + url.PathEscape(p.Name)
 		}
-		return setLinkParam(query, "csqtt_version", version)
-	})
-	if link == "" { // csqtt://password@host:port
-		u, err := url.Parse(strings.TrimSpace(p.Link))
-		if err != nil || u.User == nil {
+	} else {
+		if csqttLinkVersion(q) == version {
 			return p.Link
 		}
-		enc := func(v string) string { return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") }
-		link = "csqtt://connect?v=2&host=" + enc(u.Hostname()) + "&peer=" + u.Port() + "&password=" + enc(str(p.Carrier["password"])) + "&csqtt_version=" + version
-		if u.Fragment != "" {
-			link += "#" + url.PathEscape(u.Fragment)
-		}
+		link = changeLinkQuery(p.Link, func(query string) string { return setLinkParam(query, "csqtt_version", version) })
 	}
-	if again, err := ParseLink(link); err != nil || again.Carrier["csqtt_version"] != version || again.Carrier["peer"] != p.Carrier["peer"] {
+	// The link itself must name the version: read through ParseLink, this device's own default would hide its absence.
+	again, _, short, err := csqttQuery(link)
+	if err != nil || short || csqttLinkVersion(again) != version || again.Get("host") != q.Get("host") ||
+		again.Get("peer") != q.Get("peer") || again.Get("password") != q.Get("password") {
 		return p.Link
 	}
 	return link
+}
+
+// csqttQuery is what a link says: its parameters, the name after "#" and whether it is the short form,
+// csqtt://password@host:port, which has no parameters.
+func csqttQuery(link string) (q url.Values, name string, short bool, err error) {
+	text := strings.TrimSpace(link)
+	if len(text) < len("csqtt://") || !strings.EqualFold(text[:len("csqtt://")], "csqtt://") {
+		return nil, "", false, errors.New("bad csqtt link")
+	}
+	body := text[len("csqtt://"):]
+	if plain, ok := decryptCsqtt(strings.SplitN(body, "#", 2)[0]); ok {
+		plain = strings.ReplaceAll(plain, "&amp;", "&")
+		plain = strings.TrimPrefix(strings.TrimPrefix(plain, "csqtt://"), "connect?")
+		q, _ = url.ParseQuery(strings.ReplaceAll(plain, ";", "&"))
+		return q, "", false, nil
+	}
+	u, err := url.Parse(text)
+	if err != nil {
+		return nil, "", false, errors.New("bad csqtt link")
+	}
+	if strings.HasPrefix(body, "connect?") {
+		return u.Query(), u.Fragment, false, nil
+	}
+	if u.Hostname() == "" || u.Port() == "" || u.User == nil {
+		return nil, "", false, errors.New("bad csqtt link")
+	}
+	password := u.User.Username()
+	if p, ok := u.User.Password(); ok {
+		password += ":" + p
+	}
+	return url.Values{"v": {"2"}, "host": {u.Hostname()}, "peer": {u.Port()}, "password": {password}}, u.Fragment, true, nil
 }
 
 // parseCsqtt reads csqtt://<encrypted>, csqtt://connect?v=2&host=&peer=&password=&hashes=|token= and
@@ -89,30 +122,9 @@ func parseCsqtt(link string) (Profile, error) {
 	if len(text) > 65536 {
 		return Profile{}, errors.New("csqtt link too long")
 	}
-	body := text[len("csqtt://"):]
-	var q url.Values
-	name := ""
-	if plain, ok := decryptCsqtt(strings.SplitN(body, "#", 2)[0]); ok {
-		plain = strings.ReplaceAll(plain, "&amp;", "&")
-		plain = strings.TrimPrefix(strings.TrimPrefix(plain, "csqtt://"), "connect?")
-		q, _ = url.ParseQuery(strings.ReplaceAll(plain, ";", "&"))
-	} else if strings.HasPrefix(body, "connect?") {
-		u, err := url.Parse(text)
-		if err != nil {
-			return Profile{}, errors.New("bad csqtt link")
-		}
-		q, name = u.Query(), u.Fragment
-	} else {
-		u, err := url.Parse(text)
-		if err != nil || u.Hostname() == "" || u.Port() == "" || u.User == nil {
-			return Profile{}, errors.New("bad csqtt link")
-		}
-		password := u.User.Username()
-		if p, ok := u.User.Password(); ok {
-			password += ":" + p
-		}
-		q = url.Values{"v": {"2"}, "host": {u.Hostname()}, "peer": {u.Port()}, "password": {password}}
-		name = u.Fragment
+	q, name, _, err := csqttQuery(text)
+	if err != nil {
+		return Profile{}, err
 	}
 	if q.Get("v") != "2" {
 		return Profile{}, errors.New("csqtt link: unknown version")

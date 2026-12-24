@@ -273,7 +273,7 @@ func TestWDTTPlusLinkParams(t *testing.T) {
 			t.Errorf("%s: %v", params, got)
 		}
 	}
-	p = mustParse(t, base+"&fingerprint=&client_ids=&tcp_only=true&vkcalls_preflight=false&turn_sni=A.Example")
+	p = mustParse(t, base+"&fingerprint=&client_ids=&tcp_only=TRUE&vkcalls_preflight=False&turn_sni=A.Example")
 	if c := p.Carrier; c["fingerprint"] != "firefox" || c["client_ids"] != "6287487,8202606" || c["tcp_only"] != true || c["vkcalls_preflight"] != false || c["turn_sni"] != "a.example" {
 		t.Errorf("%v", c)
 	}
@@ -428,5 +428,79 @@ func TestDeployedCSQTTNamesItsVersion(t *testing.T) {
 	s["host"], s["password"] = "203.0.113.7", "pw"
 	if p := mustParse(t, deployLink(s)); p.Carrier["csqtt_version"] != "2.5.0" || p.Carrier["protocol_variant"] != "legacy" {
 		t.Errorf("%+v", p)
+	}
+}
+
+// Whoever imports a CSQTT link with another version as their default gets the sender's, whatever form it came in.
+func TestSharedCsqttNamesItsVersion(t *testing.T) {
+	defer func() { _ = SetRelayImportDefaults("{}") }()
+	full := "csqtt://connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw"
+	for link, name := range map[string]string{
+		"csqtt://p%2Bw@vpn.example.com:46000":          "CSQTT vpn.example.com",
+		"csqtt://p%2Bw@vpn.example.com:46000?name=a":   "CSQTT vpn.example.com",
+		"csqtt://p%2Bw@vpn.example.com:46000?name=a#b": "b",
+		"csqtt://p%2Bw@vpn.example.com:46000#%D0%98 1": "И 1",
+		full + "&name=c": "c",
+		full + "#d":      "d",
+		"csqtt://" + encryptCsqtt("connect?v=2&host=vpn.example.com&peer=46000&password=p%2Bw&name=e"): "e",
+	} {
+		for _, rename := range []string{"", "Новое имя"} {
+			_ = SetRelayImportDefaults("{}")
+			p := mustParse(t, link)
+			if p.Name != name || p.Carrier["csqtt_version"] != "2.5.0" {
+				t.Fatalf("%s: %+v", link, p)
+			}
+			want := name
+			if rename != "" {
+				p.Name, want = rename, rename
+			}
+			text, _ := json.Marshal(p)
+			shared := ShareLink(string(text))
+			_ = SetRelayImportDefaults(`{"csqtt":{"csqtt_version":"2.6.0"}}`)
+			got := mustParse(t, shared)
+			if got.Name != want || got.Carrier["csqtt_version"] != "2.5.0" || got.Carrier["password"] != "p+w" || got.Carrier["peer"] != "vpn.example.com:46000" {
+				t.Errorf("%s shared as %s: %+v", link, shared, got)
+			}
+		}
+	}
+}
+
+// A new name reaches rawline://add, where the name is in the JSON; nothing else in it changes.
+func TestRenamedAddLink(t *testing.T) {
+	for _, text := range []string{
+		`{"type":"tuic","tag":"old","server":"192.0.2.1","server_port":443,"uuid":"11111111-1111-1111-1111-111111111111","password":"p","extra":12345678901234567890}`,
+		`{"type":"http","tag":"old","server":"192.0.2.1","server_port":8080}`,
+		`{"type":"socks","tag":"old","server":"192.0.2.1","server_port":1080}`,
+		`{"type":"masterdns","tag":"old","domain":"t.example.com","mkey":"k","encryption":1,"resolvers":["1.1.1.1"]}`,
+	} {
+		link := addLinkPrefixes[0] + base64.RawURLEncoding.EncodeToString([]byte(text))
+		list, err := ParseText(link)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%s: %v %v", text, list, err)
+		}
+		p := list[0]
+		p.Name = "new"
+		stored, _ := json.Marshal(p)
+		shared := ShareLink(string(stored))
+		again, err := ParseText(shared)
+		if err != nil || len(again) != 1 || again[0].Name != "new" || !sameServer(again[0], list[0]) {
+			t.Errorf("%s: %v %+v", shared, err, again)
+		}
+		payload, _ := decodeBase64(strings.TrimPrefix(shared, addLinkPrefixes[0]))
+		if strings.Contains(text, "extra") && !strings.Contains(payload, "12345678901234567890") {
+			t.Error(payload)
+		}
+	}
+}
+
+// The installer's mark is this app's own and never leaves with a link, a device id beside it or not.
+func TestOwnDeviceMarkStays(t *testing.T) {
+	for _, id := range []string{"", "&device_id=", "&device_id=abc"} {
+		link := "qwdtt://config?peer=203.0.113.7:56000&pass=pw&hashes=abc&name=n" + id + "&own_device=1"
+		p := mustParse(t, link)
+		text, _ := json.Marshal(p)
+		if got := ShareLink(string(text)); strings.Contains(got, "own_device") || strings.Contains(got, "device_id") {
+			t.Errorf("%s: %s", link, got)
+		}
 	}
 }

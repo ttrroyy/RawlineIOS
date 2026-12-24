@@ -61,7 +61,7 @@ func ShareLinkWithout(profileJSON, ownDevices string) string {
 		link := changeLinkQuery(p.Link, func(query string) string {
 			q, _ := url.ParseQuery(query)
 			id := q.Get("device_id")
-			if id == "" || !q.Has(ownDeviceMark) && !slices.Contains(strings.Split(ownDevices, ","), id) {
+			if !q.Has(ownDeviceMark) && (id == "" || !slices.Contains(strings.Split(ownDevices, ","), id)) {
 				return query
 			}
 			return dropLinkParams(query, "device_id", ownDeviceMark)
@@ -109,6 +109,9 @@ func addLink(out map[string]any) string {
 // namedLink is the profile's link under the name it has now: a native transport keeps its link when only the name
 // was changed. The name goes where the link has it: after "#", in a parameter, inside an encrypted payload or in JSON.
 func namedLink(p Profile) string {
+	if isAddLink(p.Link) {
+		return namedAddLink(p)
+	}
 	was, err := ParseLink(p.Link)
 	if err != nil || was.Name == p.Name || p.Name == "" {
 		return p.Link
@@ -132,6 +135,29 @@ func namedLink(p Profile) string {
 		return addLink(out)
 	}
 	return p.Link
+}
+
+// namedAddLink writes the name into the JSON itself: whoever imports the link reads nothing after "#".
+func namedAddLink(p Profile) string {
+	_, rest, _ := strings.Cut(p.Link, "://")
+	payload, _, _ := strings.Cut(rest[len("add/"):], "#")
+	text, _ := decodeBase64(payload)
+	var out map[string]any
+	numbers := json.NewDecoder(strings.NewReader(text))
+	numbers.UseNumber()
+	if numbers.Decode(&out) != nil || str(out["type"]) == "" {
+		return p.Link
+	}
+	was, err := parseAddLink(p.Link)
+	if err != nil || len(was) != 1 || p.Name == "" || was[0].Name == p.Name {
+		return p.Link
+	}
+	out["tag"] = p.Name
+	link := addLink(out)
+	if again, err := parseAddLink(link); err != nil || len(again) != 1 || again[0].Name != p.Name || !sameServer(again[0], was[0]) {
+		return p.Link
+	}
+	return link
 }
 
 // sameServer: two readings differ in the name alone (a device id is made anew each time).

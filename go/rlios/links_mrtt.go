@@ -418,7 +418,7 @@ func wdttPlusOwn(q url.Values, cfg map[string]any, limit int) error {
 		if !q.Has(k) {
 			continue
 		}
-		switch q.Get(k) {
+		switch strings.ToLower(strings.TrimSpace(q.Get(k))) {
 		case "1", "true":
 			cfg[k] = true
 		case "0", "false":
