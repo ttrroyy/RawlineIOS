@@ -5,6 +5,7 @@
 # Not static: rust_eh_personality would be a fourth personality routine in the extension, which Xcode 26's ld rejects.
 set -euo pipefail
 OUT=${1:?output folder}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
 AIVPN=76fbbc4305ecdb6a0960deff8d60a62e0a615d2e
 TOOLCHAIN=1.97.1
 WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/aivpn.XXXXXX")
@@ -15,6 +16,8 @@ test "$(git -C "$WORK/aivpn" rev-parse HEAD)" = "$AIVPN"
 rustup toolchain install "$TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
+# rustc's own strip leaves the string table where Xcode 27's ld refuses it (scripts/check_macho_align.py).
+export CARGO_PROFILE_RELEASE_STRIP=none
 cd "$WORK/aivpn"
 # No SSH installer (the app has no server installer); the tunnel alone.
 for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
@@ -30,7 +33,14 @@ framework() { # <dylib> <platform> <dir>
   local fw="$3/AivpnCore.framework"
   mkdir -p "$fw/Headers"
   cp "$1" "$fw/AivpnCore"
+  xcrun strip -x "$fw/AivpnCore"
   install_name_tool -id @rpath/AivpnCore.framework/AivpnCore "$fw/AivpnCore"
+  if ! python3 "$ROOT/scripts/check_macho_align.py" "$fw/AivpnCore"; then
+    echo "strip moved the tables: the library stays as the linker made it"
+    cp "$1" "$fw/AivpnCore"
+    install_name_tool -id @rpath/AivpnCore.framework/AivpnCore "$fw/AivpnCore"
+    python3 "$ROOT/scripts/check_macho_align.py" "$fw/AivpnCore"
+  fi
   cp crates/aivpn-ios-core/include/aivpn_core.h "$fw/Headers/"
   cat > "$fw/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

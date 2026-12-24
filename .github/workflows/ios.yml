@@ -254,6 +254,7 @@ jobs:
           done
           for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqtt26 RlSlipstream AivpnCore; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
+            python3 scripts/check_macho_align.py "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
           done
       - name: Package unsigned IPA
         run: |
