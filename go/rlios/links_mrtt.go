@@ -246,7 +246,7 @@ func parseMrtt(link string) (Profile, error) {
 	// A link that names no service runs on the one chosen in the relay import defaults.
 	account := provider
 	if !named {
-		account = relayString("mrtt", "provider", "vk")
+		account = relayString("mrtt", "provider", "teams")
 	}
 	switch {
 	case (!useServer || grant == nil) && account == "teams":

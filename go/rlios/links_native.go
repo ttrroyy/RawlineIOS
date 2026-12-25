@@ -298,7 +298,7 @@ func parseFreeturn(link string) (Profile, error) {
 	prof := Profile{Name: str("name", "FreeTurn "+host), Type: "freeturn", Carrier: map[string]any{"core": core, "vk_token": ""}, Native: true}
 	if provider == "vk" {
 		// FreeTurn 5 joins VK calls only from a signed-in account (RawlineMobile's account lab).
-		prof.Note = "«Первый мессенджер Пашки» mode runs on the bound «Первый мессенджер Пашки» account"
+		prof.Note = "runs on the TURN account chosen for the server"
 		prof.Account = relayAccount("freeturn")
 	}
 	return prof, nil

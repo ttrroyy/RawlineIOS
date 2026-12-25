@@ -106,8 +106,36 @@ var vkCaptchaDomains = []string{"vk.com", "vk.ru", "vk.me", "vkontakte.ru", "vku
 
 var maxGroupRe = regexp.MustCompile(`^-?[0-9]{1,64}$`)
 
-// bindAccount gives a transport that runs on the bound VK account its token: MRTT and qWDTT read
-// turn_account, FreeTurn reads vk_token (as RawlineMobile's launch configs carry them).
+// turnKinds are the transports that go through a TURN relay: each takes it from any service (bindAccount).
+var turnKinds = map[string]bool{"mrtt": true, "qwdtt": true, "wdttplus": true, "csqtt": true, "freeturn": true}
+
+// helperTURN gives a transport its TURN account, and points a CSQTT or FreeTurn at the TURN helper (qwdtt's turn_account.go), which hands out relays of
+// any service in one form; their own call links are then only placeholders.
+func helperTURN(spec *CarrierSpec, account map[string]any) {
+	spec.Config["turn_account"] = account
+	switch spec.Kind {
+	case "mrtt":
+		// An account chosen for the server stands in for the server's own: the client takes one of the two.
+		delete(spec.Config, "binding")
+	case "csqtt":
+		// The client takes TURN from the bridge (csqtt_turn_account.py); its one "hash" only names the call set.
+		spec.Config["hashes"], spec.Config["hash_source"], spec.Config["vk_anon_path"] = []any{"rawlinevkteamsguest"}, "manual", "vkcalls"
+		delete(spec.Config, "vk_access_token")
+	case "freeturn":
+		spec.Config["teams"], spec.Config["vk_token"] = true, ""
+		if core, ok := spec.Config["core"].(map[string]any); ok {
+			if vk, ok := core["vk"].(map[string]any); ok {
+				if links, _ := vk["links"].([]any); len(links) == 0 || links[0] == "" {
+					vk["links"] = []any{"https://vk.com/call/join/vkteams"}
+				}
+			}
+		}
+	}
+}
+
+// bindAccount gives a transport the TURN account chosen for it: MRTT, qWDTT and WDTT Plus read turn_account,
+// CSQTT and FreeTurn go to the TURN helper; on a VK account FreeTurn reads vk_token and CSQTT makes the calls
+// itself (as RawlineMobile's launch configs carry them).
 func bindAccount(spec *CarrierSpec, settings Settings) error {
 	if spec.Account == "" {
 		return nil
@@ -121,20 +149,8 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 			spec.Config["teams"] = true
 		case "qwdtt", "wdttplus":
 			spec.Config["vk_auth"], spec.Config["hashes"] = "teams", []any{}
-		case "csqtt":
-			// The client takes TURN from the bridge (csqtt_turn_account.py); its one "hash" only names the call set.
-			spec.Config["hashes"], spec.Config["hash_source"], spec.Config["vk_anon_path"] = []any{"rawlinevkteamsguest"}, "manual", "vkcalls"
-			spec.Config["turn_account"] = map[string]any{"provider": "teams"}
-			delete(spec.Config, "vk_access_token")
-		case "freeturn":
-			spec.Config["teams"], spec.Config["vk_token"] = true, ""
-			if core, ok := spec.Config["core"].(map[string]any); ok {
-				if vk, ok := core["vk"].(map[string]any); ok {
-					if links, _ := vk["links"].([]any); len(links) == 0 || links[0] == "" {
-						vk["links"] = []any{"https://vk.com/call/join/vkteams"}
-					}
-				}
-			}
+		case "csqtt", "freeturn":
+			helperTURN(spec, map[string]any{"provider": "teams"})
 		default:
 			return fmt.Errorf("%s: «Первый мессенджер Пашки» Teams is not supported", spec.Kind)
 		}
@@ -142,18 +158,23 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 	}
 	if spec.Account == "max" {
 		m := settings.MAXAccount
-		if spec.Kind != "mrtt" {
+		if !turnKinds[spec.Kind] {
 			return fmt.Errorf("%s: a «Мессенджер, который ловит даже на парковке» account is not supported", spec.Kind)
 		}
 		if m == nil || len(m.Token) < 32 || !maxGroupRe.MatchString(m.Group) || len(m.DeviceID) < 4 ||
 			strings.ContainsAny(m.Token+m.DeviceID, " \t\r\n|") {
-			return fmt.Errorf("%s: привяжите аккаунт «Мессенджер, который ловит даже на парковке» (Настройки → Аккаунт «Мессенджер, который ловит даже на парковке»)", spec.Kind)
+			return fmt.Errorf("%s: привяжите аккаунт «Мессенджер, который ловит даже на парковке» (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
 		}
 		account := map[string]any{"provider": "max", "token": m.Token, "device_id": m.DeviceID, "group_id": m.Group}
 		if len(m.UserAgent) > 0 {
 			account["user_agent"] = m.UserAgent
 		}
-		spec.Config["turn_account"] = account
+		// qWDTT and WDTT Plus on the account name no hashes and no guest sign-in of their own.
+		if spec.Kind == "qwdtt" || spec.Kind == "wdttplus" {
+			spec.Config["hashes"] = []any{}
+			delete(spec.Config, "vk_auth")
+		}
+		helperTURN(spec, account)
 		return nil
 	}
 	vk := settings.VKAccount
@@ -161,7 +182,7 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 		return fmt.Errorf("%s: account %q is not supported", spec.Kind, spec.Account)
 	}
 	if vk == nil || vk.Token == "" || vk.DeviceID == "" || strings.ContainsAny(vk.Token+vk.DeviceID, " \t\r\n|") {
-		return fmt.Errorf("%s: привяжите аккаунт «Первый мессенджер Пашки» (Настройки → Аккаунты «Первый мессенджер Пашки»)", spec.Kind)
+		return fmt.Errorf("%s: привяжите аккаунт «Первый мессенджер Пашки» (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
 	}
 	switch spec.Kind {
 	case "freeturn":
@@ -170,7 +191,10 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 		// CSQTT's Auto JS source: calls made with the account's own access token.
 		spec.Config["vk_access_token"], spec.Config["hash_source"], spec.Config["vk_anon_path"] = vk.Token, "auto_js", "auto_js"
 	default:
-		spec.Config["turn_account"] = map[string]any{"provider": "vk", "token": vk.Token, "device_id": vk.DeviceID}
+		if spec.Kind == "qwdtt" || spec.Kind == "wdttplus" {
+			delete(spec.Config, "vk_auth")
+		}
+		helperTURN(spec, map[string]any{"provider": "vk", "token": vk.Token, "device_id": vk.DeviceID})
 	}
 	return nil
 }

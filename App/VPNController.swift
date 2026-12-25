@@ -288,13 +288,15 @@ final class VPNController: ObservableObject {
     private static func withAccounts(_ profile: StoredProfile) async throws -> (String, [String: Any]) {
         var json = profile.json
         var accounts: [String: Any] = [:]
-        if VKAccountChoice.teams(for: profile) {
-            json = try settingAccount(json, "teams")
-        }
-        // A lab account chosen in the profile menu: the transport takes TURN from that account's calls
-        // (RawlineMobile's AccountLab.turnAccount; WDTT Plus through the loopback helper).
-        if let n = VKAccountChoice.slot(for: profile), n > 0 {
-            json = try settingAccount(json, "vk")
+        // What was chosen in the server's settings: the transport takes TURN from guest calls or that account's
+        // (RawlineMobile's AccountLab.turnAccount).
+        switch TurnChoice.of(profile) {
+        case .profile:
+            // A profile that only asks for an account runs on guest calls until one is added.
+            if TurnChoice.effective(profile) == .teams { json = try settingAccount(json, "teams") }
+        case .teams: json = try settingAccount(json, "teams")
+        case .first: json = try settingAccount(json, "vk")
+        case .second: json = try settingAccount(json, "max")
         }
         // A bound account gets a fresh calls token for this launch only.
         if usesAccount(json, "vk") { accounts["vk_account"] = try await VKAccountChoice.account(for: profile) }

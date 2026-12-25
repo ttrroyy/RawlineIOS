@@ -89,7 +89,7 @@ func TestCsqttAndSlipLinks(t *testing.T) {
 	nonce := make([]byte, 12)
 	sealed := gcm.Seal(nonce, nonce, []byte("v=2&host=h.example.com&peer=1&password=x"), nil)
 	p, err = ParseLink("csqtt://" + base64.RawURLEncoding.EncodeToString(sealed))
-	if err != nil || p.Account != "vk" || p.Carrier["peer"] != "h.example.com:1" {
+	if err != nil || p.Account != "teams" || p.Carrier["peer"] != "h.example.com:1" {
 		t.Fatalf("%+v %v", p, err)
 	}
 	spec := CarrierSpec{Kind: "csqtt", Config: p.Carrier, Account: "vk"}

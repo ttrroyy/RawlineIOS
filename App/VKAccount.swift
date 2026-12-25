@@ -3,9 +3,9 @@ import Security
 import SwiftUI
 
 /// A VK account in one of the account lab's nine slots: the calls token and the device id, in the
-/// Keychain. Accounts come only from an accounts profile the user writes outside the app and imports
-/// (AccountTransfer, docs/accounts-import.md); MRTT, qWDTT, CSQTT, WDTT Plus and FreeTurn profiles that
-/// run on an account get its token when the app connects.
+/// Keychain. An account comes from the sign-in in a server's settings (TurnAccountSection), whose web session renews
+/// the token before each launch, or from an imported accounts profile (AccountTransfer, docs/accounts-import.md);
+/// MRTT, qWDTT, CSQTT, WDTT Plus and FreeTurn profiles that run on an account get its token when the app connects.
 @MainActor
 final class VKAccountStore: ObservableObject {
     static let slots = 9
@@ -34,6 +34,7 @@ final class VKAccountStore: ObservableObject {
 
     var title: String {
         guard let session else { return "Слот \(slot)" }
+        if let name = session.name, !name.isEmpty { return "\(TurnService.first.title): \(name)" }
         return session.user.isEmpty ? "«Первый мессенджер Пашки», слот \(slot)" : "«Первый мессенджер Пашки» ID \(session.user)"
     }
 
@@ -42,6 +43,41 @@ final class VKAccountStore: ObservableObject {
         var expires: Date
         var user: String
         var deviceID: String
+        /// The web session of an account signed in here; an imported one has only its token.
+        var cookies: [VKWebSession.Cookie]?
+        var agent: String?
+        var name: String?
+    }
+
+    var expired: Bool { session.map { $0.cookies == nil && $0.expires <= Date() } ?? false }
+
+    var status: String {
+        guard let session else { return "" }
+        if session.cookies != nil { return String(localized: "Вход выполнен") }
+        return expired ? String(localized: "Токен истёк") : String(localized: "Токен до \(session.expires.formatted(date: .abbreviated, time: .shortened))")
+    }
+
+    /// Saves a confirmed sign-in: over the same person's account, else over the one that signs in again (when it was
+    /// imported without a name), else in a free slot. Returns its slot.
+    static func save(_ account: VKWebSession.Account, replacing wanted: Int?) throws -> Int {
+        for n in available { try slot(n).reload() }
+        let same = available.first { slot($0).session?.user == account.user }
+        let nameless = wanted.flatMap { slot($0).session?.user.isEmpty == true ? $0 : nil }
+        guard let target = same ?? nameless ?? available.first(where: { slot($0).session == nil }) else {
+            throw VKError(String(localized: "Нет свободного места: удалите один из девяти аккаунтов"))
+        }
+        try slot(target).keep(account)
+        return target
+    }
+
+    private func keep(_ account: VKWebSession.Account) throws {
+        // One device per account, so the service sees the same one after every sign-in.
+        let next = Session(token: account.token, expires: Date().addingTimeInterval(VKWebSession.tokenLifetime), user: account.user,
+                           deviceID: session?.deviceID ?? UUID().uuidString.lowercased(), cookies: account.cookies, agent: account.agent,
+                           name: account.name)
+        let status = Self.write(next, self.account)
+        guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
+        session = next
     }
 
     @Published private(set) var session: Session?
@@ -79,17 +115,28 @@ final class VKAccountStore: ObservableObject {
         return true
     }
 
-    /// The token for a launch, while it lasts.
-    func freshAccount() throws -> [String: String] {
+    /// The token for a launch: a signed-in account's is renewed from its session, an imported one's serves while it lasts.
+    func freshAccount() async throws -> [String: String] {
         try reload()
         guard let current = session else { throw VKError(Self.missing) }
+        if let cookies = current.cookies {
+            if current.expires > Date().addingTimeInterval(60) { return ["token": current.token, "device_id": current.deviceID] }
+            guard var renewed = await VKWebSession.renew(cookies, agent: current.agent ?? "") else {
+                throw VKError(String(localized: "«Первый мессенджер Пашки» не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+            }
+            // Removed, or signed in again, while the service was answering.
+            guard let now = session, now.user == current.user else { throw VKError(Self.missing) }
+            (renewed.user, renewed.name) = (now.user, now.name ?? "")
+            if now.cookies == cookies { try keep(renewed) }
+            return ["token": session?.token ?? renewed.token, "device_id": now.deviceID]
+        }
         guard current.expires > Date() else {
-            throw VKError("Токен «Первый мессенджер Пашки» истёк: импортируйте новый профиль аккаунтов (Настройки → Лаборатория аккаунтов)")
+            throw VKError("Токен «Первый мессенджер Пашки» истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
         }
         return ["token": current.token, "device_id": current.deviceID]
     }
 
-    static let missing = "Нет аккаунта «Первый мессенджер Пашки»: импортируйте профиль аккаунтов (Настройки → Лаборатория аккаунтов)"
+    static let missing = "Нет аккаунта «Первый мессенджер Пашки»: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)"
 
     private static func read(_ account: String) -> Session? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
@@ -114,39 +161,6 @@ struct VKError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// Лаборатория аккаунтов → Аккаунты VK: the imported accounts.
-struct VKAccountsView: View {
-    @State private var refresh = 0
-
-    var body: some View {
-        Form {
-            Section {
-                let linked = VKAccountStore.linked
-                if linked.isEmpty {
-                    Text("Аккаунтов нет").foregroundStyle(.secondary)
-                }
-                ForEach(linked, id: \.slot) { store in
-                    if let session = store.session {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Слот \(store.slot): \(store.title)")
-                            Text(session.expires > Date() ? "токен до \(session.expires.formatted(date: .abbreviated, time: .shortened))" : "токен истёк")
-                                .font(.footnote).foregroundStyle(session.expires > Date() ? Color.secondary : Color.red)
-                        }
-                        .swipeActions {
-                            Button("Удалить", role: .destructive) { AccountImportInbox.shared.removed(store.unlink()); refresh += 1 }
-                        }
-                    }
-                }
-            } footer: {
-                Text("До девяти аккаунтов. Добавляются импортом профиля аккаунтов. Профиль работает на первом аккаунте, если в его меню не выбран другой. Чтобы удалить аккаунт, смахните его влево.")
-            }
-        }
-        .mobileForm()
-        .navigationTitle("Аккаунты «Первый мессенджер Пашки»")
-        .id(refresh)
-    }
-}
-
 /// The account a profile runs on: a slot chosen in the profile's menu, else the first one (AccountLab).
 enum VKAccountChoice {
     private static let key = "vk-account-choice"
@@ -161,7 +175,7 @@ enum VKAccountChoice {
         UserDefaults.standard.set(all, forKey: key)
     }
 
-    /// VK Teams guest calls instead of an account or hashes (slot 0); MRTT, qWDTT, WDTT Plus and FreeTurn.
+    /// VK Teams guest calls instead of an account or hashes (slot 0).
     static func teams(for profile: StoredProfile) -> Bool { slot(for: profile) == 0 }
 
     static let teamsTypes: Set<String> = ["mrtt", "qwdtt", "wdttplus", "freeturn", "csqtt"]
@@ -173,10 +187,10 @@ enum VKAccountChoice {
     static func account(for profile: StoredProfile) async throws -> [String: String] {
         if let n = slot(for: profile), n > 0 {
             let store = VKAccountStore.slot(n)
-            guard store.session != nil else { throw VKError("Аккаунт «Первый мессенджер Пашки» профиля удалён: выберите другой в меню профиля") }
-            return try store.freshAccount()
+            guard store.session != nil else { throw VKError("Аккаунт «Первый мессенджер Пашки» профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            return try await store.freshAccount()
         }
         guard let first = VKAccountStore.linked.first else { throw VKError(VKAccountStore.missing) }
-        return try first.freshAccount()
+        return try await first.freshAccount()
     }
 }

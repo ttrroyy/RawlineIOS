@@ -83,12 +83,12 @@ while read -r name url commit dir; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
-olcrtc https://github.com/ghostlane-project/olcrtc.git af62c02284588d5ab54bde6dd1eda9f4de66322a
+olcrtc https://github.com/ghostlane-project/olcrtc.git e46307cedc67d3236aba3da3e521dc04f4cabd81
 openflux https://github.com/p1neappleXpress/OpenFlux.git 0a4e645da6b38efea019ed92c7b46e4b17634d1b
 openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d87530226243cf86030225a0e
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
 soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
-dnstun https://github.com/net2share/vaydns.git a0ff70110d5e96686ab8f4c8e1c44cd09be07a75
+dnstun https://github.com/net2share/vaydns.git ac32f18afc31b987ae401bed48bbed1932ae5562
 mdtt https://github.com/ttrroyy/MRTT.git a647599e280c3e2a1044a2403ac6c85242a6e4ee mdtt
 mrtt https://github.com/ttrroyy/MRTT.git 7aeedca3060bb07549f60e8c24ada1dee6255068 go_client
 wdttplus https://github.com/Ivan4537/WDTT-Plus.git dac381251e803d94092a329af0674201649e2643 go_client

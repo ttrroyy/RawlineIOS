@@ -4,6 +4,7 @@ package rlios
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,14 +49,18 @@ func freeturnAdjust(cfg map[string]any) {
 	}
 }
 
-// freeturnTeams serves VK Teams TURN for a FreeTurn on Teams (bindAccount sets "teams").
+// freeturnTeams serves the TURN of VK Teams or of a bound account to a FreeTurn (helperTURN sets "teams").
 func freeturnTeams(ctx context.Context, cfg map[string]any) (func(), error) {
 	if teams, _ := cfg["teams"].(bool); !teams {
 		return func() {}, nil
 	}
-	address, key, err := qwdtt.ServeAccountTURN(ctx, []byte(`{"provider":"teams"}`))
+	account := []byte(`{"provider":"teams"}`)
+	if chosen, ok := cfg["turn_account"].(map[string]any); ok {
+		account, _ = json.Marshal(chosen)
+	}
+	address, key, err := qwdtt.ServeAccountTURN(ctx, account)
 	if err != nil {
-		return nil, fmt.Errorf("«Первый мессенджер Пашки» Teams не выдал TURN для FreeTurn: %w", err)
+		return nil, fmt.Errorf("Аккаунт не выдал TURN для FreeTurn: %w", err)
 	}
 	return setTurnAccountEnv(address, key), nil
 }

@@ -32,7 +32,7 @@ func decodeB64(s string) ([]byte, error) {
 // ── olcRTC ──
 
 var olcProviders = map[string]bool{"jitsi": true, "telemost": true, "wbstream": true, "vkcalls": true, "vkteams": true,
-	"mtslink": true, "dion": true, "salutejazz": true, "max": true, "ktalk": true}
+	"mtslink": true, "dion": true, "salutejazz": true, "max": true, "ktalk": true, "bitrix24": true}
 var olcTransports = map[string]string{"datachannel": "datachannel", "vp8channel": "vp8channel", "seichannel": "seichannel",
 	"videochannel": "videochannel", "dc": "datachannel", "data": "datachannel", "vp8": "vp8channel", "sei": "seichannel", "video": "videochannel"}
 
@@ -190,7 +190,7 @@ func olcProfile(cfg map[string]any, label string) (Profile, error) {
 	}
 	switch {
 	case (provider == "vkcalls" || provider == "vkteams" || provider == "mtslink" || provider == "dion") && transport != "vp8channel",
-		(provider == "salutejazz" || provider == "max" || provider == "ktalk") && transport != "datachannel",
+		(provider == "salutejazz" || provider == "max" || provider == "ktalk" || provider == "bitrix24") && transport != "datachannel",
 		provider == "telemost" && (transport == "datachannel" || transport == "seichannel"):
 		return Profile{}, fmt.Errorf("olcrtc: %s does not carry %s", provider, transport)
 	case (provider == "max" || (provider == "wbstream" && transport == "datachannel")) && strings.TrimSpace(str(cfg["token"])) == "":
@@ -208,8 +208,8 @@ func olcProfile(cfg map[string]any, label string) (Profile, error) {
 	if u, err := url.Parse(room); err == nil && u.Host != "" {
 		host = u.Hostname()
 	}
-	// Only VP8 and the DataChannel of WB Stream and SaluteJazz carry UDP (OlcRtc.tcpOnly).
-	tcpOnly := transport != "vp8channel" && !(transport == "datachannel" && (provider == "wbstream" || provider == "salutejazz"))
+	// Only VP8 and the DataChannel of WB Stream, SaluteJazz and Bitrix24 carry UDP (OlcRtc.tcpOnly).
+	tcpOnly := transport != "vp8channel" && !(transport == "datachannel" && (provider == "wbstream" || provider == "salutejazz" || provider == "bitrix24"))
 	return Profile{Name: firstNonEmpty(label, "olcRTC "+host), Type: "olcrtc", Carrier: cfg, Native: true, TCPOnly: tcpOnly}, nil
 }
 

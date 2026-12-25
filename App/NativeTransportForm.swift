@@ -153,8 +153,8 @@ enum NativeForms {
         case (_, "vk_anon_path"): return zip2(["vkcalls", "legacy"], ["Звонок «Первый мессенджер Пашки»", "Капча"])
         case (_, "captcha_mode"): return zip2(["auto", "wv", "rjs"], ["Автоматически, с переходом в браузер", "Окно браузера", "Автоматически"])
         case (_, "provider"):
-            return zip2(["jitsi", "telemost", "wbstream", "vkcalls", "vkteams", "mtslink", "dion", "salutejazz", "max", "ktalk"],
-                        ["Jitsi", "Телемост", "WBStream", "«Первый мессенджер Пашки» Calls", "«Первый мессенджер Пашки» Teams", "MTS Link", "DION", "SaluteJazz", "«Мессенджер, который ловит даже на парковке»", "Kontur Talk"])
+            return zip2(["jitsi", "telemost", "wbstream", "vkcalls", "vkteams", "mtslink", "dion", "salutejazz", "max", "ktalk", "bitrix24"],
+                        ["Jitsi", "Телемост", "WBStream", "«Первый мессенджер Пашки» Calls", "«Первый мессенджер Пашки» Teams", "MTS Link", "DION", "SaluteJazz", "«Мессенджер, который ловит даже на парковке»", "Kontur Talk", "Bitrix24"])
         case (_, "transport"): return zip2(["datachannel", "vp8channel", "seichannel", "videochannel"])
         case (_, "video-codec"): return zip2(["qrcode", "tile"])
         case (_, "video-qr-recovery"): return zip2(["low", "medium", "high", "highest"])
@@ -196,7 +196,7 @@ enum NativeForms {
     /// The channel a service needs when the chosen one does not run on it.
     static func olcTransport(_ provider: String, _ current: String) -> String? {
         switch provider {
-        case "salutejazz", "max", "ktalk": return "datachannel"
+        case "salutejazz", "max", "ktalk", "bitrix24": return "datachannel"
         case "vkcalls", "vkteams", "mtslink", "dion": return "vp8channel"
         case "telemost": return ["datachannel", "seichannel"].contains(current) ? "vp8channel" : nil
         case "wbstream": return current == "datachannel" ? "vp8channel" : nil

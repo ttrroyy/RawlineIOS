@@ -20,6 +20,13 @@ import carrierpatch  # noqa: E402
 
 def olcrtc_hook(stage: Path, client: Path):
     subprocess.run([sys.executable, str(client / "patch" / "hook.py"), str(stage)], check=True)
+    # olcRTC v0.20.0's Bitrix24 rooms, until RawlineMobile's client names them itself.
+    main = stage / "cmd" / "rawline-olcrtc" / "main.go"
+    text = main.read_text(encoding="utf-8")
+    if '"bitrix24"' not in text:
+        before = '\tcase "salutejazz", "max", "ktalk":\n'
+        assert text.count(before) == 1, "rawline-olcrtc's provider list changed"
+        main.write_text(text.replace(before, '\tcase "salutejazz", "max", "ktalk", "bitrix24":\n'), encoding="utf-8", newline="\n")
 
 
 def openfluxkey_overlay(stage: Path, client: Path):

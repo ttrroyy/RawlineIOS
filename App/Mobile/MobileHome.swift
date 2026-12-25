@@ -731,25 +731,21 @@ struct MobileHomeView: View {
             Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
-        if VKAccountChoice.teamsTypes.contains(profile.type) {
-            // Which lab account the profile runs on (RawlineMobile: the account picked in the profile).
-            let chosen = VKAccountChoice.slot(for: profile)
+        if TurnChoice.takes(profile) {
+            // The accounts already added; new ones come from the server's settings.
+            let chosen = TurnChoice.effective(profile)
             Menu {
-                choice("Как в профиле (первый аккаунт или хеши)", chosen == nil) { VKAccountChoice.set(nil, for: profile) }
-                choice("«Первый мессенджер Пашки» Teams — гостевые звонки", chosen == 0) { VKAccountChoice.set(0, for: profile) }
+                if profile.isGroup || !["teams", "vk", "max"].contains(TurnChoice.own(profile) ?? "") {
+                    choice("Как в профиле", chosen == .profile) { TurnChoice.set(.profile, for: profile) }
+                }
+                choice(TurnService.teams.title, chosen == .teams) { TurnChoice.set(.teams, for: profile) }
                 ForEach(VKAccountStore.linked, id: \.slot) { account in
-                    choice("Слот \(account.slot): \(account.title)", chosen == account.slot) { VKAccountChoice.set(account.slot, for: profile) }
+                    choice(account.title, chosen == .first(account.slot)) { TurnChoice.set(.first(account.slot), for: profile) }
                 }
-            } label: { Label("Аккаунт «Первый мессенджер Пашки»", systemImage: "person.crop.circle") }
-        }
-        if profile.json.contains("\"account\":\"max\""), !MAXAccountStore.shared.linkedSlots.isEmpty {
-            let chosen = MAXAccountChoice.slot(for: profile)
-            Menu {
-                choice("Первый аккаунт", chosen == nil) { MAXAccountChoice.set(nil, for: profile) }
                 ForEach(MAXAccountStore.shared.linkedSlots, id: \.self) { slot in
-                    choice("«Мессенджер, который ловит даже на парковке» \(slot): группа \(MAXAccountStore.shared.bindings[slot]?.group ?? "")", chosen == slot) { MAXAccountChoice.set(slot, for: profile) }
+                    choice(MAXAccountStore.shared.title(slot), chosen == .second(slot)) { TurnChoice.set(.second(slot), for: profile) }
                 }
-            } label: { Label("Аккаунт «Мессенджер, который ловит даже на парковке»", systemImage: "person.2.circle") }
+            } label: { Label("TURN аккаунт", systemImage: "person.crop.circle") }
         }
         Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")

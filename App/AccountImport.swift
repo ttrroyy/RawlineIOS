@@ -66,6 +66,9 @@ final class AccountImportInbox: ObservableObject {
         }
     }
 
+    /// After a sign-in added or renewed an account.
+    func changed() { revision += 1 }
+
     /// After an account was removed, or was not.
     func removed(_ done: Bool) {
         revision += 1

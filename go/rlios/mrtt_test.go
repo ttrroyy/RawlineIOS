@@ -34,7 +34,7 @@ func TestMrttLinks(t *testing.T) {
 		t.Fatalf("binding %v", p.Carrier)
 	}
 	own, err := ParseLink(mrttEncrypt("connect?v=2&host=203.0.113.5&peer=46000&password=pw1"))
-	if err != nil || !own.Supported || own.Account != "vk" {
+	if err != nil || !own.Supported || own.Account != "teams" {
 		t.Fatalf("own account %v %+v", err, own)
 	}
 	if _, err := ParseLink(mrttEncrypt("connect?v=2&host=localhost&peer=1&password=x")); err == nil {
@@ -73,6 +73,7 @@ func TestWdttLegacyLinks(t *testing.T) {
 func TestBindVKAccount(t *testing.T) {
 	RegisterCarrier("mrtt", func() Carrier { return fakeCarrier{} })
 	p, _ := ParseLink(mrttEncrypt("connect?v=2&host=203.0.113.5&peer=46000&password=pw1"))
+	p.Account = "vk" // chosen for the server
 	if _, err := BuildConfig(p, DefaultSettings()); err == nil {
 		t.Fatal("built without a VK account")
 	}
@@ -89,7 +90,7 @@ func TestBindVKAccount(t *testing.T) {
 }
 
 func TestMAXAccountBinding(t *testing.T) {
-	spec := CarrierSpec{Kind: "mrtt", Account: "max", Config: map[string]any{}}
+	spec := CarrierSpec{Kind: "mrtt", Account: "max", Config: map[string]any{"binding": map[string]any{}}}
 	if err := bindAccount(&spec, Settings{}); err == nil {
 		t.Fatal("no MAX account accepted")
 	}
@@ -98,12 +99,39 @@ func TestMAXAccountBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	acct := spec.Config["turn_account"].(map[string]any)
+	if spec.Config["binding"] != nil {
+		t.Fatal("the server's binding beside an account")
+	}
 	if acct["provider"] != "max" || acct["group_id"] != "-123456" || acct["user_agent"].(map[string]any)["deviceType"] != "WEB" {
 		t.Fatal(acct)
 	}
-	other := CarrierSpec{Kind: "qwdtt", Account: "max", Config: map[string]any{}}
-	if bindAccount(&other, Settings{MAXAccount: m}) == nil {
-		t.Fatal("MAX for qWDTT accepted")
+	// Every transport that goes through TURN takes it from this service too.
+	for _, kind := range []string{"qwdtt", "wdttplus", "csqtt", "freeturn"} {
+		other := CarrierSpec{Kind: kind, Account: "max", Config: map[string]any{"hashes": []any{"x"}, "vk_auth": "teams", "vk_token": "t"}}
+		if err := bindAccount(&other, Settings{MAXAccount: m}); err != nil {
+			t.Fatal(kind, err)
+		}
+		acct, _ := other.Config["turn_account"].(map[string]any)
+		if acct["provider"] != "max" {
+			t.Fatal(kind, other.Config)
+		}
+		switch kind {
+		case "qwdtt", "wdttplus":
+			if len(other.Config["hashes"].([]any)) != 0 || other.Config["vk_auth"] != nil {
+				t.Fatal(kind, other.Config)
+			}
+		case "csqtt":
+			if other.Config["hash_source"] != "manual" || len(other.Config["hashes"].([]any)) != 1 {
+				t.Fatal(kind, other.Config)
+			}
+		case "freeturn":
+			if other.Config["teams"] != true || other.Config["vk_token"] != "" {
+				t.Fatal(kind, other.Config)
+			}
+		}
+	}
+	if bindAccount(&CarrierSpec{Kind: "aivpn", Account: "max", Config: map[string]any{}}, Settings{MAXAccount: m}) == nil {
+		t.Fatal("MAX for AIVPN accepted")
 	}
 }
 

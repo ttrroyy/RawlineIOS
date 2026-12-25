@@ -38,7 +38,7 @@ enum RelayDefaults {
     /// The protocols and settings, as on Android (those the iOS transports take).
     static let protocols: [RelayKind] = [
         RelayKind(kind: "qwdtt", title: "qWDTT", fields: [
-            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
             Field(key: "mode", title: "Режим туннеля", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg"),
             Field(key: "turn_tcp", title: "Транспорт TURN", options: [Option(value: false, label: "UDP"), Option(value: true, label: "TCP")], builtin: true),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
@@ -51,7 +51,7 @@ enum RelayDefaults {
             numbers("workers", "Потоки", [9, 18, 27, 36, 45, 54], 9, "С одним хешем или «Первый мессенджер Пашки» Teams — не больше 27"),
         ]),
         RelayKind(kind: "wdttplus", title: "TARVIS (WDTT Plus)", fields: [
-            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
             Field(key: "engine", title: "Движок", options: [Option(value: "qwdtt", label: "qWDTT"), Option(value: "wdttplus", label: "TARVIS (WDTT Plus)")], builtin: "qwdtt", hint: "Для ссылок wdtt:// старого формата"),
             Field(key: "mode", title: "Режим qWDTT", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg", hint: "Когда профиль работает на движке qWDTT"),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
@@ -66,14 +66,14 @@ enum RelayDefaults {
         ]),
         RelayKind(kind: "mrtt", title: "MRTT", fields: [
             Field(key: "provider", title: "Вход", options: [Option(value: "vk", label: "Аккаунт «Первый мессенджер Пашки»"), Option(value: "max", label: "Аккаунт «Мессенджер, который ловит даже на парковке»"),
-                                                         Option(value: "teams", label: "«Первый мессенджер Пашки» Teams (без аккаунта)")], builtin: "vk",
+                                                         Option(value: "teams", label: "«Первый мессенджер Пашки» Teams (без аккаунта)")], builtin: "teams",
                   hint: "Если ссылка не называет сервис и не несёт привязку"),
             Field(key: "turn_transport", title: "Транспорт TURN", options: [Option(value: "udp", label: "UDP"), Option(value: "tcp", label: "TCP")], builtin: "udp"),
             Field(key: "srtp_mode", title: "Режим SRTP", options: srtp, builtin: "auto"),
             numbers("workers", "Потоки", [3, 6, 9, 12, 18, 24, 36, 50, 100], 9),
         ]),
         RelayKind(kind: "csqtt", title: "CSQTT", fields: [
-            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false, hint: "Для ссылок без хешей звонков"),
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
             Field(key: "turn_transport", title: "Транспорт TURN", options: [Option(value: "udp", label: "UDP"), Option(value: "tcp_tls", label: "TCP/TLS")], builtin: "udp"),
             Field(key: "srtp_mode", title: "Режим SRTP", options: srtp, builtin: "auto"),
             Field(key: "obfs", title: "Обфускация", options: [Option(value: "unified", label: "Аудио + видео"), Option(value: "audio", label: "Аудио"), Option(value: "video", label: "Видео")], builtin: "unified"),
@@ -92,7 +92,7 @@ enum RelayDefaults {
         ]),
         // The mode, the bond and the obfuscation must match the server: its link names them, so they are not offered here.
         RelayKind(kind: "freeturn", title: "FreeTurn", fields: [
-            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: false),
+            Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true),
             Field(key: "relay_transport", title: "Транспорт TURN", options: [Option(value: "tcp", label: "TCP/TLS"), Option(value: "udp", label: "UDP")], builtin: "tcp"),
             numbers("threads", "Потоки", [4, 8, 12, 16, 24, 32, 48, 64], 12),
             numbers("streams_per_cred", "Потоков на учётку", [4, 6, 8, 10, 12, 16, 24], 12),

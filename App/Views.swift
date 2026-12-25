@@ -354,6 +354,7 @@ struct ProfileEditorView: View {
                 } else {
                     ProfileFormFields(text: $text)
                 }
+                if let original, TurnChoice.takes(original) { TurnAccountSection(profile: original) }
                 if !hasForm {
                     Section {
                         JSONTextEditor(text: $text)

@@ -231,32 +231,63 @@ struct SubscriptionSettingsView: View {
 
 /// RawlineMobile's account lab: the VK and MAX accounts relay profiles take TURN from.
 struct AccountLabView: View {
-    @Environment(\.palette) private var palette
-    @State private var refresh = 0
-    /// Changes with every import and removal: the counts below follow it.
+    /// Changes with every sign-in, import and removal: the list follows it.
     @ObservedObject private var inbox = AccountImportInbox.shared
+    @ObservedObject private var second = MAXAccountStore.shared
+    @State private var removing: TurnChoice?
+    @State private var result: String?
+    @State private var sharing: ShareTarget?
 
     var body: some View {
-        MobileScreen {
-            ScrollView {
-                VStack(spacing: 12) {
-                    NavigationLink { VKAccountsView().mobileForm() } label: {
-                        MobileMenuRow(symbol: "person.crop.circle", title: "Аккаунты «Первый мессенджер Пашки»",
-                                      subtitle: VKAccountStore.linked.isEmpty ? String(localized: "нет") : String(localized: "аккаунтов: \(VKAccountStore.linked.count)"))
-                    }
-                    NavigationLink { MAXAccountView().mobileForm() } label: {
-                        MobileMenuRow(symbol: "person.2.circle", title: "Аккаунты «Мессенджер, который ловит даже на парковке»",
-                                      subtitle: MAXAccountStore.shared.linkedSlots.isEmpty ? String(localized: "нет") : String(localized: "аккаунтов: \(MAXAccountStore.shared.linkedSlots.count)"))
-                    }
-                    Text("Профиль аккаунтов").font(.geologica(13, .medium)).foregroundStyle(palette.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-                    AccountTransferSection(refresh: $refresh)
+        Form {
+            Section {
+                let first = VKAccountStore.linked
+                if first.isEmpty, second.linkedSlots.isEmpty {
+                    Text("Аккаунтов нет").foregroundStyle(.secondary)
                 }
-                .buttonStyle(PressScale())
-                .padding(16)
-            }
+                ForEach(first, id: \.slot) { store in
+                    row(.first(store.slot), service: .first, title: store.title, detail: store.status, failed: store.expired)
+                }
+                ForEach(second.linkedSlots, id: \.self) { slot in
+                    row(.second(slot), service: .second, title: second.title(slot), detail: second.detail(slot))
+                }
+            } footer: {
+                Text("Аккаунты добавляются в настройках сервера: Изменить → Добавить TURN аккаунт. Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Чтобы удалить аккаунт, смахните его влево.")
+            }.mobileRow()
+            Section {
+                Button(action: export) { Label("Экспорт профиля аккаунтов", systemImage: "square.and.arrow.up") }
+            } footer: {
+                Text("Файл с импортированными аккаунтами: храните как пароль. Аккаунты, в которые вы вошли на этом устройстве, в него не попадают.")
+            }.mobileRow()
         }
+        .mobileForm()
         .navigationTitle("Лаборатория аккаунтов")
+        .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { if let removing { TurnAccounts.remove(removing) } }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Он удалится с этого устройства для всех серверов.") }
+        .alert("Аккаунты", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(verbatim: result ?? "") }
+        .shareSheet($sharing)
+    }
+
+    private func row(_ choice: TurnChoice, service: TurnService, title: String, detail: String, failed: Bool = false) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                Text(verbatim: detail).font(.footnote).foregroundStyle(failed ? Color.red : Color.secondary)
+            }
+        } icon: { Image(systemName: service.symbol) }
+        .swipeActions { Button("Удалить", role: .destructive) { removing = choice } }
+        .contextMenu { Button(role: .destructive) { removing = choice } label: { Label("Удалить", systemImage: "trash") } }
+    }
+
+    private func export() {
+        guard let text = AccountTransfer.exportText() else { result = String(localized: "Нет импортированных аккаунтов"); return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.rwlaccounts")
+        do { try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection]); sharing = ShareTarget(url: url) }
+        catch { result = error.localizedDescription }
     }
 }
 

@@ -115,9 +115,9 @@ final class ProfileStore: ObservableObject {
     /// subscription URL is added as a subscription and fetched.
     func importText(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An accounts profile is imported only in the account lab.
+        // An accounts profile is imported only where accounts are added: in a server's settings.
         if trimmed.hasPrefix("{"), trimmed.contains("\"rawline_accounts\"") {
-            message = "Это профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»: импортируйте его в Настройки → Лаборатория аккаунтов"
+            message = "Это профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»: импортируйте его в настройках сервера: Изменить → Добавить TURN аккаунт"
             return
         }
         // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.

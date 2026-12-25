@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The accounts profile: VK and MAX accounts the user writes outside the app (docs/accounts-import.md)
-/// and brings in from a file, the clipboard or the home screen's "+". It is the only way accounts get
-/// into the app; every protocol that runs on an account uses its slots.
+/// and brings in from a file, the clipboard or the home screen's "+", beside the sign-in in a server's settings
+/// (TurnAccountSection); every protocol that runs on an account uses its slots.
 ///
 /// {"rawline_accounts": 1,
 ///  "vk":  [{"slot": 1, "token": "vk1.a…", "user": "123", "device_id": "…", "expires": 1767225600}],
@@ -149,14 +149,15 @@ enum AccountTransfer {
         }
     }
 
-    /// Every bound account in the import format (tokens included: the file is a key).
+    /// Every imported account in the import format (tokens included: the file is a key). One signed in on this device
+    /// stays on it: its token lives half an hour and its session is never given out.
     static func exportText() -> String? {
         let vk = VKAccountStore.available.compactMap { n -> VK? in
-            guard let s = VKAccountStore.slot(n).session else { return nil }
+            guard let s = VKAccountStore.slot(n).session, s.cookies == nil else { return nil }
             return VK(slot: n, token: s.token, user: s.user, device_id: s.deviceID, expires: s.expires.timeIntervalSince1970)
         }
         let max = MAXAccountStore.shared.linkedSlots.compactMap { n -> MAX? in
-            guard let b = MAXAccountStore.shared.bindings[n] else { return nil }
+            guard let b = MAXAccountStore.shared.bindings[n], b.signedIn != true else { return nil }
             return MAX(slot: n, token: b.token, group: b.group, device_id: b.device, user_agent: b.userAgent)
         }
         guard !vk.isEmpty || !max.isEmpty else { return nil }
@@ -164,63 +165,5 @@ enum AccountTransfer {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return (try? encoder.encode(File(rawline_accounts: 1, vk: vk.isEmpty ? nil : vk, max: max.isEmpty ? nil : max)))
             .map { String(decoding: $0, as: UTF8.self) }
-    }
-}
-
-/// Лаборатория аккаунтов → Импорт и экспорт.
-struct AccountTransferSection: View {
-    @Binding var refresh: Int
-    @ObservedObject private var inbox = AccountImportInbox.shared
-    @State private var importing = false
-    @State private var scanning = false
-    @State private var result: String?
-    @State private var sharing: ShareTarget?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            // The system paste button: no "allow paste" question, and the text is read only on this tap.
-            HStack(spacing: 10) {
-                MobileMenuRow(symbol: "doc.on.clipboard", title: "Вставить профиль", subtitle: "скопированный JSON профиля аккаунтов", chevron: false)
-                PasteButton(payloadType: String.self) { strings in
-                    guard let text = strings.first else { return }
-                    Task { @MainActor in inbox.offer(text, fromClipboard: true) }
-                }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.capsule)
-            }
-            Button { scanning = true } label: {
-                MobileMenuRow(symbol: "qrcode.viewfinder", title: "Сканировать QR", subtitle: "профиль, показанный QR-кодом на другом устройстве")
-            }
-            Button { importing = true } label: {
-                MobileMenuRow(symbol: "square.and.arrow.down", title: "Импорт из файла", subtitle: "профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»")
-            }
-            Button {
-                guard let text = AccountTransfer.exportText() else { result = "Нет привязанных аккаунтов"; return }
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-accounts.rwlaccounts")
-                do { try Data(text.utf8).write(to: url, options: [.atomic, .completeFileProtection]); sharing = ShareTarget(url: url) }
-                catch { result = error.localizedDescription }
-            } label: {
-                MobileMenuRow(symbol: "square.and.arrow.up", title: "Экспорт профиля аккаунтов", subtitle: "файл с токенами: храните как пароль")
-            }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.rawlineAccounts, .json, .plainText, .data]) { picked in
-            guard case .success(let url) = picked else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do { inbox.offer(try TransferFile.text(url, limit: 1 << 20), delay: 0.4) }
-            catch { result = error.localizedDescription }
-        }
-        .sheet(isPresented: $scanning) {
-            QRScannerView { code in
-                scanning = false
-                // After the camera's sheet is gone, so the question has a screen to show on.
-                inbox.offer(code, delay: 0.6)
-            }
-        }
-        .onReceive(inbox.$revision) { _ in refresh += 1 }
-        .alert("Аккаунты", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(result ?? "") }
-        .shareSheet($sharing)
     }
 }
