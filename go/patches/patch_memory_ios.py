@@ -213,6 +213,25 @@ func window(configured uint64, most int) int {
 }
 """, encoding="utf-8", newline="\n")
 
+    # Xray's own one since 26.12.22 (XHTTP, DNS over HTTPS, the HTTP proxy): x/net's client with Chrome's settings, that is
+    # 6 MB for a stream and a connection window given back before anyone reads. Here the connection's is a limit again.
+    own = core / ".rawline/xray-core/common/http2"
+    replace(own / "transport.go", "transportDefaultConnFlow = 1 << 30", f"transportDefaultConnFlow = {CONNECTION}")
+    replace(own / "transport.go", "transportDefaultStreamFlow = 4 << 20", f"transportDefaultStreamFlow = {STREAM_START}")
+    replace(own / "transport.go", "maxKnownLengthBuffer = 128 << 10", f"maxKnownLengthBuffer = {SCRATCH}")
+    replace(own / "transport.go", "type clientStream struct {\n\tcc *ClientConn\n",
+            "type clientStream struct {\n\tcc *ClientConn\n\n\tgrowth streamGrowth // RawlineIOS (growth.go), guarded by cc.mu\n")
+    replace(own / "transport.go", "\t\tstreamAdd = cs.inflow.add(n)\n", "\t\tstreamAdd = cs.inflow.add(n + cs.growth.read(n, cs.bufPipe.Len() == 0))\n")
+    chromium = own / "chromium.go"
+    replace(chromium, "= 6 << 20", f"= {STREAM_START}")
+    replace(chromium, "= 15 << 20", f"= {CONNECTION}")
+    # A server's own h2 settings can make them smaller only.
+    replace(chromium, "&conf.MaxUploadBufferPerStream, 1, conf.MaxUploadBufferPerStream,", "&conf.MaxUploadBufferPerStream, 1, chromiumStreamWindow,")
+    replace(chromium, "if conf.MaxUploadBufferPerConnection < initialWindowSize {",
+            "if conf.MaxUploadBufferPerConnection < initialWindowSize || conf.MaxUploadBufferPerConnection > chromiumConnWindow {")
+    replace(chromium, "\t\tconf.refundOnArrival = true\n", "")
+    growth(own, "http2")
+
     # sing-box's own one: VLESS, VMess and Trojan over gRPC and HTTP, the HTTP proxy.
     own = core / ".rawline/sing-box/transport/http2client"
     replace(own / "client_conn.go", "defaultStreamWindow     = 4 << 20", f"defaultStreamWindow     = {STREAM_START}")
