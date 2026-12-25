@@ -56,13 +56,13 @@ func TestXrayMuxMoves(t *testing.T) {
 		return map[string]any{"protocol": "vless", "settings": map[string]any{"address": "a", "port": 1}, "mux": mux}
 	}
 	got := flatXray(out(map[string]any{"enabled": true, "xudpConcurrency": float64(16), "maxConnections": float64(2), "xudpProxyUDP443": "allow"}))
-	want := map[string]any{"concurrency": 8, "xudpConcurrency": 16, "maxConnections": 2, "xudpProxyUDP443": "allow"}
+	want := map[string]any{"maxInnerConns": 8, "xudpMaxInnerConns": 16, "maxConnections": 2, "xudpProxyUDP443": "allow"}
 	if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, want) || got["mux"] != nil {
 		t.Fatalf("%v", got)
 	}
 	for _, c := range []struct{ tcp, udp, wantTCP, wantUDP int }{{8, -1, 8, 1}, {0, -1, 8, 1}, {8, 0, 8, 0}, {-1, 16, 0, 16}} {
 		got = flatXray(out(map[string]any{"enabled": true, "concurrency": float64(c.tcp), "xudpConcurrency": float64(c.udp)}))
-		want := map[string]any{"concurrency": c.wantTCP, "xudpConcurrency": c.wantUDP}
+		want := map[string]any{"maxInnerConns": c.wantTCP, "xudpMaxInnerConns": c.wantUDP}
 		if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, want) {
 			t.Fatalf("%+v: %v", c, have)
 		}
@@ -77,5 +77,12 @@ func TestXrayMuxMoves(t *testing.T) {
 	}
 	if got = flatXray(map[string]any{"protocol": "vless", "mux": map[string]any{"enabled": true}}); got["settings"].(map[string]any)["multiplex"] == nil {
 		t.Fatal("an outbound without settings")
+	}
+	// A multiplex written before Xray 26.12.22 gets the new names, a new one stays as it is.
+	for _, own := range []map[string]any{{"concurrency": 4, "xudpConcurrency": 2}, {"maxInnerConns": 4, "xudpMaxInnerConns": 2}} {
+		got = flatXray(map[string]any{"protocol": "vless", "settings": map[string]any{"address": "a", "port": 1, "multiplex": own}})
+		if have := got["settings"].(map[string]any)["multiplex"]; !sameSettings(have, map[string]any{"maxInnerConns": 4, "xudpMaxInnerConns": 2}) {
+			t.Fatalf("%v: %v", own, have)
+		}
 	}
 }

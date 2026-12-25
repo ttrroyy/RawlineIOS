@@ -300,14 +300,14 @@ def xray(core: Path):
     # Reading from a socket Xray took up to eight buffers of 8 KB first and waited with them: 64 KB for each connection
     # that has nothing to say. They go back while it waits.
     readv = core / ".rawline/xray-core/common/buf/readv_reader.go"
-    replace(readv, "\t\tn := r.mr.Read(fd)\n\t\tif n < 0 {\n\t\t\treturn false\n\t\t}\n",
+    replace(readv, "\t\tnBytes, readErr = r.mr.Read(fd)\n\t\treturn nBytes >= 0\n",
             "\t\tif bs == nil {\n\t\t\tbs = r.alloc.Alloc()\n\t\t\tr.mr.Init(bs)\n\t\t}\n"
-            "\t\tn := r.mr.Read(fd)\n\t\tif n < 0 {\n"
-            "\t\t\tr.mr.Clear()\n\t\t\tReleaseMulti(MultiBuffer(bs))\n\t\t\tbs = nil\n\t\t\treturn false\n\t\t}\n")
+            "\t\tif nBytes, readErr = r.mr.Read(fd); nBytes < 0 {\n"
+            "\t\t\tr.mr.Clear()\n\t\t\tReleaseMulti(MultiBuffer(bs))\n\t\t\tbs = nil\n\t\t\treturn false\n\t\t}\n\t\treturn true\n")
     # Windows, for the measurements: its reader asks for one wait before each read, and forgot it with the buffers.
     windows = readv.with_name("readv_windows.go")
     replace(windows, "\tr.ready = false\n}", "}")
-    replace(windows, "\treturn int32(nBytes)\n", "\tr.ready = false\n\treturn int32(nBytes)\n")
+    replace(windows, "\treturn int32(nBytes), nil\n", "\tr.ready = false\n\treturn int32(nBytes), nil\n")
     # mKCP: at most 512 KB of packets either way for each connection.
     kcp = transport / "kcp/config.go"
     packets = 4 * STREAM // 1350
@@ -317,8 +317,8 @@ def xray(core: Path):
     replace(receiving, "\t\twindowSize: kcp.Config.GetReceivingInFlightSize(),\n",
             "\t\twindowSize: min(kcp.Config.GetReceivingInFlightSize(), growthBase/1350),\n"
             "\t\twindowMost: kcp.Config.GetReceivingInFlightSize(),\n")
-    replace(receiving, "\t\tmb = append(mb, seg.Detach())\n\t\tseg.Release()\n\t}\n",
-            "\t\tmb = append(mb, seg.Detach())\n\t\tseg.Release()\n\t}\n"
+    replace(receiving, "\t\t\tmb = append(mb, seg.Detach())\n\t\t}\n\t\tseg.Release()\n\t}\n",
+            "\t\t\tmb = append(mb, seg.Detach())\n\t\t}\n\t\tseg.Release()\n\t}\n"
             "\tif more := w.growth.read(int(mb.Len()), true); more > 0 {\n"
             "\t\tw.windowSize = min(w.windowSize+uint32(more/1350), max(w.windowMost, w.windowSize))\n\t}\n"
             "\tif w.nextNumber+w.windowSize-w.advertised >= w.windowSize/2 {\n\t\tw.acklist.dirty = true\n\t}\n")
@@ -480,10 +480,6 @@ def others(core: Path):
     # Mieru: 4096 segments of up to 32 KB for each session, and 256 more on the way to it. Over TCP a full queue stops the connection it came
     # by, which is this session's own one (groups.go turns multiplexing off).
     session = own_copy(core, "github.com/enfein/mieru/v3") / "pkg/protocol/session.go"
-    # Mieru's 14161ed2, after 3.41.0: a connection whose server refused the address stayed open.
-    replace(session.parents[2] / "apis/client/client.go", "\t_, err = internal.PostDialHandshake(conn, netAddrSpec)\n\treturn conn, err\n",
-            "\tif _, err := internal.PostDialHandshake(conn, netAddrSpec); err != nil {\n\t\tconn.Close()\n\t\treturn nil, err\n\t}\n"
-            "\treturn conn, nil\n")
     replace(session, "\tsegmentTreeCapacity = 4096\n", "\tsegmentTreeCapacity = 512\n")
     replace(session, "\tsegmentSendQueueTreeCapacity = 1024\n", "\tsegmentSendQueueTreeCapacity = 256\n")
     replace(session, "\tsegmentChanCapacity = 256\n", "\tsegmentChanCapacity = 1\n")

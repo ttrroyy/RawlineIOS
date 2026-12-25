@@ -73,7 +73,7 @@ test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
 # (fetch_upstream is defined above, with qWDTT).
 # MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit
 # RawlineMobile's scripts/build_mrtt.sh pins.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 3ded32ab334a925b3a1bc3f93628fa08ca699224
+fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 5adc229c76124a3b358273a4f5831270806cc10b
 export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
@@ -109,8 +109,16 @@ done
 (cd "$CORE" && GOFLAGS=-mod=mod GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go list -deps \
   -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_low_memory,rlios_core ./mobile ./rlios > /dev/null)
 
-# Same REALITY client overlay as script/build_android.sh.
-(cd "$CORE" && "$PY" ../script/reality_overlay.py --in-place)
+# Same REALITY client overlay as script/build_android.sh, but for its patch_windows.py: the 96 MB it lets a connection
+# receive are not for a process of 50 MB, and patch_memory_ios.py keeps paused downloads from stopping a tunnel. Its
+# Mieru half stays: the client's cache against replayed packets took up to hundreds of megabytes.
+(cd "$CORE" && "$PY" -c '
+import sys
+sys.path.insert(0, "../script")
+import patch_windows, reality_overlay
+reality_overlay.patch_windows = lambda work, sing_box: patch_windows.patch_mieru(work, None, None)
+sys.argv = ["reality_overlay.py", "--in-place"]
+reality_overlay.main()')
 # Buffers for a process that iOS ends at 50 MB.
 "$PY" "$ROOT/go/patches/patch_memory_ios.py" "$CORE"
 echo "RawlineCore prepared for iOS"

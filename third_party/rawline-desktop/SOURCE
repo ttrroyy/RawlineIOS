@@ -1,2 +1,2 @@
-prepare_wdttplus_account.py copied from ttrroyy/Rawline (desktop) script/ at 5b29d6e831a3e8586d861e122a8ae27aeb075eea (GPL-3.0):
+prepare_wdttplus_account.py copied from ttrroyy/Rawline (desktop) script/ at 5adc229c76124a3b358273a4f5831270806cc10b (GPL-3.0):
 WDTT Plus takes a bound account's TURN from Rawline's loopback helper (qwdtt ServeAccountTURN on iOS).

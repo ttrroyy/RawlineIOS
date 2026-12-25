@@ -796,6 +796,15 @@ func (p *platform) SendNotification(n *mobile.Notification) error {
 
 func (p *platform) CancelNotification(string, int32) error { return nil }
 
+// The root mode of Android: a transparent proxy and redirected traffic, which iOS has no place for.
+func (p *platform) UsePlatformAutoRedirect() bool { return false }
+
+func (p *platform) CreateAutoRedirect([]byte, mobile.AutoRedirectHandler) (mobile.AutoRedirectSession, error) {
+	return nil, os.ErrInvalid
+}
+
+func (p *platform) ControlTransparentSocket(int32, string, int32) error { return os.ErrInvalid }
+
 func prefixes(it mobile.RoutePrefixIterator) []Prefix {
 	var out []Prefix
 	if it == nil {

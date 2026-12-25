@@ -10,6 +10,12 @@ assert source.count(marker) == 1, "WDTT Plus credential fetcher changed"
 if "rawlineAccountCreds" not in source:
     source = source.replace(marker, marker + "\tif creds, ok, err := rawlineAccountCreds(ctx, link, streamID); ok {\n\t\treturn creds, err\n\t}\n")
     creds.write_text(source, encoding="utf-8", newline="\n")
+# Its proxies were made for one browser and close every connection past the 64th; here a whole device comes through them.
+for name, old, new in (("proxy_server.go", "const proxyMaxClients = 64\n", "const proxyMaxClients = 1024\n"),
+                       ("socks5_server.go", "clientSlots := make(chan struct{}, 64)\n", "clientSlots := make(chan struct{}, 1024)\n")):
+    source = (root / name).read_text(encoding="utf-8")
+    assert source.count(old) + source.count(new) == 1, f"WDTT Plus {name} changed"
+    (root / name).write_text(source.replace(old, new), encoding="utf-8", newline="\n")
 (root / "rawline_account.go").write_text('''package main
 
 import (
@@ -39,12 +45,12 @@ func rawlineAccountCreds(ctx context.Context, link string, streamID int) (fetche
 	request.Header.Set("Authorization", "Bearer "+os.Getenv("RAWLINE_TURN_ACCOUNT_KEY"))
 	response, err := (&http.Client{}).Do(request)
 	if err != nil {
-		return fetchedTurnCredentials{}, true, fmt.Errorf("bound VK account: %w", err)
+		return fetchedTurnCredentials{}, true, fmt.Errorf("bound account: %w", err)
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode != http.StatusOK {
-		return fetchedTurnCredentials{}, true, fmt.Errorf("bound VK account: %s", body)
+		return fetchedTurnCredentials{}, true, fmt.Errorf("bound account: %s", body)
 	}
 	var payload struct {
 		User string   `json:"u"`
@@ -52,7 +58,7 @@ func rawlineAccountCreds(ctx context.Context, link string, streamID int) (fetche
 		URLs []string `json:"urls"`
 	}
 	if json.Unmarshal(body, &payload) != nil || payload.User == "" || payload.Pass == "" {
-		return fetchedTurnCredentials{}, true, fmt.Errorf("bound VK account: invalid TURN")
+		return fetchedTurnCredentials{}, true, fmt.Errorf("bound account: invalid TURN")
 	}
 	var addrs []string
 	for _, url := range payload.URLs {
@@ -61,9 +67,9 @@ func rawlineAccountCreds(ctx context.Context, link string, streamID int) (fetche
 		}
 	}
 	if len(addrs) == 0 {
-		return fetchedTurnCredentials{}, true, fmt.Errorf("bound VK account: no TURN addresses")
+		return fetchedTurnCredentials{}, true, fmt.Errorf("bound account: no TURN addresses")
 	}
-	log.Printf("[STREAM %d] [VK Auth] TURN from the bound VK account (urls=%d)", streamID, len(addrs))
+	log.Printf("[STREAM %d] [VK Auth] TURN from the bound account (urls=%d)", streamID, len(addrs))
 	return fetchedTurnCredentials{Username: payload.User, Password: payload.Pass, ServerAddrs: addrs,
 		Lifetime: 9 * time.Minute, Provider: "rawline-account"}, true, nil
 }

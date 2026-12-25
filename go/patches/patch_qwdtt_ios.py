@@ -40,11 +40,6 @@ def edit(rel: Path, s: str) -> str:
         before = "closeChildOwner, ownerErr := ownCSQTTChild(command)"
         assert s.count(before) == 1, "csqtt_bridge.go child owner changed"
         s = s.replace(before, "closeChildOwner, ownerErr := ownCSQTTCommand(command)")
-        # Any service of the TURN helper, not VK Teams alone: the client asks the bridge in one form.
-        before = 'c.TurnAccount != nil && (!c.TurnAccount.valid() || c.TurnAccount.Provider != "teams" || automaticJS)'
-        after = "c.TurnAccount != nil && (!c.TurnAccount.valid() || automaticJS)"
-        assert s.count(before) == 1 or s.count(after) == 1, "csqtt_bridge.go turn_account check changed"
-        s = s.replace(before, after)
         s = carrierpatch.drop_unused_imports(s)
     if rel.name == "group.go" and "lastRefreshFailure = time.Now()" not in s:
         # Rawline 8b1297d7 reads the time of the last failed refresh but never sets it (MRTT 7aeedca does).

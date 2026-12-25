@@ -211,15 +211,32 @@ func flatXray(out map[string]any) map[string]any {
 }
 
 // withMultiplex moves a VLESS or VMess outbound's "mux" to settings.multiplex, where Xray reads it now (it ignores
-// the old block with a warning). -1 was "not through the mux" and 0 streams Xray's 8. UDP without a pool of its own
-// now rides the TCP one, so kept out of a TCP mux it gets a connection per flow: 1.
+// the old block with a warning), and gives a multiplex written before Xray 26.12.22 the fields' new names. -1 was
+// "not through the mux" and 0 streams Xray's 8. UDP without a pool of its own now rides the TCP one, so kept out of
+// a TCP mux it gets a connection per flow: 1.
 func withMultiplex(out map[string]any) map[string]any {
+	if protocol := strings.ToLower(str(out["protocol"])); protocol != "vless" && protocol != "vmess" {
+		return out
+	}
+	settings, _ := out["settings"].(map[string]any)
+	if own, ok := settings["multiplex"].(map[string]any); ok {
+		own = copyMap(own)
+		for before, now := range map[string]string{"concurrency": "maxInnerConns", "xudpConcurrency": "xudpMaxInnerConns"} {
+			if v, ok := own[before]; ok {
+				if own[now] == nil {
+					own[now] = v
+				}
+				delete(own, before)
+			}
+		}
+		settings = copyMap(settings)
+		settings["multiplex"], out["settings"] = own, settings
+	}
 	mux, ok := out["mux"].(map[string]any)
-	if protocol := strings.ToLower(str(out["protocol"])); !ok || protocol != "vless" && protocol != "vmess" {
+	if !ok {
 		return out
 	}
 	delete(out, "mux")
-	settings, _ := out["settings"].(map[string]any)
 	settings = copyMap(settings)
 	if on, _ := mux["enabled"].(bool); !on || settings["multiplex"] != nil {
 		return out
@@ -234,7 +251,7 @@ func withMultiplex(out map[string]any) map[string]any {
 	if streams < 0 && udp <= 0 {
 		return out // neither goes through it
 	}
-	multiplex := map[string]any{"concurrency": max(streams, 0), "xudpConcurrency": max(udp, 0)}
+	multiplex := map[string]any{"maxInnerConns": max(streams, 0), "xudpMaxInnerConns": max(udp, 0)}
 	if n := int(num(mux["maxConnections"])); n > 0 {
 		multiplex["maxConnections"] = n
 	}

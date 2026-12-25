@@ -87,9 +87,9 @@ func makeClient(c config) (client.Config, error) {
 		if c.Transport != "vp8channel" {
 			return client.Config{}, errors.New("VK Calls, VK Teams, MTS Link and DION require vp8channel")
 		}
-	case "salutejazz", "max", "ktalk":
+	case "salutejazz", "max", "ktalk", "bitrix24":
 		if c.Transport != "datachannel" {
-			return client.Config{}, errors.New("SaluteJazz, MAX and Kontur Talk require datachannel")
+			return client.Config{}, errors.New("SaluteJazz, MAX, Kontur Talk and Bitrix24 require datachannel")
 		}
 		if c.Provider == "max" && strings.TrimSpace(c.Token) == "" {
 			return client.Config{}, errors.New("MAX requires a calls token")
