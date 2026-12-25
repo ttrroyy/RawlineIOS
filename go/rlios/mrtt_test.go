@@ -94,7 +94,8 @@ func TestMAXAccountBinding(t *testing.T) {
 	if err := bindAccount(&spec, Settings{}); err == nil {
 		t.Fatal("no MAX account accepted")
 	}
-	m := &MAXAccount{Token: strings.Repeat("t", 40), Group: "-123456", DeviceID: "dev-1", UserAgent: map[string]any{"deviceType": "WEB"}}
+	m := &MAXAccount{Token: strings.Repeat("t", 40), Group: "-123456", DeviceID: "dev-1", UserAgent: map[string]any{"deviceType": "WEB"},
+		Renewal: map[string]any{"path": "/group/accounts/renewed-1", "key": "k"}}
 	if err := bindAccount(&spec, Settings{MAXAccount: m}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,8 @@ func TestMAXAccountBinding(t *testing.T) {
 			t.Fatal(kind, err)
 		}
 		acct, _ := other.Config["turn_account"].(map[string]any)
-		if acct["provider"] != "max" {
+		// Without the place for a renewed session the account in the app goes stale.
+		if renewal, _ := acct["renewal"].(map[string]any); acct["provider"] != "max" || renewal["path"] != m.Renewal["path"] {
 			t.Fatal(kind, other.Config)
 		}
 		switch kind {

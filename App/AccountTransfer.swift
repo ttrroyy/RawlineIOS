@@ -156,6 +156,8 @@ enum AccountTransfer {
             guard let s = VKAccountStore.slot(n).session, s.cookies == nil else { return nil }
             return VK(slot: n, token: s.token, user: s.user, device_id: s.deviceID, expires: s.expires.timeIntervalSince1970)
         }
+        // With the sessions renewed since: the older tokens may no longer work.
+        try? MAXAccountStore.shared.reload()
         let max = MAXAccountStore.shared.linkedSlots.compactMap { n -> MAX? in
             guard let b = MAXAccountStore.shared.bindings[n], b.signedIn != true else { return nil }
             return MAX(slot: n, token: b.token, group: b.group, device_id: b.device, user_agent: b.userAgent)

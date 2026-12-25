@@ -169,6 +169,9 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 		if len(m.UserAgent) > 0 {
 			account["user_agent"] = m.UserAgent
 		}
+		if len(m.Renewal) > 0 {
+			account["renewal"] = m.Renewal
+		}
 		// qWDTT and WDTT Plus on the account name no hashes and no guest sign-in of their own.
 		if spec.Kind == "qwdtt" || spec.Kind == "wdttplus" {
 			spec.Config["hashes"] = []any{}

@@ -19,6 +19,8 @@ final class MAXAccountStore: ObservableObject {
         var userAgent: [String: String]
         /// Signed in here, not imported: its session stays on this device.
         var signedIn: Bool?
+        /// The key of the file where the tunnel leaves a session the service renewed (MaxRenewal).
+        var renewKey: String?
     }
 
     func title(_ slot: Int) -> String {
@@ -48,6 +50,25 @@ final class MAXAccountStore: ObservableObject {
             guard status == errSecSuccess else { throw VKError(String(localized: "Не удалось прочитать аккаунты: хранилище ключей iOS не ответило. Разблокируйте устройство и попробуйте ещё раз.")) }
             if let saved = Self.read(Self.account(slot)) { bindings[slot] = saved }
         }
+        for slot in linkedSlots { adoptRenewed(slot) }
+    }
+
+    /// Goes on with the session a tunnel renewed since: the older token stops working sooner or later.
+    private func adoptRenewed(_ slot: Int) {
+        guard var binding = bindings[slot], let key = binding.renewKey,
+              let data = try? Data(contentsOf: MaxRenewal.file(key: key, in: Self.renewals)),
+              let next = MaxRenewal.token(data, key: key, continuing: binding.token), Self.validToken(next) else { return }
+        binding.token = next
+        // Refused by the Keychain, it is taken from the file again next time.
+        Self.write(binding, Self.account(slot))
+        bindings[slot] = binding
+    }
+
+    /// In the app group container: the tunnel writes there.
+    private static var renewals: URL { AppGroup.directory("accounts") }
+
+    private func dropRenewal(_ key: String?) {
+        if let key { try? FileManager.default.removeItem(at: MaxRenewal.file(key: key, in: Self.renewals)) }
     }
 
     private static func account(_ slot: Int) -> String { slot == 1 ? "max-account" : "max-account-max-\(slot)" }
@@ -55,13 +76,16 @@ final class MAXAccountStore: ObservableObject {
     func save(_ binding: Binding, slot: Int) throws {
         let status = Self.write(binding, Self.account(slot))
         guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
+        let replaced = bindings[slot]?.renewKey
         bindings[slot] = binding
+        if replaced != binding.renewKey { dropRenewal(replaced) }
     }
 
     /// Removes the slot's account; false (and it stays shown) when the Keychain refused.
     @discardableResult
     func unlink(slot: Int) -> Bool {
         guard Self.write(nil, Self.account(slot)) == errSecSuccess else { return false }
+        dropRenewal(bindings[slot]?.renewKey)
         bindings[slot] = nil
         return true
     }
@@ -69,15 +93,18 @@ final class MAXAccountStore: ObservableObject {
     /// The settings' "max_account" (rlios.MAXAccount) of a slot, or of the first bound one.
     func settingsValue(slot: Int? = nil) throws -> [String: Any] {
         try reload()
-        let chosen: Binding?
+        let wanted = slot ?? linkedSlots.first
         if let slot {
-            guard let b = bindings[slot] else { throw VKError("Аккаунт MAX профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
-            chosen = b
-        } else {
-            chosen = binding
+            guard bindings[slot] != nil else { throw VKError("Аккаунт MAX профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
         }
-        guard let chosen else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
-        return ["token": chosen.token, "group": chosen.group, "device_id": chosen.device, "user_agent": chosen.userAgent]
+        guard let wanted, var chosen = bindings[wanted] else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
+        let key = chosen.renewKey ?? MaxRenewal.newKey()
+        if chosen.renewKey == nil {
+            chosen.renewKey = key
+            try save(chosen, slot: wanted)
+        }
+        return ["token": chosen.token, "group": chosen.group, "device_id": chosen.device, "user_agent": chosen.userAgent,
+                "renewal": ["path": MaxRenewal.file(key: key, in: Self.renewals).path, "key": key]]
     }
 
     static func validGroup(_ v: String) -> Bool { v.range(of: #"^-?[0-9]{1,64}$"#, options: .regularExpression) != nil }

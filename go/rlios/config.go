@@ -131,6 +131,8 @@ type MAXAccount struct {
 	Group     string         `json:"group"`
 	DeviceID  string         `json:"device_id"`
 	UserAgent map[string]any `json:"user_agent,omitempty"`
+	// Renewal is where the TURN helper leaves a session MAX renewed ({path, key}, qwdtt's acctRenewal).
+	Renewal map[string]any `json:"renewal,omitempty"`
 }
 
 // RuleSet is one remote sing-box rule-set the user added.

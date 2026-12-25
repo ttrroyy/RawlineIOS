@@ -32,6 +32,14 @@ enum VKWebSession {
         var name: String
         var cookies: [Cookie]
         var agent: String
+        var lasting: String?
+    }
+
+    /// What asking for a token gave: the token, one without an end date if there was, and the session as the service left it.
+    struct Renewal {
+        var token: String?
+        var lasting: String?
+        var cookies: [Cookie]
     }
 
     /// As proxy-turn-vk-android: a calls token is kept 30 minutes.
@@ -55,25 +63,33 @@ enum VKWebSession {
 
     /// A fresh sign-in: its token and whose it is; nil when the service does not confirm it.
     static func verify(_ cookies: [Cookie], agent: String) async -> Account? {
-        guard var account = await renew(cookies, agent: agent) else { return nil }
-        guard let owner = await Self.owner(account.token) else { return nil }
-        account.user = owner.id
-        account.name = owner.name
-        return account
+        var renewed = await renew(cookies, agent: agent)
+        guard let token = renewed.token, let owner = await Self.owner(token) else { return nil }
+        if renewed.lasting == nil {
+            // While the sign-in is fresh, the service may also give a token without an end date; no matter if not.
+            let spare = await renew(renewed.cookies, agent: agent, web: false, until: Date().addingTimeInterval(15))
+            (renewed.lasting, renewed.cookies) = (spare.lasting, spare.cookies)
+        }
+        return Account(token: token, user: owner.id, name: owner.name, cookies: renewed.cookies, agent: agent, lasting: renewed.lasting)
     }
 
     /// A new calls token from the saved session: login.vk.*'s web_token, then the OAuth pages over HTTP.
-    static func renew(_ cookies: [Cookie], agent: String) async -> Account? {
+    static func renew(_ cookies: [Cookie], agent: String, web: Bool = true, until: Date = .distantFuture) async -> Renewal {
         let config = configuration(cookies, agent: agent)
         let session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        var token: String?
-        for domain in ["vk.ru", "vk.com"] where token == nil { token = await webToken(session, domain) }
-        for host in oauthHosts where token == nil { token = await oauthToken(session, host) }
-        guard let token else { return nil }
-        // The service may have renewed the session in its answers.
-        let latest = own(config.httpCookieStorage?.cookies ?? [])
-        return Account(token: token, user: "", name: "", cookies: signedIn(latest) ? latest : cookies, agent: agent)
+        var token: String?, lasting: String?
+        if web { for domain in ["vk.ru", "vk.com"] where token == nil { token = await webToken(session, domain) } }
+        for host in oauthHosts where token == nil {
+            guard let given = await oauthToken(session, host, until: until) else { continue }
+            token = given.token
+            if given.endless { lasting = given.token }
+        }
+        // The service may have renewed the session in its answers, also when it gave no token. A refusal never
+        // drops the session itself.
+        var latest = own(config.httpCookieStorage?.cookies ?? [])
+        if !signedIn(latest) { latest = latest.filter { $0.name != "remixsid" } + cookies.filter { $0.name == "remixsid" } }
+        return Renewal(token: token, lasting: lasting, cookies: latest)
     }
 
     private static func configuration(_ cookies: [Cookie], agent: String) -> URLSessionConfiguration {
@@ -105,11 +121,11 @@ enum VKWebSession {
 
     static let oauthHosts = ["oauth.vk.ru", "oauth.vk.com"]
 
-    private static func oauthToken(_ session: URLSession, _ host: String) async -> String? {
+    private static func oauthToken(_ session: URLSession, _ host: String, until: Date) async -> (token: String, endless: Bool)? {
         let state = UUID().uuidString
         var next = URL(string: "https://\(host)/authorize?client_id=6287487&display=mobile&redirect_uri=https%3A%2F%2F\(host)%2Fblank.html&response_type=token&scope=messages&state=\(state)&v=5.199")
         for _ in 0..<12 {
-            guard let url = next, trusted(url), let (data, response) = try? await session.data(from: url),
+            guard Date() < until, let url = next, trusted(url), let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse else { return nil }
             if let location = http.value(forHTTPHeaderField: "Location") {
                 next = URL(string: location, relativeTo: url)?.absoluteURL
@@ -123,8 +139,9 @@ enum VKWebSession {
         return nil
     }
 
-    /// VkRelayOAuth.tokenFields: access_token of oauth.vk.*/blank.html with our state.
-    static func tokenField(_ url: URL, state: String) -> String? {
+    /// VkRelayOAuth.tokenFields: access_token of oauth.vk.*/blank.html with our state, and whether it has no end date
+    /// (or lives longer than a day).
+    static func tokenField(_ url: URL, state: String) -> (token: String, endless: Bool)? {
         guard trusted(url), oauthHosts.contains(url.host ?? ""), url.path == "/blank.html" else { return nil }
         var fields: [String: String] = [:]
         for part in [url.query, url.fragment].compactMap({ $0 }).flatMap({ $0.split(separator: "&") }) {
@@ -133,7 +150,7 @@ enum VKWebSession {
             fields[pair[0]] = pair[1]
         }
         guard fields["state"] == state, let token = fields["access_token"], validToken(token) else { return nil }
-        return token
+        return (token, fields["expires_in"].flatMap(Double.init).map { $0 <= 0 || $0 > 25 * 3600 } ?? false)
     }
 
     /// The next address of a grant page (VkRelayOAuth.nextAuthorizeUrl).
@@ -147,7 +164,22 @@ enum VKWebSession {
         return nil
     }
 
+    /// Whether the service still takes a token: nil when it did not say.
+    static func accepted(_ token: String) async -> Bool? {
+        guard let reply = await usersGet(token) else { return nil }
+        if reply["response"] != nil { return true }
+        let code = (reply["error"] as? [String: Any])?["error_code"] as? Int
+        return code.map { [5, 27, 28].contains($0) } == true ? false : nil
+    }
+
     private static func owner(_ token: String) async -> (id: String, name: String)? {
+        guard let person = (await usersGet(token)?["response"] as? [[String: Any]])?.first,
+              let id = person["id"] as? Int, id > 0 else { return nil }
+        let name = [person["first_name"], person["last_name"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " ")
+        return (String(id), name)
+    }
+
+    private static func usersGet(_ token: String) async -> [String: Any]? {
         var request = URLRequest(url: URL(string: "https://api.vk.ru/method/users.get")!, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -155,11 +187,8 @@ enum VKWebSession {
         request.httpBody = Data("access_token=\(safe)&v=5.199".utf8)
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
-        guard let (data, _) = try? await session.data(for: request),
-              let person = (((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["response"] as? [[String: Any]])?.first,
-              let id = person["id"] as? Int, id > 0 else { return nil }
-        let name = [person["first_name"], person["last_name"]].compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " ")
-        return (String(id), name)
+        guard let (data, _) = try? await session.data(for: request) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
     /// The OAuth chain is walked by hand: the token is in a redirect's address.

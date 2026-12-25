@@ -47,6 +47,8 @@ final class VKAccountStore: ObservableObject {
         var cookies: [VKWebSession.Cookie]?
         var agent: String?
         var name: String?
+        /// A token the service gave without an end date: it serves when the web session is over.
+        var lasting: String?
     }
 
     var expired: Bool { session.map { $0.cookies == nil && $0.expires <= Date() } ?? false }
@@ -74,7 +76,7 @@ final class VKAccountStore: ObservableObject {
         // One device per account, so the service sees the same one after every sign-in.
         let next = Session(token: account.token, expires: Date().addingTimeInterval(VKWebSession.tokenLifetime), user: account.user,
                            deviceID: session?.deviceID ?? UUID().uuidString.lowercased(), cookies: account.cookies, agent: account.agent,
-                           name: account.name)
+                           name: account.name, lasting: account.lasting ?? (session?.user == account.user ? session?.lasting : nil))
         let status = Self.write(next, self.account)
         guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
         session = next
@@ -121,14 +123,30 @@ final class VKAccountStore: ObservableObject {
         guard let current = session else { throw VKError(Self.missing) }
         if let cookies = current.cookies {
             if current.expires > Date().addingTimeInterval(60) { return ["token": current.token, "device_id": current.deviceID] }
-            guard var renewed = await VKWebSession.renew(cookies, agent: current.agent ?? "") else {
-                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+            let renewed = await VKWebSession.renew(cookies, agent: current.agent ?? "")
+            var token = renewed.token, lasting = renewed.lasting ?? current.lasting
+            if token == nil, let spare = lasting {
+                let accepted = await VKWebSession.accepted(spare)
+                if accepted == true { token = spare }
+                // Revoked: only a new sign-in helps.
+                if accepted == false { lasting = nil }
             }
             // Removed, or signed in again, while the service was answering.
-            guard let now = session, now.user == current.user else { throw VKError(Self.missing) }
-            (renewed.user, renewed.name) = (now.user, now.name ?? "")
-            if now.cookies == cookies { try keep(renewed) }
-            return ["token": session?.token ?? renewed.token, "device_id": now.deviceID]
+            guard var now = session, now.user == current.user else { throw VKError(Self.missing) }
+            if now.cookies == cookies {
+                // Kept without a token too: what the service changed in the session replaces the old values for good.
+                (now.cookies, now.lasting) = (renewed.cookies, lasting)
+                if let token { (now.token, now.expires) = (token, Date().addingTimeInterval(VKWebSession.tokenLifetime)) }
+                let status = Self.write(now, account)
+                guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
+                session = now
+            } else if now.expires > Date() {
+                token = now.token
+            }
+            guard let token else {
+                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+            }
+            return ["token": token, "device_id": now.deviceID]
         }
         guard current.expires > Date() else {
             throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
