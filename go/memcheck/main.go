@@ -66,6 +66,7 @@ type sample struct {
 	more       []any          // the server's other inbounds
 	outside    bool           // it lets nobody at the loopback: the address asked for is one of the documentation's
 	text       string         // what is imported when it is no link
+	group      int            // so many of the link behind an auto-select, as an Xray balancer comes in
 }
 
 func must[T any](v T, err error) T {
@@ -190,6 +191,8 @@ func samples(dir, pin string, port int) []sample {
 		{name: "xhttp h2 stream-one", link: base + "&type=xhttp&path=%2Fx&mode=stream-one", xray: vless("xhttp", xh)},
 		{name: "xhttp h3", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
 		{name: "vless grpc", link: base + "&type=grpc&serviceName=g", xray: vless("grpc", map[string]any{"grpcSettings": map[string]any{"serviceName": "g"}}, "h2")},
+		{name: "auto-select 30 raw", link: base, xray: vless("raw", nil), group: 30},
+		{name: "auto-select 30 xhttp", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh), group: 30},
 		{name: "vless ws", link: base + "&type=ws&path=%2Fw", xray: vless("ws", map[string]any{"wsSettings": map[string]any{"path": "/w"}})},
 		{name: "hysteria2", link: fmt.Sprintf("hysteria2://pw@127.0.0.1:%d?sni=a.test&insecure=1", port),
 			box: map[string]any{"type": "hysteria2", "tag": "in", "listen": "127.0.0.1", "listen_port": port,
@@ -483,6 +486,17 @@ func onlyPeer(core map[string]any) {
 }
 
 func (s sample) profile() (rlios.Profile, error) {
+	if s.group > 0 {
+		var members []rlios.Profile
+		for i := range s.group {
+			p, err := rlios.ParseLink(fmt.Sprintf("%s#t%d", s.link, i))
+			if err != nil {
+				return p, err
+			}
+			members = append(members, p)
+		}
+		return rlios.NewGroup("urltest", "t", members)
+	}
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")
 	}

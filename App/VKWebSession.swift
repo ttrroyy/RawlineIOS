@@ -56,7 +56,7 @@ enum VKWebSession {
     /// A fresh sign-in: its token and whose it is; nil when the service does not confirm it.
     static func verify(_ cookies: [Cookie], agent: String) async -> Account? {
         guard var account = await renew(cookies, agent: agent) else { return nil }
-        guard let owner = await owner(account.token) else { return nil }
+        guard let owner = await Self.owner(account.token) else { return nil }
         account.user = owner.id
         account.name = owner.name
         return account

@@ -53,7 +53,7 @@ enum TurnService: String, CaseIterable, Identifiable {
     static func matching(_ text: String) -> [TurnService] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !query.isEmpty else { return [] }
-        if query.contains("/") || query.contains("."), let host = host(query) {
+        if query.contains("/") || query.contains("."), let host = Self.host(query) {
             // Teams' own hosts are parts of the first service's: the more exact one wins.
             return allCases.first { service in service.hosts.contains { host == $0 || host.hasSuffix("." + $0) } }.map { [$0] } ?? []
         }
