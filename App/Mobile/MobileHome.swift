@@ -109,7 +109,6 @@ struct MobileHomeView: View {
                 reveal(store.revealed)
             }
             .onChange(of: store.revealed) { reveal($0) }
-            .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
             .modifier(importSheets)
             .modifier(HomeToolSheet(tool: $tool))
             .sheet(isPresented: $groupMenu, onDismiss: sheetGone) { groupSheet }
@@ -154,8 +153,10 @@ struct MobileHomeView: View {
                     confirmDelete = nil
                 }
             } message: { Text(confirmDelete?.name ?? "") }
-            .overlay(alignment: .bottom) { toast }
         }
+        // On the whole stack, not on this screen in it: they come up on the screens opened from here as well.
+        .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
+        .overlay(alignment: .bottom) { toast }
     }
 
     // MARK: layouts
@@ -508,19 +509,24 @@ struct MobileHomeView: View {
         return FittedSheet {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Маршрутизирующий профиль").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
-                    if providerLocked {
-                        Button { leave { if let routeSubscription { go(.subscription(routeSubscription.id)) } } } label: {
+                    if routeSubscription?.route != nil {
+                        Button {
+                            if SwipeGesture.justSwiped { return }
+                            routeMenu = false
+                            useProviderRoute(true)
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Маршрутизация провайдера").font(.geologica(15, .bold))
-                                Text("Подписка работает по маршрутизации провайдера. Чтобы выбрать профиль Rawline, выключите её в настройках маршрутизации подписки.")
+                                Text("Правила, которые прислала подписка. Чтобы отключить их, выберите другой профиль ниже.")
                                     .font(.geologica(12)).foregroundStyle(palette.muted).multilineTextAlignment(.leading)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16).padding(.vertical, 12)
-                            .glass(MobilePalette.row, tint: palette.accent)
+                            .glass(MobilePalette.row, tint: providerLocked ? palette.accent : nil)
                         }
                         .buttonStyle(PressScale())
                         .foregroundStyle(palette.text)
+                        .accessibilityValue(providerLocked ? Text("Текущий маршрутизирующий профиль") : Text(""))
                         .padding(.bottom, 6)
                     }
                     routeChoice(nil, String(localized: "По умолчанию"))
@@ -547,15 +553,11 @@ struct MobileHomeView: View {
         .overlay(alignment: .bottom) { toast }
     }
 
-    /// One line, bold, the current one lit; while the provider's routing decides, none is current and all are dimmed.
+    /// One line, bold, the current one lit. While the provider's routing decides none is; a tap takes over from it.
     private func routeChoice(_ id: UUID?, _ name: String) -> some View {
         let current = !providerLocked && routes.currentID == id
         return Button {
             if SwipeGesture.justSwiped { return }
-            if providerLocked {
-                store.message = String(localized: "Сейчас действует маршрутизация подписки")
-                return
-            }
             routeMenu = false
             switchRoute(id)
         } label: {
@@ -566,15 +568,34 @@ struct MobileHomeView: View {
         }
         .buttonStyle(PressScale())
         .foregroundStyle(palette.text)
-        .opacity(providerLocked ? 0.45 : 1)
         .accessibilityValue(current ? Text("Текущий маршрутизирующий профиль") : Text(""))
     }
 
     /// RouteQuickSwitch.switchTo: the profile becomes current and a running tunnel reloads with it at once.
     private func switchRoute(_ id: UUID?) {
-        guard routes.currentID != id else { return }
+        let wasProvider = providerLocked
+        guard wasProvider || routes.currentID != id else { return }
         routes.currentID = id
+        if wasProvider { setProviderRoute(false) }
         store.message = String(localized: "Маршрутизирующий профиль: \(routes.currentName)")
+        reloadRoute()
+    }
+
+    /// The routing of the selected server's subscription decides again.
+    private func useProviderRoute(_ on: Bool) {
+        guard on != providerLocked else { return }
+        setProviderRoute(on)
+        store.message = routingText
+        reloadRoute()
+    }
+
+    private func setProviderRoute(_ on: Bool) {
+        guard var sub = routeSubscription else { return }
+        sub.useRoute = on
+        store.updateSubscription(sub)
+    }
+
+    private func reloadRoute() {
         if vpn.isActive, let selected = store.selected, selected.supported {
             Task { await vpn.switchTo(profile: selected, settings: store.settings) }
         }
@@ -1243,7 +1264,7 @@ enum ProtocolLabel {
         let xray = root["xray"] as? [String: Any]
         let carrier = root["carrier"] as? [String: Any] ?? [:]
         let type = profile.type
-        let name = displayType(type, out: out, xray: xray, carrier: carrier)
+        let name = displayType(type, out: out, xray: xray, carrier: carrier, members: root["members"] as? [Any])
         if let xray {
             let stream = xray["streamSettings"] as? [String: Any] ?? [:]
             guard ["vless", "vmess", "trojan"].contains(xray["protocol"] as? String ?? type) else { return name }
@@ -1284,7 +1305,7 @@ enum ProtocolLabel {
     }
 
     /// RawlineMobile's displayType of each outbound class.
-    static func displayType(_ type: String, out: [String: Any], xray: [String: Any]?, carrier: [String: Any]) -> String {
+    static func displayType(_ type: String, out: [String: Any], xray: [String: Any]?, carrier: [String: Any], members: [Any]? = nil) -> String {
         func str(_ v: Any?) -> String { (v as? String) ?? "" }
         switch type {
         case "vless": return xray != nil ? "VLESS (Xray)" : "VLESS"
@@ -1297,7 +1318,9 @@ enum ProtocolLabel {
         case "awg": return "AWG"
         case "naive": return "Naive"
         case "chain": return "Chain Proxy"
-        case "urltest": return "Auto Selector"
+        case "urltest":
+            let servers = (members ?? []).count
+            return servers > 0 ? String(localized: "Автовыбор · серверов: \(servers)") : "Auto Selector"
         case "qwdtt":
             let wdtt = carrier["wdtt_link"] as? Bool ?? false
             return (wdtt ? "WDTT" : "qWDTT") + (str(carrier["mode"]) == "wg" ? " (WG)" : " (RAW)")

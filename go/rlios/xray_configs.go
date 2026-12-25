@@ -1,13 +1,59 @@
 package rlios
 
 // Whole Xray configs, one object or a list of them with "remarks": what panels give Happ and other Xray clients.
-// Each becomes its servers, those of a balancer one by one (RawlineMobile's XrayBalancers.split); a server that
-// dials through another of the config is a chain of the two. The config's own routing and DNS are not taken.
+// One with a balancer becomes an auto-select group of the balancer's servers, one row in the list, or its servers one by
+// one when the user asks for that (RawlineMobile's sub_split_xray_balancers); others become their servers. A server
+// that dials through another of the config is a chain of the two. The config's own routing and DNS are not taken.
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
+
+var splitBalancers atomic.Bool
+
+// SetSplitBalancers: configs with a balancer are imported as separate servers from now on.
+func SetSplitBalancers(on bool) { splitBalancers.Store(on) }
+
+// mainBalancer is the balancer most of the traffic goes to: that of the last rule without conditions, else of the last
+// rule with one, else the first.
+func mainBalancer(cfg map[string]any) map[string]any {
+	routing, _ := cfg["routing"].(map[string]any)
+	list, _ := routing["balancers"].([]any)
+	byTag := map[string]map[string]any{}
+	var main map[string]any
+	for _, item := range list {
+		if b, ok := item.(map[string]any); ok {
+			byTag[str(b["tag"])] = b
+			if main == nil {
+				main = b
+			}
+		}
+	}
+	rules, _ := routing["rules"].([]any)
+	whole := false
+	for _, item := range rules {
+		rule, _ := item.(map[string]any)
+		b := byTag[str(rule["balancerTag"])]
+		if b == nil {
+			continue
+		}
+		plain := true
+		for k := range rule {
+			switch k {
+			case "type", "balancerTag", "outboundTag", "ruleTag", "network", "inboundTag":
+			default:
+				plain = false
+			}
+		}
+		if plain || !whole {
+			main, whole = b, whole || plain
+		}
+	}
+	return main
+}
 
 func xrayDialer(out map[string]any) string {
 	stream, _ := out["streamSettings"].(map[string]any)
@@ -94,7 +140,33 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 			return frontHop{profile: server(tag, hop), next: xrayDialer(hop)}, xrayProxyProtocols[protocol] && tag != str(out["tag"])
 		}))
 	}
-	return profiles, ok
+	balancer := mainBalancer(cfg)
+	if balancer == nil || splitBalancers.Load() {
+		return profiles, ok
+	}
+	var selectors []string
+	list, _ = balancer["selector"].([]any)
+	for _, item := range list {
+		selectors = append(selectors, str(item))
+	}
+	var members []Profile
+	for i, out := range shown {
+		tag := str(out["tag"])
+		if slices.ContainsFunc(selectors, func(s string) bool { return strings.HasPrefix(tag, s) }) {
+			profiles[i].Name = firstNonEmpty(tag, profiles[i].Name)
+			members = append(members, profiles[i])
+		}
+	}
+	name := firstNonEmpty(remarks, str(balancer["tag"]))
+	members = slices.DeleteFunc(members, func(p Profile) bool { return !p.Supported })
+	switch len(members) {
+	case 0:
+		return profiles, ok
+	case 1:
+		members[0].Name = name
+		return members, ok
+	}
+	return []Profile{{Name: name, Type: "urltest", Members: members, Supported: true, Note: "Xray"}}, ok
 }
 
 // flatXray is the outbound with its server named directly in "settings": Xray removed the nested vnext and servers

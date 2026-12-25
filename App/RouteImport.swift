@@ -69,6 +69,12 @@ final class RouteImports: ObservableObject {
     /// Text the user pasted, scanned or opened: shown first, with what was left out of it.
     func open(_ text: String) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The menu or the window it was asked from is still closing, and a sheet asked for meanwhile never opens.
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        guard !text.isEmpty else {
+            ProfileStore.shared.message = String(localized: "Буфер обмена пуст")
+            return
+        }
         do {
             if let url = URL(string: text), url.scheme?.lowercased() == "https", !text.contains("\n") {
                 let fetched = try await Self.fetch(text)

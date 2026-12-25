@@ -149,6 +149,7 @@ final class ProfileStore: ObservableObject {
             return
         }
         var error: NSError?
+        RliosSetSplitBalancers(settings.splitBalancers)
         let output = RliosParseLinks(text, &error)
         if let error {
             message = error.localizedDescription
@@ -279,6 +280,7 @@ final class ProfileStore: ObservableObject {
             let route = RliosParseProviderRouteJSON(routing, text, &routeError)
             // Its servers so far: a certificate check the user keeps on stays on.
             let before = db.profiles.filter { $0.group == sub.id.uuidString }.map(\.json).joined(separator: ",")
+            RliosSetSplitBalancers(settings.splitBalancers)
             var output = RliosParseSubscription(text, "[" + before + "]", &error)
             if let error { throw error }
             if sub.ignoreFilters != true, !(sub.include ?? "").isEmpty || !(sub.exclude ?? "").isEmpty {
@@ -319,6 +321,15 @@ final class ProfileStore: ObservableObject {
             for i in unmatched {
                 if let ids = byName[fresh[i].type + "\n" + fresh[i].name], ids.count == 1, reused.insert(ids[0]).inserted { fresh[i].id = ids[0] }
             }
+            // A balancer's servers became one that chooses by itself, or the other way round: the selection follows.
+            if let selected = sent.first(where: { $0.id == db.selected }), !reused.contains(selected.id),
+               let i = fresh.firstIndex(where: { new in
+                   new.type == "urltest" && selected.name.hasPrefix(new.name + " · ")
+                       || selected.type == "urltest" && new.name.hasPrefix(selected.name + " · ")
+               }), !reused.contains(fresh[i].id) {
+                fresh[i].id = selected.id
+                reused.insert(selected.id)
+            }
             // A relay's server keeps its device id and the settings chosen on this device (rlios.KeepRelaySettings).
             // One whose link and name have both changed is still known by its address.
             var previous: [UUID: StoredProfile] = [:]
@@ -349,6 +360,7 @@ final class ProfileStore: ObservableObject {
                 }
             }
             persist()
+            Self.fetchProviderGeo(route)
             let count = fresh.count, filtered = await applyCountries(sub.id)
             switch filtered {
             case .some(0): message = String(localized: "\(sub.name): \(count) серверов")
@@ -363,6 +375,17 @@ final class ProfileStore: ObservableObject {
                 persist()
             }
             message = "\(sub.name): \(error.localizedDescription)"
+        }
+    }
+
+    /// The lists a provider's routing takes from its own geo files, in the background: the tunnel reads them from its
+    /// next start on, until then it takes the public ones of the same names.
+    nonisolated static func fetchProviderGeo(_ route: String) {
+        guard !route.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            var error: NSError?
+            RliosFetchProviderGeo(route, &error)
+            if let error { NSLog("provider geo: %@", error.localizedDescription) }
         }
     }
 

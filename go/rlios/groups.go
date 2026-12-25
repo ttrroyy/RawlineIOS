@@ -185,7 +185,7 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 	}
 	var tags []string
 	for i, m := range p.Members {
-		if len(m.Members) > 0 {
+		if len(m.Members) > 0 && m.Type != "chain" { // a balancer's server may dial through another
 			return errors.New("groups cannot be nested")
 		}
 		t := tag + "-" + strconv.Itoa(i)
@@ -201,6 +201,42 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 80, "idle_timeout": "30m",
 	})
 	return nil
+}
+
+// spreadGroups takes auto-select profiles apart for a ping test: a fresh group has measured nothing yet and answers with
+// its first server, dead or not. owner[i] is the profile the i-th server to test belongs to.
+func spreadGroups(profiles []Profile) (servers []Profile, owner []int) {
+	for i, p := range profiles {
+		if p.Type != "urltest" || len(p.Members) == 0 {
+			servers, owner = append(servers, p), append(owner, i)
+			continue
+		}
+		for _, m := range p.Members {
+			servers, owner = append(servers, m), append(owner, i)
+		}
+	}
+	return servers, owner
+}
+
+// groupResults brings the servers' results back to their profiles: the best so far as it lands, a failure when every
+// server of the profile has failed. Calls are the caller's to serialize.
+func groupResults(owner []int, report func(index int, latency int32, err string)) func(int, int32, string) {
+	left, best := map[int]int{}, map[int]int32{}
+	for _, i := range owner {
+		left[i]++
+	}
+	return func(server int, latency int32, err string) {
+		i := owner[server]
+		left[i]--
+		was, any := best[i]
+		switch {
+		case err == "" && latency >= 0 && (!any || latency < was):
+			best[i] = latency
+			report(i, latency, "")
+		case left[i] == 0 && !any && (err != "" || latency < 0):
+			report(i, -1, firstNonEmpty(err, "no answer"))
+		}
+	}
 }
 
 // xray returns the Xray config for the collected bridges, nil when there are none.

@@ -26,6 +26,9 @@ type ProviderRoute struct {
 	DefaultBlock bool        `json:"default_block,omitempty"`
 	Rules        []RouteRule `json:"rules"`
 	Dropped      int         `json:"dropped,omitempty"`
+	// Where the provider keeps the lists its categories come from (provider_geo.go).
+	GeoIPURL   string `json:"geoip_url,omitempty"`
+	GeoSiteURL string `json:"geosite_url,omitempty"`
 }
 
 // RouteRule sends what matches to "direct", "proxy" or "block".
@@ -193,6 +196,12 @@ func ParseProviderRoute(value string) (*ProviderRoute, error) {
 			route.GlobalProxy = x
 		case string:
 			route.GlobalProxy = !strings.EqualFold(strings.TrimSpace(x), "false")
+		}
+	}
+	for key, to := range map[string]*string{"Geoipurl": &route.GeoIPURL, "Geositeurl": &route.GeoSiteURL} {
+		v, _ := happValue(obj, key)
+		if u, err := url.Parse(strings.TrimSpace(str(v))); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			*to = u.String()
 		}
 	}
 	var order []string
@@ -385,7 +394,10 @@ func providerRouteRules(route *ProviderRoute, have map[string]bool, mirror int) 
 			if have[tag] {
 				continue
 			}
-			rs, err := geoRuleSet(tag, mirror)
+			rs, err := providerGeoSet(route, tag), error(nil)
+			if rs == nil {
+				rs, err = geoRuleSet(tag, mirror)
+			}
 			if err != nil {
 				return nil, nil, err
 			}

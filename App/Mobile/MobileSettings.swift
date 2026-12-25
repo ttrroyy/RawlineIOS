@@ -209,6 +209,11 @@ struct SubscriptionSettingsView: View {
                 Text("Период обновления, свой User-Agent и тайм-аут можно задать и в настройках каждой подписки: они важнее общих.")
             }.mobileRow()
             Section {
+                Toggle("Разбивать балансировщики Xray на серверы", isOn: $store.settings.splitBalancers)
+            } footer: {
+                Text("Конфиг «авто» с балансировщиком Xray добавится отдельными серверами. Иначе это один сервер, который сам выбирает самый быстрый. Действует со следующего обновления подписки.")
+            }.mobileRow()
+            Section {
                 Toggle("Отправлять HWID устройства", isOn: $store.settings.subscriptionHWID)
             } footer: {
                 Text("Некоторые провайдеры ограничивают число устройств и требуют заголовки x-hwid, x-device-os, x-ver-os, x-device-model. HWID — идентификатор приложения на этом iPhone.")

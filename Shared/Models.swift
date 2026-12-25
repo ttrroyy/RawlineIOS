@@ -249,6 +249,8 @@ struct VPNSettings: Codable, Equatable {
     var connectOnOpen = false
     var userAgent = ""
     var subscriptionTimeout = 30
+    /// A config with an Xray balancer is imported as separate servers instead of one that chooses by itself.
+    var splitBalancers = false
     /// Remote route profiles are fetched again this often; 0 only by hand.
     var routeUpdateHours = 24
     /// Everything leaves through this WARP profile, itself reached through the selected server (rlios.Settings.Warp,
@@ -273,6 +275,7 @@ struct VPNSettings: Codable, Equatable {
         case ntp, ntpServer = "ntp_server"
         case testURL = "test_url", testTimeout = "test_timeout", updateOnOpen = "update_on_open", pingOnOpen = "ping_on_open"
         case connectOnOpen = "connect_on_open", userAgent = "user_agent", subscriptionTimeout = "subscription_timeout"
+        case splitBalancers = "sub_split_xray_balancers"
         case routeUpdateHours = "route_update_hours"
         case warpAll = "warp_all", warpProfile = "warp_profile", killSwitch = "kill_switch", bundledRuleSets = "bundled_rule_sets"
     }
@@ -319,6 +322,7 @@ struct VPNSettings: Codable, Equatable {
         connectOnOpen = try c.decodeIfPresent(Bool.self, forKey: .connectOnOpen) ?? false
         userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? ""
         subscriptionTimeout = try c.decodeIfPresent(Int.self, forKey: .subscriptionTimeout) ?? d.subscriptionTimeout
+        splitBalancers = try c.decodeIfPresent(Bool.self, forKey: .splitBalancers) ?? false
         routeUpdateHours = try c.decodeIfPresent(Int.self, forKey: .routeUpdateHours) ?? d.routeUpdateHours
         warpAll = try c.decodeIfPresent(Bool.self, forKey: .warpAll) ?? false
         warpProfile = try? c.decodeIfPresent(UUID.self, forKey: .warpProfile)

@@ -44,6 +44,7 @@ func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callba
 	if timeoutMs <= 0 {
 		timeoutMs = 5000
 	}
+	profiles, owner := spreadGroups(profiles)
 	var plain, native []int
 	for i, p := range profiles {
 		if needsCarrier(p) {
@@ -54,10 +55,11 @@ func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callba
 	}
 	generation := urlTestGeneration.Load()
 	var mu sync.Mutex
+	results := groupResults(owner, func(index int, latency int32, err string) { callback.OnResult(int32(index), latency, err) })
 	report := func(index int, latency int32, err string) {
 		mu.Lock()
 		defer mu.Unlock()
-		callback.OnResult(int32(index), latency, err)
+		results(index, latency, err)
 	}
 	go func() {
 		var wg sync.WaitGroup
@@ -202,6 +204,19 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 		if err := mobile.StartURLTest(nil, nil, request, adapter); err != nil {
 			if stop != nil {
 				stop()
+			}
+			// One server the core refuses must not make all the others unreachable: the halves go on their own.
+			var rest []int
+			for j, i := range indices {
+				if _, skip := skipped[j]; !skip {
+					rest = append(rest, i)
+				}
+			}
+			if !native && len(rest) > 1 {
+				for _, half := range [][]int{rest[:len(rest)/2], rest[len(rest)/2:]} {
+					runURLGroup(profiles, half, settings, native, testURL, timeoutMs, concurrency, generation, report)
+				}
+				return
 			}
 			fail(err)
 			return

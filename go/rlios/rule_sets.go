@@ -69,22 +69,59 @@ func MirrorLink(link string, mirror int) string { return mirrorLink(link, mirror
 const (
 	adblockTag = "rawline-adblocksingbox"
 	adblockURL = "https://raw.githubusercontent.com/217heidai/adblockfilters/dist/adblocksingbox.srs"
-	// What a list that has never been downloaded starts as, relative to the core's base path.
+	// What a list that has never been downloaded starts as, in the core's base path (placeRuleSets).
 	emptyRuleSetBinary = "empty-rule-set.srs"
 	emptyRuleSetSource = "empty-rule-set.json"
 )
 
-// writeEmptyRuleSets puts the empty lists where remoteRuleSet's initial_path looks for them.
-func writeEmptyRuleSets(dir string) error {
+func emptyRuleSet() []byte {
 	var binary bytes.Buffer
 	binary.WriteString("SRS\x01") // sing-box common/srs: the magic, version 1, then deflated: no rules
 	w := zlib.NewWriter(&binary)
 	w.Write([]byte{0})
 	w.Close()
-	if err := os.WriteFile(filepath.Join(dir, emptyRuleSetBinary), binary.Bytes(), 0o644); err != nil {
+	return binary.Bytes()
+}
+
+// writeEmptyRuleSets puts the empty lists where remoteRuleSet's initial_path looks for them.
+func writeEmptyRuleSets(dir string) error {
+	if err := os.WriteFile(filepath.Join(dir, emptyRuleSetBinary), emptyRuleSet(), 0o644); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, emptyRuleSetSource), []byte(`{"version":1,"rules":[]}`), 0o644)
+}
+
+// placeRuleSets makes the lists' own files absolute: they lie in the base path, and the core looks for a relative
+// name in its working path, where there are none. Every list then had to be downloaded before the connection, and
+// one the provider or the mirror did not have (404) stopped it. A provider's list whose file is gone (local) becomes
+// an empty one for the same reason.
+func placeRuleSets(core map[string]any, dir string) {
+	route, _ := core["route"].(map[string]any)
+	list, _ := route["rule_set"].([]any)
+	if dir == "" {
+		return
+	}
+	for _, item := range list {
+		rs, _ := item.(map[string]any)
+		for _, key := range []string{"initial_path", "path"} {
+			name := str(rs[key])
+			if name == "" || filepath.IsAbs(name) {
+				continue
+			}
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if _, err := os.Stat(path); err != nil {
+				empty := emptyRuleSetBinary
+				if rs["format"] == "source" {
+					empty = emptyRuleSetSource
+				}
+				path = filepath.Join(dir, empty)
+				if _, err := os.Stat(path); err != nil {
+					_ = writeEmptyRuleSets(dir) // the app checks a config before any tunnel has run
+				}
+			}
+			rs[key] = path
+		}
+	}
 }
 
 // bundledRuleSetDir is where the app copies the lists it was built with (scripts/fetch_rulesets.sh), under the core's
@@ -96,7 +133,7 @@ const bundledRuleSetDir = "rule-sets"
 func startFromBundled(ruleSets []any, bundled []string) {
 	for _, item := range ruleSets {
 		rs := item.(map[string]any)
-		if tag := str(rs["tag"]); rs["format"] == "binary" && slices.Contains(bundled, tag) {
+		if tag := str(rs["tag"]); rs["type"] == "remote" && rs["format"] == "binary" && slices.Contains(bundled, tag) {
 			rs["initial_path"] = bundledRuleSetDir + "/" + tag + ".srs"
 		}
 	}

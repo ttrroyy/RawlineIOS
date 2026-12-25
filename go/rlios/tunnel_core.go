@@ -170,6 +170,7 @@ func startOptions(runConfig string) (*mobile.StartOptions, []CarrierSpec, error)
 		options.XrayLazyStart = true
 		options.XrayIdleSeconds = xrayIdleSeconds
 	}
+	placeRuleSets(run.Core, dataDir)
 	core, err := json.Marshal(run.Core)
 	if err != nil {
 		return nil, nil, err

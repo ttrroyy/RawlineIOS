@@ -15,6 +15,19 @@ func TestXrayConfigList(t *testing.T) {
 	{"remarks":"Auto","outbounds":[` + server("p1", "b.example", "") + "," + server("p2", "c.example", `,"sockopt":{"dialerProxy":"hop"}`) + "," + server("hop", "d.example", "") + `],"routing":{"balancers":[{"tag":"b","selector":["p"]}]}},
 	{"remarks":"empty","outbounds":[{"protocol":"freedom"}]}]`
 	profiles, err := parseJSON(text)
+	if err != nil || len(profiles) != 2 {
+		t.Fatal(err, len(profiles))
+	}
+	if profiles[1].Type != "urltest" || profiles[1].Name != "Auto" || len(profiles[1].Members) != 2 || profiles[1].Members[1].Type != "chain" {
+		t.Fatalf("%+v", profiles[1])
+	}
+	run, err := BuildConfig(profiles[1], DefaultSettings())
+	if core, _ := json.Marshal(run.Core); err != nil || !strings.Contains(string(core), `"type":"urltest"`) || !strings.Contains(fmt.Sprint(run.Xray), "dialerProxy:proxy-1-hop0") {
+		t.Fatal(err, run)
+	}
+	SetSplitBalancers(true)
+	defer SetSplitBalancers(false)
+	profiles, err = parseJSON(text)
 	if err != nil || len(profiles) != 3 {
 		t.Fatal(err, len(profiles))
 	}

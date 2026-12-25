@@ -458,6 +458,7 @@ final class VPNController: ObservableObject {
            sub.useRoute != false, let route = sub.route,
            let routeObject = try? JSONSerialization.jsonObject(with: Data(route.utf8)) {
             dict["provider_route"] = routeObject
+            ProfileStore.fetchProviderGeo(route)
         } else if var current = RouteProfileStore.shared.current {
             var servers: [String: Any] = [:]
             for i in current.rules.indices {
