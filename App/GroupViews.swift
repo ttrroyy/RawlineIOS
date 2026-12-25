@@ -2,6 +2,19 @@ import AVFoundation
 import RawlineCore
 import SwiftUI
 
+/// RawlineMobile's switch of the auto-selector, with its words.
+struct StallCheckSection: View {
+    @Binding var on: Bool
+
+    var body: some View {
+        Section {
+            Toggle("Отсеивать зависающие серверы", isOn: $on)
+        } footer: {
+            Text("Некоторые сети пропускают от сервера только первые килобайты, а потом соединение замирает, и проверка задержки этого не видит. Включено: автовыбор ещё загружает до 32 КБ через профили, которые может использовать, по одному, и откладывает зависшие: на 5 минут, затем на 30 минут, затем на 3 часа. Рабочий профиль проверяется снова примерно раз в 5 минут. Это тратит немного трафика.")
+        }.mobileRow()
+    }
+}
+
 /// Builds a chain (servers in order, traffic enters the first) or an auto-select group (the core
 /// keeps the fastest member) out of stored servers.
 struct GroupBuilderView: View {
@@ -11,6 +24,7 @@ struct GroupBuilderView: View {
     @State private var name = ""
     @State private var picked: [UUID] = []
     @State private var error: String?
+    @State private var stallCheck = false
 
     private var candidates: [StoredProfile] {
         store.db.profiles.filter { $0.supported && !$0.isGroup }
@@ -31,6 +45,7 @@ struct GroupBuilderView: View {
                          ? "Трафик идёт через серверы по порядку: первый — вход, последний — выход. Профиль Xray может быть только первым."
                          : "Ядро раз в 5 минут (пока туннель используется) проверяет серверы и выбирает самый быстрый.")
                 }
+                if kind == "urltest" { StallCheckSection(on: $stallCheck) }
                 if !picked.isEmpty {
                     Section(kind == "chain" ? "Порядок" : "Выбрано") {
                         ForEach(Array(picked.enumerated()), id: \.element) { index, id in
@@ -82,7 +97,7 @@ struct GroupBuilderView: View {
             return
         }
         do {
-            try store.saveEdited(profileJSON: json, replacing: nil)
+            try store.saveEdited(profileJSON: kind == "urltest" ? StoredProfile.groupJSON(json, stallCheck: stallCheck) : json, replacing: nil)
             dismiss()
         } catch {
             self.error = error.localizedDescription

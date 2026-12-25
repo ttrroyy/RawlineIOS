@@ -369,6 +369,12 @@ final class VPNController: ObservableObject {
         return text == "ok" ? nil : text
     }
 
+    /// What the auto-select group's own selector says of its servers, by tag; empty for a plain one.
+    func autoSelectStates() async -> [String: String] {
+        guard let data = await message("auto-select") else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: String]) ?? [:]
+    }
+
     private func message(_ text: String) async -> Data? {
         guard status == .connected || status == .connecting || status == .reasserting,
               let session = manager?.connection as? NETunnelProviderSession else { return nil }

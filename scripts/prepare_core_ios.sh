@@ -73,7 +73,7 @@ test "$(git -C "$FT_SRC" rev-parse HEAD)" = "$FREETURN"
 # (fetch_upstream is defined above, with qWDTT).
 # MRTT's go_client takes Rawline's own launch from script/prepare_mrtt.py of the Rawline commit
 # RawlineMobile's scripts/build_mrtt.sh pins.
-fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 7c2439cb2570c0e57370fce8e6ff51f5097a7bab
+fetch_upstream "$RAWLINE/.rlios-src/rawline-mrtt" https://github.com/ttrroyy/Rawline.git 3a5f2eb4c22371db49e42b6c697c376e840da0a0
 export RLIOS_MRTT_RAWLINE="$RAWLINE/.rlios-src/rawline-mrtt"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"

@@ -17,6 +17,21 @@ struct StoredProfile: Codable, Identifiable, Hashable {
 
     var isGroup: Bool { type == "chain" || type == "urltest" }
 
+    /// An auto-select group that also sets freezing servers aside (rlios.Profile.StallCheck).
+    var stallCheck: Bool {
+        guard type == "urltest", let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return false }
+        return object["stall_check"] as? Bool ?? false
+    }
+
+    /// The group's JSON with another name or stall check.
+    static func groupJSON(_ json: String, name: String? = nil, stallCheck: Bool) -> String {
+        guard var object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return json }
+        if let name, !name.isEmpty { object["name"] = name }
+        if stallCheck { object["stall_check"] = true } else { object.removeValue(forKey: "stall_check") }
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return json }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// Builds profiles from the JSON array RliosParseLinks returns.
     static func fromParserOutput(_ output: String, group: String?) -> [StoredProfile] {
         guard let data = output.data(using: .utf8),

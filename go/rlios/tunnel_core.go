@@ -471,6 +471,25 @@ func CheckRunConfig(runConfig string) error {
 	return nil
 }
 
+// AutoSelectStates are the states of the auto-select group's servers by tag ("ok", "dead", "stalled"...), "{}" when the
+// group is a plain urltest one: only the core's own selector has them.
+func (t *Tunnel) AutoSelectStates() string {
+	t.access.Lock()
+	instance := t.instance
+	t.access.Unlock()
+	states := map[string]string{}
+	if instance != nil {
+		for groups := instance.QueryAutoSelectors(); groups.HasNext(); {
+			for members := groups.Next().Members(); members.HasNext(); {
+				member := members.Next()
+				states[member.Tag] = member.State
+			}
+		}
+	}
+	b, _ := json.Marshal(states)
+	return string(b)
+}
+
 // MemoryStatus is a JSON snapshot for the app ({"footprint":..,"heap":..,"limit":..} in bytes):
 // footprint is what jetsam counts against the extension.
 func (t *Tunnel) MemoryStatus() string {

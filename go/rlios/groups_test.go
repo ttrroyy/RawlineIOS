@@ -1,6 +1,9 @@
 package rlios
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestChainAndURLTest(t *testing.T) {
 	a := mustParse(t, "vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=xhttp&security=tls&sni=x.example.com&path=%2Fx#xh")
@@ -47,6 +50,19 @@ func TestChainAndURLTest(t *testing.T) {
 	group := outs[3].(map[string]any)
 	if group["type"] != "urltest" || group["tag"] != "proxy" || len(group["outbounds"].([]string)) != 3 {
 		t.Fatalf("urltest %v", group)
+	}
+	// The stall check needs the core's own selector and survives storing.
+	auto.StallCheck = true
+	stored, _ := json.Marshal(auto)
+	auto = Profile{}
+	_ = json.Unmarshal(stored, &auto)
+	run, err = BuildConfig(auto, DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group = run.Core["outbounds"].([]any)[3].(map[string]any)
+	if group["type"] != "auto-selector" || group["stall_check"] != true || group["idle_timeout"] != nil {
+		t.Fatalf("stall check %v", group)
 	}
 	if _, err := NewGroup("urltest", "", []Profile{auto}); err == nil {
 		t.Fatal("nested group accepted")

@@ -31,6 +31,8 @@ type Profile struct {
 	// Members of a group profile: Type "chain" (traffic enters Members[0] first, leaves the last)
 	// or "urltest" (the core picks the fastest member). See groups.go.
 	Members []Profile `json:"members,omitempty"`
+	// StallCheck: the "urltest" group also sets servers aside that freeze after their first kilobytes (Rawline's key).
+	StallCheck bool `json:"stall_check,omitempty"`
 	// Carrier is a native transport's bridge config (Type names the transport); see carrier.go.
 	Carrier map[string]any `json:"carrier,omitempty"`
 

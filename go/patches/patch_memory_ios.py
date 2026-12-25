@@ -401,7 +401,8 @@ def tun_stack(core: Path):
     # The checks on a computer (go/memcheck) are about the phone's sizes.
     replace(package / "stack_go_profile_default.go", "= BufferProfileFull", "= BufferProfileCompact")
     replace(package / "stack_go.go", "\treturn stack, nil\n}\n\nfunc (s *Go) Start() error {",
-            "\tif !isMemoryTun || MeasureLocal {\n\t\tstack.profile = goLocalProfile\n\t}\n\treturn stack, nil\n}\n\n"
+            "\tswitch options.Tun.(type) {\n\tcase *MemoryTun, *FrameTun:\n\t\tif MeasureLocal {\n\t\t\tstack.profile = goLocalProfile\n\t\t}\n"
+            "\tdefault:\n\t\tstack.profile = goLocalProfile\n\t}\n\treturn stack, nil\n}\n\n"
             "// MeasureLocal gives a WireGuard stack the TUN's sizes: go/memcheck has no TUN and uses one in its place.\n"
             "var MeasureLocal bool\n\nfunc (s *Go) Start() error {")
 

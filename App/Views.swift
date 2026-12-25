@@ -323,6 +323,7 @@ struct ProfileEditorView: View {
     @State private var loaded = (name: "", text: "")
     /// A native transport: its carrier settings are edited, not an outbound.
     @State private var native = false
+    @State private var stallCheck = false
     @State private var error: String?
     @State private var editingJSON = false
     @State private var askSave = false
@@ -349,13 +350,15 @@ struct ProfileEditorView: View {
                         .buttonStyle(.plain)
                     }
                 }.mobileRow()
-                if let object = ProfileFormFields.object(text), NativeForms.kind(of: object, native: native) != nil {
+                if isAutoSelect {
+                    StallCheckSection(on: $stallCheck)
+                } else if let object = ProfileFormFields.object(text), NativeForms.kind(of: object, native: native) != nil {
                     NativeTransportFields(text: $text, native: native)
                 } else {
                     ProfileFormFields(text: $text)
                 }
                 if let original, TurnChoice.takes(original) { TurnAccountSection(profile: original) }
-                if !hasForm {
+                if !hasForm && !isAutoSelect {
                     Section {
                         JSONTextEditor(text: $text)
                     } header: {
@@ -410,7 +413,10 @@ struct ProfileEditorView: View {
         }
     }
 
-    private var dirty: Bool { name != loaded.name || text != loaded.text }
+    /// Its servers are not edited here, only its name and the check.
+    private var isAutoSelect: Bool { original?.type == "urltest" }
+
+    private var dirty: Bool { name != loaded.name || text != loaded.text || isAutoSelect && stallCheck != original?.stallCheck }
 
     private func leave() {
         if dirty { askSave = true } else { dismiss() }
@@ -418,6 +424,11 @@ struct ProfileEditorView: View {
 
     private func load() {
         name = original?.name ?? ""
+        if let original, isAutoSelect {
+            stallCheck = original.stallCheck
+            loaded = (name, text)
+            return
+        }
         var err: NSError?
         if let original, original.native || original.json.contains("\"carrier\"") {
             let carrier = RliosCarrierEditable(original.json, &err)
@@ -437,7 +448,9 @@ struct ProfileEditorView: View {
     private func save() {
         var err: NSError?
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        let json = native
+        let json = isAutoSelect
+            ? StoredProfile.groupJSON(original?.json ?? "{}", name: trimmed, stallCheck: stallCheck)
+            : native
             ? RliosProfileWithCarrier(original?.json ?? "{}", trimmed, text, &err)
             : RliosProfileFromEditor(trimmed, text, &err)
         if let err {

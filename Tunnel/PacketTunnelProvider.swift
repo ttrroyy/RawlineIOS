@@ -135,6 +135,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         switch message {
         case "memory":
             completionHandler?(tunnel.map { Data($0.memoryStatus().utf8) })
+        case "auto-select":
+            completionHandler?(tunnel.map { Data($0.autoSelectStates().utf8) })
         case "transport":
             // The native transports' stage, workers and restarts (rlios TransportStatus).
             completionHandler?(tunnel.map { Data($0.transportStatus().utf8) })

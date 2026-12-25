@@ -347,6 +347,11 @@ final class ProfileStore: ObservableObject {
                 }
                 if let old { fresh[i].json = RliosKeepRelaySettings(fresh[i].json, old.json) }
             }
+            // An auto-select group keeps the check for freezing servers switched on here.
+            let checked = Set(sent.filter(\.stallCheck).map(\.id))
+            for i in fresh.indices where fresh[i].type == "urltest" && checked.contains(fresh[i].id) {
+                fresh[i].json = StoredProfile.groupJSON(fresh[i].json, stallCheck: true)
+            }
             db.profiles.removeAll { $0.group == sub.id.uuidString }
             db.profiles.append(contentsOf: fresh + own)
             // The selected server, its id kept, stays selected when the provider still lists it.

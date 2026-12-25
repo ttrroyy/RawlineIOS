@@ -373,6 +373,11 @@ func main() {
 			return rlios.NewGroup("chain", "", []rlios.Profile{parsed[2], parsed[5], parsed[6]})
 		},
 		"urltest": func() (rlios.Profile, error) { return rlios.NewGroup("urltest", "", parsed) },
+		"urltest with the stall check": func() (rlios.Profile, error) {
+			p, err := rlios.NewGroup("urltest", "", parsed)
+			p.StallCheck = true
+			return p, err
+		},
 		"qwdtt": func() (rlios.Profile, error) {
 			rlios.RegisterCarrier("qwdtt", func() rlios.Carrier { return linkedCarrier{} })
 			rlios.RegisterCarrier("sstp", func() rlios.Carrier { return linkedCarrier{} })

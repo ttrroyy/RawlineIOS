@@ -2170,6 +2170,46 @@
           }
         }
       }
+    },
+    "Отсеивать зависающие серверы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop servers that stall"
+          }
+        }
+      }
+    },
+    "Зависает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stalls"
+          }
+        }
+      }
+    },
+    "завис при загрузке данных, проверим позже": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "froze while loading data, will be checked again later"
+          }
+        }
+      }
+    },
+    "Некоторые сети пропускают от сервера только первые килобайты, а потом соединение замирает, и проверка задержки этого не видит. Включено: автовыбор ещё загружает до 32 КБ через профили, которые может использовать, по одному, и откладывает зависшие: на 5 минут, затем на 30 минут, затем на 3 часа. Рабочий профиль проверяется снова примерно раз в 5 минут. Это тратит немного трафика.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some networks let a server send only its first kilobytes and then freeze the connection, which a latency check does not notice. On: the selector also loads up to 32 KB through the profiles it may use, one at a time, and sets aside those that freeze: for 5 minutes, then 30 minutes, then 3 hours. The profile in use is checked again about every 5 minutes. This takes a little traffic."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

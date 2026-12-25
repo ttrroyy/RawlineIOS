@@ -715,7 +715,7 @@ struct MobileHomeView: View {
     }
 
     @ViewBuilder private func profileMenu(_ profile: StoredProfile) -> some View {
-        Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.isGroup)
+        Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.type == "chain")
         Button { leave { store.ipTest(profile) } } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
         Button { leave { store.test(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
         if WarpProfiles.isWarp(profile) {

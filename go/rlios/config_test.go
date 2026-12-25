@@ -88,7 +88,15 @@ func TestCoreTakesOldEndpointSettings(t *testing.T) {
 		`{"type":"masque-client","tag":"b","server":"m.example.com","server_port":443,"disable_capsule_context_id":true,"tls":{"enabled":true}}`:                    `"disable_capsule_context_id":true`,
 		`{"type":"wireguard","tag":"c","address":["10.0.0.2/32"],"private_key":"K","peers":[{"address":"1.2.3.4","port":51820,"public_key":"P","allowed_ips":[]}]}`: `"allowed_ips":["0.0.0.0/0","::/0"]`,
 	} {
-		b, _ := json.Marshal(buildFor(t, text, Settings{})["endpoints"])
+		list, err := ParseText(text)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("%v %v", list, err)
+		}
+		run, err := BuildConfig(list[0], Settings{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(run.Core["endpoints"])
 		if !strings.Contains(string(b), want) || strings.Contains(string(b), "capsule_include_context_id") {
 			t.Fatalf("%s", b)
 		}

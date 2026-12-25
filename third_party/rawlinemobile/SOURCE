@@ -1,4 +1,4 @@
-Copied from https://github.com/ttrroyy/RawlineMobile at 0d752a67d29466f5b74020df23fd888d1366864c (GPL-3.0):
+Copied from https://github.com/ttrroyy/RawlineMobile at b04e6f1a70e8d09086f660ce2b6c6b63aa8a5479 (GPL-3.0):
 scripts/patch_mobile_{obfs,socks,xray_socks,trusttunnel,warp}.py, core-patches/ without carrier-socks,
 and carriers/ without aivpn (Rust) and qwdtt (taken from Rawline qwdtt/ at the core pin).
 The same core patches the Android RawlineCore.aar build applies (.github/actions/rawline-core).

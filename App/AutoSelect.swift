@@ -8,6 +8,8 @@ final class AutoSelectModel: ObservableObject {
         let tag: String
         let name: String
         let delay: Int?
+        /// It froze while loading data (the group's stall check).
+        var stalled = false
         var id: String { tag }
     }
 
@@ -24,11 +26,11 @@ final class AutoSelectModel: ObservableObject {
         return members.map { ($0["name"] as? String) ?? ($0["server"] as? String) ?? "?" }
     }
 
-    func load(profile: StoredProfile, secret: String) async {
+    func load(profile: StoredProfile, secret: String, states: [String: String] = [:]) async {
         do {
             let (data, _) = try await URLSession.shared.data(for: CoreAPI.request("/proxies", secret: secret))
             guard let proxies = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["proxies"] as? [String: [String: Any]],
-                  let found = proxies.first(where: { ($0.value["type"] as? String)?.lowercased() == "urltest" }) else {
+                  let found = proxies.first(where: { ["urltest", "auto selector"].contains(($0.value["type"] as? String)?.lowercased() ?? "") }) else {
                 error = String(localized: "Группа автовыбора не запущена")
                 return
             }
@@ -43,7 +45,7 @@ final class AutoSelectModel: ObservableObject {
             members = ((entry["all"] as? [String]) ?? []).map { member in
                 let history = proxies[member]?["history"] as? [[String: Any]]
                 let delay = history?.last?["delay"] as? Int
-                return Member(tag: member, name: name(member), delay: delay.flatMap { $0 > 0 ? $0 : nil })
+                return Member(tag: member, name: name(member), delay: delay.flatMap { $0 > 0 ? $0 : nil }, stalled: states[member] == "stalled")
             }
             error = nil
         } catch {
@@ -51,7 +53,7 @@ final class AutoSelectModel: ObservableObject {
         }
     }
 
-    func probe(profile: StoredProfile, secret: String) async {
+    func probe(profile: StoredProfile, secret: String, states: [String: String] = [:]) async {
         guard !group.isEmpty else { return }
         testing = true
         defer { testing = false }
@@ -59,7 +61,7 @@ final class AutoSelectModel: ObservableObject {
         var request = CoreAPI.request(path, secret: secret)
         request.timeoutInterval = 15
         _ = try? await URLSession.shared.data(for: request)
-        await load(profile: profile, secret: secret)
+        await load(profile: profile, secret: secret, states: states)
     }
 }
 
@@ -79,9 +81,16 @@ struct AutoSelectView: View {
             Section {
                 ForEach(model.members) { member in
                     HStack {
-                        Text(member.name)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(member.name)
+                            if member.stalled {
+                                Text("завис при загрузке данных, проверим позже").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
-                        if let delay = member.delay {
+                        if member.stalled {
+                            Text("Зависает").foregroundStyle(.orange)
+                        } else if let delay = member.delay {
                             Text("\(delay) ms").foregroundStyle(ServerRow.color(delay))
                         } else {
                             Text("—").foregroundStyle(.secondary)
@@ -91,7 +100,7 @@ struct AutoSelectView: View {
                 }
                 Button(model.testing ? "Проверяю…" : "Проверить все сейчас") {
                     guard let profile = store.selected else { return }
-                    Task { await model.probe(profile: profile, secret: store.settings.apiSecret) }
+                    Task { await model.probe(profile: profile, secret: store.settings.apiSecret, states: vpn.autoSelectStates()) }
                 }
                 .disabled(model.testing || model.members.isEmpty)
             } header: {
@@ -109,7 +118,7 @@ struct AutoSelectView: View {
                 return
             }
             while !Task.isCancelled {
-                await model.load(profile: profile, secret: store.settings.apiSecret)
+                await model.load(profile: profile, secret: store.settings.apiSecret, states: profile.stallCheck ? vpn.autoSelectStates() : [:])
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }

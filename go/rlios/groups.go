@@ -234,10 +234,19 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 	}
 	// Probe every 5 minutes, and only while the tunnel carries traffic (idle_timeout), so the group
 	// costs the extension almost nothing between uses.
-	s.outbounds = append(s.outbounds, map[string]any{
+	group := map[string]any{
 		"type": "urltest", "tag": tag, "outbounds": tags,
-		"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 80, "idle_timeout": "30m",
-	})
+		"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 80,
+	}
+	if p.StallCheck {
+		// Only the core's own selector loads data. It probes without traffic, too, so it keeps the same slow pace
+		// (its own is every 15 seconds) and no more probes at once than urltest has.
+		group["type"], group["stall_check"] = "auto-selector", true
+		group["watch_interval"], group["bench_interval"], group["concurrency"] = "5m", "30m", 10
+	} else {
+		group["idle_timeout"] = "30m"
+	}
+	s.outbounds = append(s.outbounds, group)
 	return nil
 }
 

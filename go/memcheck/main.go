@@ -67,6 +67,7 @@ type sample struct {
 	outside    bool           // it lets nobody at the loopback: the address asked for is one of the documentation's
 	text       string         // what is imported when it is no link
 	group      int            // so many of the link behind an auto-select, as an Xray balancer comes in
+	stall      bool           // that auto-select has the check for freezing servers
 }
 
 func must[T any](v T, err error) T {
@@ -192,6 +193,8 @@ func samples(dir, pin string, port int) []sample {
 		{name: "xhttp h3", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
 		{name: "vless grpc", link: base + "&type=grpc&serviceName=g", xray: vless("grpc", map[string]any{"grpcSettings": map[string]any{"serviceName": "g"}}, "h2")},
 		{name: "auto-select 30 raw", link: base, xray: vless("raw", nil), group: 30},
+		{name: "auto-select 30 raw, stall check", link: base, xray: vless("raw", nil), group: 30, stall: true},
+		{name: "auto-select 30 xhttp, stall check", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh), group: 30, stall: true},
 		{name: "auto-select 30 xhttp", link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh), group: 30},
 		{name: "vless ws", link: base + "&type=ws&path=%2Fw", xray: vless("ws", map[string]any{"wsSettings": map[string]any{"path": "/w"}})},
 		{name: "hysteria2", link: fmt.Sprintf("hysteria2://pw@127.0.0.1:%d?sni=a.test&insecure=1", port),
@@ -495,7 +498,9 @@ func (s sample) profile() (rlios.Profile, error) {
 			}
 			members = append(members, p)
 		}
-		return rlios.NewGroup("urltest", "t", members)
+		p, err := rlios.NewGroup("urltest", "t", members)
+		p.StallCheck = s.stall
+		return p, err
 	}
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")
