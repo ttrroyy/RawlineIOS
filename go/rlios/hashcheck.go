@@ -14,12 +14,12 @@ import (
 var hashVerdicts = map[string]string{
 	"ok":            "TURN доступен",
 	"dead":          "Звонок закрыт или хеш недействителен",
-	"captcha":       "Нужна капча «Первый мессенджер Пашки»",
-	"limited":       "«Первый мессенджер Пашки» ограничил частоту запросов",
+	"captcha":       "Нужна капча VK",
+	"limited":       "VK ограничил частоту запросов",
 	"network":       "Не достучались по сети/DNS",
 	"full":          "Звонок переполнен",
-	"blocked":       "«Первый мессенджер Пашки» закрыл доступ к звонку",
-	"auth_required": "Нужен вход в «Первый мессенджер Пашки»",
+	"blocked":       "VK закрыл доступ к звонку",
+	"auth_required": "Нужен вход в VK",
 }
 
 // HashCheckCallback receives each hash's state: finished false while it is checked.
@@ -58,11 +58,11 @@ func hashCheckLine(line string, hashes []string) (index int, status, message str
 
 func validHashes(list []string) error {
 	if len(list) < 1 || len(list) > 6 {
-		return errors.New("нужно от одного до шести хешей «Первый мессенджер Пашки»")
+		return errors.New("нужно от одного до шести хешей VK")
 	}
 	for _, h := range list {
 		if len(h) < 8 || len(h) > 512 || strings.ContainsAny(h, "/|, \t\r\n") {
-			return errors.New("некорректный хеш «Первый мессенджер Пашки»")
+			return errors.New("некорректный хеш VK")
 		}
 	}
 	return nil

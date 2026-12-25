@@ -390,7 +390,7 @@ func openFluxKeyProfile(in map[string]any) (Profile, error) {
 	case "max":
 		delete(cfg, "doc_url")
 		delete(cfg, "doc_urls")
-		return Profile{}, errors.New("OpenFlux Key: «Мессенджер, который ловит даже на парковке» needs an account token, which a link does not carry")
+		return Profile{}, errors.New("OpenFlux Key: MAX needs an account token, which a link does not carry")
 	case "yandex_multistream":
 		delete(cfg, "doc_url")
 		list, _ := cfg["doc_urls"].([]any)

@@ -21,7 +21,7 @@ struct CaptchaView: View {
         NavigationStack {
             CaptchaWebView(url: request.url, store: store, watchToken: !request.cookies, finish: finish)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(request.cookies ? "Проверка Яндекса" : "Капча «Первый мессенджер Пашки»")
+                .navigationTitle(request.cookies ? "Проверка Яндекса" : "Капча VK")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

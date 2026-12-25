@@ -1322,8 +1322,8 @@ enum ProtocolLabel {
             return (wdtt ? "WDTT" : "qWDTT") + (str(carrier["mode"]) == "wg" ? " (WG)" : " (RAW)")
         case "mrtt":
             let provider = str(carrier["provider"])
-            return "MRTT (" + (provider == "max" ? "«Мессенджер, который ловит даже на парковке»" : provider == "teams" ? "«Первый мессенджер Пашки» Teams" : "«Первый мессенджер Пашки»") + ")"
-        case "freeturn": return "FreeTurn (" + (str(carrier["provider"]) == "direct" ? "Direct" : "«Первый мессенджер Пашки»") + ")"
+            return "MRTT (" + (provider == "max" ? "MAX" : provider == "teams" ? "VK Teams" : "VK") + ")"
+        case "freeturn": return "FreeTurn (" + (str(carrier["provider"]) == "direct" ? "Direct" : "VK") + ")"
         case "csqtt":
             let version = str(carrier["version"])
             let turn = str(carrier["turn_transport"]).uppercased()

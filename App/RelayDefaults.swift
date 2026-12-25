@@ -29,7 +29,7 @@ enum RelayDefaults {
     private static let captcha = [Option(value: "auto", label: "Автоматически, с окном браузера при неудаче"), Option(value: "wv", label: "Окно браузера"),
                                   Option(value: "rjs", label: "Автоматически")]
     private static let srtp = [Option(value: "auto", label: "Автоматически"), Option(value: "wrap", label: "WRAP-SRTP"), Option(value: "dtls", label: "DTLS-SRTP")]
-    private static let teams = [Option(value: false, label: "Аккаунт «Первый мессенджер Пашки»"), Option(value: true, label: "«Первый мессенджер Пашки» Teams (без аккаунта)")]
+    private static let teams = [Option(value: false, label: "Аккаунт VK"), Option(value: true, label: "VK Teams (без аккаунта)")]
 
     private static func numbers(_ key: String, _ title: String, _ values: [Int], _ builtin: Int, _ hint: String = "") -> Field {
         Field(key: key, title: title, options: values.map { Option(value: $0, label: String($0)) }, builtin: builtin, hint: hint)
@@ -43,12 +43,12 @@ enum RelayDefaults {
             Field(key: "turn_tcp", title: "Транспорт TURN", options: [Option(value: false, label: "UDP"), Option(value: true, label: "TCP")], builtin: true),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
             Field(key: "obfs", title: "Обфускация", options: [Option(value: "audio", label: "Аудио"), Option(value: "video", label: "Видео"), Option(value: "unified", label: "Аудио + видео")], builtin: "audio"),
-            Field(key: "go_dns", title: "DNS для «Первый мессенджер Пашки»", options: [
+            Field(key: "go_dns", title: "DNS для VK", options: [
                 Option(value: "yandex", label: "Яндекс"), Option(value: "cloudflare", label: "Cloudflare"), Option(value: "google", label: "Google"),
                 Option(value: "doh-yandex", label: "DoH Яндекс"), Option(value: "doh-cloudflare", label: "DoH Cloudflare"),
                 Option(value: "doh-google", label: "DoH Google"), Option(value: "operator", label: "DNS оператора"),
             ], builtin: "yandex"),
-            numbers("workers", "Потоки", [9, 18, 27, 36, 45, 54], 9, "С одним хешем или «Первый мессенджер Пашки» Teams — не больше 27"),
+            numbers("workers", "Потоки", [9, 18, 27, 36, 45, 54], 9, "С одним хешем или VK Teams — не больше 27"),
         ]),
         RelayKind(kind: "wdttplus", title: "TARVIS (WDTT Plus)", fields: [
             Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
@@ -56,7 +56,7 @@ enum RelayDefaults {
             Field(key: "mode", title: "Режим qWDTT", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg", hint: "Когда профиль работает на движке qWDTT"),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
             Field(key: "tcp_only", title: "Транспорт", options: [Option(value: false, label: "UDP и TCP"), Option(value: true, label: "Только TURN/TLS, TCP и MASQUE HTTP/2")], builtin: false),
-            Field(key: "vkcalls_preflight", title: "Проверка «Первый мессенджер Пашки» Calls", options: [Option(value: true, label: "Перед подключением"), Option(value: false, label: "Не проверять")], builtin: true),
+            Field(key: "vkcalls_preflight", title: "Проверка VK Calls", options: [Option(value: true, label: "Перед подключением"), Option(value: false, label: "Не проверять")], builtin: true),
             Field(key: "fingerprint", title: "Отпечаток TLS", options: [
                 Option(value: "firefox", label: "Firefox"), Option(value: "chrome", label: "Chrome"), Option(value: "safari", label: "Safari"),
                 Option(value: "ios", label: "iOS"), Option(value: "android", label: "Android"), Option(value: "random", label: "Случайный"),
@@ -65,8 +65,8 @@ enum RelayDefaults {
             numbers("workers", "Потоки", [9, 18, 27, 36, 54, 72, 108], 18, "Предел сервера действует всегда"),
         ]),
         RelayKind(kind: "mrtt", title: "MRTT", fields: [
-            Field(key: "provider", title: "Вход", options: [Option(value: "vk", label: "Аккаунт «Первый мессенджер Пашки»"), Option(value: "max", label: "Аккаунт «Мессенджер, который ловит даже на парковке»"),
-                                                         Option(value: "teams", label: "«Первый мессенджер Пашки» Teams (без аккаунта)")], builtin: "teams",
+            Field(key: "provider", title: "Вход", options: [Option(value: "vk", label: "Аккаунт VK"), Option(value: "max", label: "Аккаунт MAX"),
+                                                         Option(value: "teams", label: "VK Teams (без аккаунта)")], builtin: "teams",
                   hint: "Если ссылка не называет сервис и не несёт привязку"),
             Field(key: "turn_transport", title: "Транспорт TURN", options: [Option(value: "udp", label: "UDP"), Option(value: "tcp", label: "TCP")], builtin: "udp"),
             Field(key: "srtp_mode", title: "Режим SRTP", options: srtp, builtin: "auto"),
@@ -103,7 +103,7 @@ enum RelayDefaults {
         RelayKind(kind: "olcrtc", title: "olcRTC", fields: [
             Field(key: "dns", title: "DNS", options: [Option(value: "8.8.8.8:53", label: "Google (8.8.8.8)"), Option(value: "1.1.1.1:53", label: "Cloudflare (1.1.1.1)"),
                                                     Option(value: "77.88.8.8:53", label: "Яндекс (77.88.8.8)"), Option(value: "9.9.9.9:53", label: "Quad9 (9.9.9.9)")], builtin: "8.8.8.8:53"),
-            numbers("vp8-fps", "VP8: кадров/с", [15, 24, 30, 45, 60, 90, 120], 30, "Комнаты «Первый мессенджер Пашки» Teams и Calls, MTS Link и DION"),
+            numbers("vp8-fps", "VP8: кадров/с", [15, 24, 30, 45, 60, 90, 120], 30, "Комнаты VK Teams и Calls, MTS Link и DION"),
             numbers("vp8-batch", "VP8: кадров в пакете", [8, 16, 32, 48, 64], 64),
             numbers("fps", "SEI: кадров/с", [15, 24, 30, 45, 60, 90, 120], 30),
             numbers("batch", "SEI: кадров в пакете", [8, 16, 32, 48, 64], 64),

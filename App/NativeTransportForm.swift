@@ -71,14 +71,14 @@ enum NativeForms {
 
     static let labels: [String: String] = [
         "tag": "Название", "name": "Название", "server": "Адрес сервера", "peer": "Адрес сервера",
-        "server_port": "Порт сервера", "password": "Пароль", "hashes": "Хэши «Первый мессенджер Пашки»",
+        "server_port": "Порт сервера", "password": "Пароль", "hashes": "Хэши VK",
         "hash_source": "Источник хешей", "workers": "Воркеры", "turn_tcp": "Транспорт TURN", "mode": "Режим",
-        "turn_transport": "Транспорт TURN", "srtp_mode": "Режим SRTP", "fingerprint": "TLS-профиль «Первый мессенджер Пашки»",
-        "client_ids": "Client ID «Первый мессенджер Пашки»", "custom_turn_ips": "Серверы TURN", "vk_access_token": "«Первый мессенджер Пашки» access token",
+        "turn_transport": "Транспорт TURN", "srtp_mode": "Режим SRTP", "fingerprint": "TLS-профиль VK",
+        "client_ids": "Client ID VK", "custom_turn_ips": "Серверы TURN", "vk_access_token": "VK access token",
         "direct_port": "Порт Direct", "diag_key": "Ключ диагностики", "raw_port": "Порт RAW", "engine": "Движок",
-        "csqtt_version": "Версия CSQTT", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS «Первый мессенджер Пашки»",
+        "csqtt_version": "Версия CSQTT", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS VK",
         "dpi_split": "Дробление TCP/TLS",
-        "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация «Первый мессенджер Пашки»", "captcha_mode": "Режим капчи",
+        "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация VK", "captcha_mode": "Режим капчи",
         "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Регистрация MASQUE по SSH",
         "transport_yandex": "Документ Яндекс", "transport_mailru": "Документ Mail.ru", "transport_cupsonline": "Документ Cups.online",
         "transport_vyandex": "Документ Яндекс (Volga)", "transport_boards": "Доска Яндекс", "transport_telemost": "Конференция Телемост",
@@ -96,7 +96,7 @@ enum NativeForms {
         "authoritative": "Резолвер — авторитетный сервер", "congestion_control": "Управление перегрузкой",
         "keep_alive_interval": "Keepalive QUIC, мс", "mkey": "Ключ шифрования", "encryption": "Шифрование", "configPreset": "Пресет CottenDNS",
         "discovery": "Искать рабочие резолверы страны", "country": "Страна сети", "use_server_dns": "DNS сервера",
-        "links": "Ссылки на звонки «Первый мессенджер Пашки»", "wg_config": "Конфигурация WireGuard или AmneziaWG (пусто: свой VPN-профиль в цепочке)", "tunnel_mode": "Режим",
+        "links": "Ссылки на звонки VK", "wg_config": "Конфигурация WireGuard или AmneziaWG (пусто: свой VPN-профиль в цепочке)", "tunnel_mode": "Режим",
         "bond": "Объединять сессии (bond)", "relay_transport": "Транспорт до TURN", "threads": "Потоки", "streams_per_cred": "Потоков на учётку",
         "obf_profile": "Обфускация", "obf_key": "Ключ обфускации (64 HEX)", "obf_timing": "Задержка обфускации, мс", "client_id": "Client ID",
         "dns_mode": "DNS клиента", "dns_servers": "DNS-серверы клиента", "turn_host": "TURN-сервер (необязательно)",
@@ -107,7 +107,7 @@ enum NativeForms {
         "pollIntervalMs": "Опрос хранилища, мс", "writeIntervalMs": "Запись в хранилище, мс",
         "idleTimeoutSec": "Тайм-аут простоя, с", "maxFileSizeBytes": "Наибольший объект, байт",
         "doc_url": "Ссылка на документ или доску", "key_token": "Ключ доступа", "e2e_encryption": "Сквозное шифрование ключом",
-        "doc_urls": "Ссылки на документы (по одной в строке, минимум две)", "max_uid": "ID собеседника «Мессенджер, который ловит даже на парковке»", "max_token": "Токен аккаунта «Мессенджер, который ловит даже на парковке»",
+        "doc_urls": "Ссылки на документы (по одной в строке, минимум две)", "max_uid": "ID собеседника MAX", "max_token": "Токен аккаунта MAX",
         "mask": "Маска трафика", "polymorphic": "Полиморфная маска на основе выбранной", "adaptive_level": "Уровень адаптации",
         "use_server": "Аккаунт сервера", "mtu": "MTU", "psk": "Общий ключ (PSK)", "local_id": "Локальный ID", "remote_id": "Удалённый ID", "ca": "Сертификат CA",
     ]
@@ -128,13 +128,13 @@ enum NativeForms {
         case ("wdttplus", "workers"):
             let own = (object["max_workers"] as? Int ?? 0) / 9 * 9
             return zip2(stride(from: 9, through: own >= 9 ? min(own, 108) : 108, by: 9).map(String.init))
-        case ("mrtt", "provider"): return zip2(["vk", "max", "teams"], ["«Первый мессенджер Пашки»", "«Мессенджер, который ловит даже на парковке»", "«Первый мессенджер Пашки» Teams (без аккаунта)"])
+        case ("mrtt", "provider"): return zip2(["vk", "max", "teams"], ["VK", "MAX", "VK Teams (без аккаунта)"])
         case ("mrtt", "turn_transport"): return zip2(["udp", "tcp"], ["UDP", "TCP"])
         case ("csqtt", "obfs"): return zip2(["unified", "audio", "video"], ["Аудио + видео", "Аудио", "Видео"])
         case ("csqtt", "turn_transport"): return zip2(["udp", "tcp_tls"], ["UDP", "TCP/TLS"])
         case ("csqtt", "hash_source"): return zip2(["manual", "auto", "auto_js"], ["Вручную", "Созданные в клиенте", "Auto JS"])
         case ("csqtt", "fingerprint"): return zip2(["firefox", "chrome", "safari", "edge", "opera"])
-        case ("freeturn", "provider"): return zip2(["vk", "direct"], ["Через TURN звонка «Первый мессенджер Пашки»", "Напрямую к серверу"])
+        case ("freeturn", "provider"): return zip2(["vk", "direct"], ["Через TURN звонка VK", "Напрямую к серверу"])
         case (_, "turn_tcp"): return zip2(["false", "true"], ["UDP", "TCP"])
         case ("aivpn", "mask"):
             let masks = ["auto", "webrtc_zoom_v3", "quic_https_v2", "webrtc_yandex_telemost_v1", "webrtc_vk_teams_v1", "webrtc_sberjazz_v1",
@@ -143,18 +143,18 @@ enum NativeForms {
         case ("aivpn", "adaptive_level"): return zip2(["0", "1", "2", "3"])
         case ("openfluxkey", "transport"):
             return zip2(["yandex", "volga", "max", "boards", "mailru", "mts", "telemost", "cupsonline", "avito", "yandex_multistream"],
-                        ["Яндекс Документы", "Яндекс Волга", "«Мессенджер, который ловит даже на парковке»", "Яндекс Доски", "Mail.ru", "МТС Линк", "Телемост", "Cups.online", "Авито",
+                        ["Яндекс Документы", "Яндекс Волга", "MAX", "Яндекс Доски", "Mail.ru", "МТС Линк", "Телемост", "Cups.online", "Авито",
                          "Яндекс Документы, несколько"])
         case (_, "srtp_mode"): return zip2(["auto", "wrap", "dtls"], ["Автоматически", "WRAP-SRTP", "DTLS-SRTP"])
         case (_, "hash_source"): return zip2(["manual", "auto"], ["Вручную", "Созданные в клиенте"])
         case (_, "mode"): return zip2(["raw", "wg"], ["RAW", "WG"])
         case (_, "obfs"): return zip2(["audio", "video", "unified"], ["Аудио", "Видео", "Аудио + видео"])
         case (_, "dpi_split"): return zip2(["off", "light", "medium", "heavy"], ["Выключено", "Лёгкое", "Среднее", "Сильное"])
-        case (_, "vk_anon_path"): return zip2(["vkcalls", "legacy"], ["Звонок «Первый мессенджер Пашки»", "Капча"])
+        case (_, "vk_anon_path"): return zip2(["vkcalls", "legacy"], ["Звонок VK", "Капча"])
         case (_, "captcha_mode"): return zip2(["auto", "wv", "rjs"], ["Автоматически, с переходом в браузер", "Окно браузера", "Автоматически"])
         case (_, "provider"):
             return zip2(["jitsi", "telemost", "wbstream", "vkcalls", "vkteams", "mtslink", "dion", "salutejazz", "max", "ktalk", "bitrix24"],
-                        ["Jitsi", "Телемост", "WBStream", "«Первый мессенджер Пашки» Calls", "«Первый мессенджер Пашки» Teams", "MTS Link", "DION", "SaluteJazz", "«Мессенджер, который ловит даже на парковке»", "Kontur Talk", "Bitrix24"])
+                        ["Jitsi", "Телемост", "WBStream", "VK Calls", "VK Teams", "MTS Link", "DION", "SaluteJazz", "MAX", "Kontur Talk", "Bitrix24"])
         case (_, "transport"): return zip2(["datachannel", "vp8channel", "seichannel", "videochannel"])
         case (_, "video-codec"): return zip2(["qrcode", "tile"])
         case (_, "video-qr-recovery"): return zip2(["low", "medium", "high", "highest"])

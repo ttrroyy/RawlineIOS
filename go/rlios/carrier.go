@@ -152,18 +152,18 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 		case "csqtt", "freeturn":
 			helperTURN(spec, map[string]any{"provider": "teams"})
 		default:
-			return fmt.Errorf("%s: «Первый мессенджер Пашки» Teams is not supported", spec.Kind)
+			return fmt.Errorf("%s: VK Teams is not supported", spec.Kind)
 		}
 		return nil
 	}
 	if spec.Account == "max" {
 		m := settings.MAXAccount
 		if !turnKinds[spec.Kind] {
-			return fmt.Errorf("%s: a «Мессенджер, который ловит даже на парковке» account is not supported", spec.Kind)
+			return fmt.Errorf("%s: a MAX account is not supported", spec.Kind)
 		}
 		if m == nil || len(m.Token) < 32 || !maxGroupRe.MatchString(m.Group) || len(m.DeviceID) < 4 ||
 			strings.ContainsAny(m.Token+m.DeviceID, " \t\r\n|") {
-			return fmt.Errorf("%s: привяжите аккаунт «Мессенджер, который ловит даже на парковке» (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
+			return fmt.Errorf("%s: привяжите аккаунт MAX (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
 		}
 		account := map[string]any{"provider": "max", "token": m.Token, "device_id": m.DeviceID, "group_id": m.Group}
 		if len(m.UserAgent) > 0 {
@@ -182,7 +182,7 @@ func bindAccount(spec *CarrierSpec, settings Settings) error {
 		return fmt.Errorf("%s: account %q is not supported", spec.Kind, spec.Account)
 	}
 	if vk == nil || vk.Token == "" || vk.DeviceID == "" || strings.ContainsAny(vk.Token+vk.DeviceID, " \t\r\n|") {
-		return fmt.Errorf("%s: привяжите аккаунт «Первый мессенджер Пашки» (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
+		return fmt.Errorf("%s: привяжите аккаунт VK (Изменить сервер → Добавить TURN аккаунт)", spec.Kind)
 	}
 	switch spec.Kind {
 	case "freeturn":

@@ -150,13 +150,13 @@ func parseCsqtt(link string) (Profile, error) {
 		for _, h := range strings.FieldsFunc(raw, func(r rune) bool { return r == '+' || r == ' ' }) {
 			h = stripVKHash(h)
 			if len(h) < 16 || seen[h] || strings.ContainsAny(h, ",| ") {
-				return Profile{}, errors.New("csqtt link: bad «Первый мессенджер Пашки» hash")
+				return Profile{}, errors.New("csqtt link: bad VK hash")
 			}
 			seen[h] = true
 			hashes = append(hashes, h)
 		}
 		if len(hashes) > 6 {
-			return Profile{}, errors.New("csqtt link: at most six «Первый мессенджер Пашки» hashes")
+			return Profile{}, errors.New("csqtt link: at most six VK hashes")
 		}
 	}
 	token := strings.TrimSpace(q.Get("token"))

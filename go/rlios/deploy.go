@@ -175,7 +175,7 @@ func (s deployServer) validate(install bool) error {
 		room := strings.TrimSpace(s["olcRoom"])
 		if s["olcService"] == "vkteams" {
 			if install && room != "" && teamsRoom(room) == "" {
-				return errors.New("Укажите приглашение «Первый мессенджер Пашки» Teams (https://calls.myteam.mail.ru/join/код или сам код) или оставьте поле пустым")
+				return errors.New("Укажите приглашение VK Teams (https://calls.myteam.mail.ru/join/код или сам код) или оставьте поле пустым")
 			}
 		} else if install && !deployJitsiRe.MatchString(room) {
 			return errors.New("Укажите адрес комнаты Jitsi вида https://сервер/комната")

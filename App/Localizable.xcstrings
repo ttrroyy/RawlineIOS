@@ -111,22 +111,22 @@
         }
       }
     },
-    "Аккаунт «Первый мессенджер Пашки»": {
+    "Аккаунт VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Первый мессенджер Пашки» account"
+            "value": "VK account"
           }
         }
       }
     },
-    "Аккаунт «Первый мессенджер Пашки» профиля отвязан: выберите другой в меню профиля": {
+    "Аккаунт VK профиля отвязан: выберите другой в меню профиля": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The profile's «Первый мессенджер Пашки» account is unlinked: pick another in the profile's menu"
+            "value": "The profile's VK account is unlinked: pick another in the profile's menu"
           }
         }
       }
@@ -141,12 +141,12 @@
         }
       }
     },
-    "Аккаунты «Первый мессенджер Пашки»": {
+    "Аккаунты VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Первый мессенджер Пашки» accounts"
+            "value": "VK accounts"
           }
         }
       }
@@ -211,12 +211,12 @@
         }
       }
     },
-    "Войти в «Первый мессенджер Пашки»": {
+    "Войти в VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in to «Первый мессенджер Пашки»"
+            "value": "Sign in to VK"
           }
         }
       }
@@ -261,22 +261,22 @@
         }
       }
     },
-    "Вход «Первый мессенджер Пашки»": {
+    "Вход VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Первый мессенджер Пашки» sign-in"
+            "value": "VK sign-in"
           }
         }
       }
     },
-    "Вход «Первый мессенджер Пашки» устарел: откройте Настройки → Аккаунты «Первый мессенджер Пашки» и войдите снова": {
+    "Вход VK устарел: откройте Настройки → Аккаунты VK и войдите снова": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Первый мессенджер Пашки» sign-in expired: open Settings → «Первый мессенджер Пашки» accounts and sign in again"
+            "value": "VK sign-in expired: open Settings → VK accounts and sign in again"
           }
         }
       }
@@ -321,12 +321,12 @@
         }
       }
     },
-    "До девяти аккаунтов «Первый мессенджер Пашки», как в лаборатории аккаунтов Rawline. Профиль работает на первом привязанном, если в его меню не выбран другой.": {
+    "До девяти аккаунтов VK, как в лаборатории аккаунтов Rawline. Профиль работает на первом привязанном, если в его меню не выбран другой.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Up to nine «Первый мессенджер Пашки» accounts, as in Rawline's account lab. A profile runs on the first linked one unless its menu picks another."
+            "value": "Up to nine VK accounts, as in Rawline's account lab. A profile runs on the first linked one unless its menu picks another."
           }
         }
       }
@@ -471,12 +471,12 @@
         }
       }
     },
-    "Капча «Первый мессенджер Пашки»": {
+    "Капча VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Первый мессенджер Пашки» captcha"
+            "value": "VK captcha"
           }
         }
       }
@@ -671,12 +671,12 @@
         }
       }
     },
-    "Нужен для MRTT на своём аккаунте и FreeTurn в режиме «Первый мессенджер Пашки». Вход идёт на страницах «Первый мессенджер Пашки»; Rawline хранит только токен звонков.": {
+    "Нужен для MRTT на своём аккаунте и FreeTurn в режиме VK. Вход идёт на страницах VK; Rawline хранит только токен звонков.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Needed for MRTT on your own account and FreeTurn in «Первый мессенджер Пашки» mode. You sign in on «Первый мессенджер Пашки»'s pages; Rawline keeps only the calls token."
+            "value": "Needed for MRTT on your own account and FreeTurn in VK mode. You sign in on VK's pages; Rawline keeps only the calls token."
           }
         }
       }
@@ -931,22 +931,22 @@
         }
       }
     },
-    "Привяжите аккаунт «Первый мессенджер Пашки»: Настройки → Аккаунт «Первый мессенджер Пашки»": {
+    "Привяжите аккаунт VK: Настройки → Аккаунт VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Link a «Первый мессенджер Пашки» account: Settings → «Первый мессенджер Пашки» account"
+            "value": "Link a VK account: Settings → VK account"
           }
         }
       }
     },
-    "Привяжите аккаунт «Первый мессенджер Пашки»: Настройки → Аккаунты «Первый мессенджер Пашки»": {
+    "Привяжите аккаунт VK: Настройки → Аккаунты VK": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Link a «Первый мессенджер Пашки» account: Settings → «Первый мессенджер Пашки» accounts"
+            "value": "Link a VK account: Settings → VK accounts"
           }
         }
       }
@@ -971,12 +971,12 @@
         }
       }
     },
-    "Профили MRTT и FreeTurn (режим «Первый мессенджер Пашки»), которые работают на своём аккаунте, получают токен «Первый мессенджер Пашки» при подключении. Токен хранится в связке ключей этого устройства.": {
+    "Профили MRTT и FreeTurn (режим VK), которые работают на своём аккаунте, получают токен VK при подключении. Токен хранится в связке ключей этого устройства.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MRTT and FreeTurn («Первый мессенджер Пашки» mode) profiles that run on your own account get the «Первый мессенджер Пашки» token when they connect. The token stays in this device's keychain."
+            "value": "MRTT and FreeTurn (VK mode) profiles that run on your own account get the VK token when they connect. The token stays in this device's keychain."
           }
         }
       }

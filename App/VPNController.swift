@@ -519,7 +519,7 @@ struct TransportState: Decodable, Hashable {
 
     var text: String {
         if !error.isEmpty { return "\(kind.uppercased()): \(error)" }
-        let stages = ["preparing": "подготовка", "authorizing": "авторизация", "captcha": "капча", "waiting_vk": "ожидание «Первый мессенджер Пашки»",
+        let stages = ["preparing": "подготовка", "authorizing": "авторизация", "captcha": "капча", "waiting_vk": "ожидание VK",
                       "connecting": "подключение", "handshake": "рукопожатие", "workers": "запуск потоков",
                       "connected": "подключено", "reconnecting": "переподключение"]
         var line = "\(kind.uppercased()): \(stages[stage] ?? stage)"

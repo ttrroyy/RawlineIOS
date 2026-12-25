@@ -48,7 +48,7 @@ final class HashCheckModel: ObservableObject {
     func start(_ profile: StoredProfile) {
         let hashes = RliosProfileHashes(profile.json)
         guard !hashes.isEmpty else {
-            error = "В профиле нет хешей «Первый мессенджер Пашки»"
+            error = "В профиле нет хешей VK"
             return
         }
         rows = Array(repeating: Row(), count: hashes.split(separator: ",").count)

@@ -10,9 +10,9 @@ enum TurnService: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .teams: return "«Первый мессенджер Пашки» Teams"
-        case .first: return "«Первый мессенджер Пашки»"
-        case .second: return "«Мессенджер, который ловит даже на парковке»"
+        case .teams: return "VK Teams"
+        case .first: return "VK"
+        case .second: return "MAX"
         }
     }
 
@@ -35,9 +35,9 @@ enum TurnService: String, CaseIterable, Identifiable {
     /// What people call the service.
     private var names: [String] {
         switch self {
-        case .teams: return ["vk teams", "teams", "вк тимс", "тимс", "myteam", "первый мессенджер пашки teams"]
-        case .first: return ["vk", "vkontakte", "вк", "вконтакте", "первый мессенджер пашки", "vk teams"]
-        case .second: return ["max", "макс", "oneme", "мессенджер, который ловит даже на парковке"]
+        case .teams: return ["vk teams", "teams", "вк тимс", "тимс", "myteam"]
+        case .first: return ["vk", "vkontakte", "вк", "вконтакте", "vk teams"]
+        case .second: return ["max", "макс", "oneme"]
         }
     }
 

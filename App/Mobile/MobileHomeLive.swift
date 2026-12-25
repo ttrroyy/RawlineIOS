@@ -99,9 +99,9 @@ struct HomeOrb: View {
         if let state = live.transports.first(where: { $0.error.isEmpty }) {
             let steps = ["mrtt", "csqtt"].contains(state.kind)
             switch state.stage {
-            case "authorizing": return steps ? String(localized: "Получение TURN-кредов") : String(localized: "Авторизация «Первый мессенджер Пашки»…")
-            case "captcha": return steps ? String(localized: "Решение Smart Captcha") : String(localized: "Подтверждение «Первый мессенджер Пашки»…")
-            case "waiting_vk": return String(localized: "Ожидание «Первый мессенджер Пашки»…")
+            case "authorizing": return steps ? String(localized: "Получение TURN-кредов") : String(localized: "Авторизация VK…")
+            case "captcha": return steps ? String(localized: "Решение Smart Captcha") : String(localized: "Подтверждение VK…")
+            case "waiting_vk": return String(localized: "Ожидание VK…")
             case "connecting": return steps ? String(localized: "Подключение через TURN") : String(localized: "Подключение…")
             case "handshake": return steps ? String(localized: "Handshake с сервером") : String(localized: "Подключение…")
             case "workers": return steps ? String(localized: "Активация воркеров") : String(localized: "Подключение…")

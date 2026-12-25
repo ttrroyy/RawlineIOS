@@ -72,7 +72,7 @@ struct WdttPlusAdminView: View {
     private var createSection: some View {
         Section("Новый доступ") {
             TextField("Имя", text: $label)
-            TextField("Хеши «Первый мессенджер Пашки» через запятую", text: $hashes).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("Хеши VK через запятую", text: $hashes).textInputAutocapitalization(.never).autocorrectionDisabled()
             Stepper("Дней: \(days == 0 ? "без срока" : "\(days)")", value: $days, in: 0...365, step: days < 30 ? 1 : 30)
             Button("Создать") { create() }.disabled(loading)
         }
@@ -116,7 +116,7 @@ struct WdttPlusAdminView: View {
                 }
             }
             Button("Имя…") { editing = Edit(password: password, field: "label", title: "Имя доступа", value: a["label"] as? String ?? "") }
-            Button("Хеши «Первый мессенджер Пашки»…") { editing = Edit(password: password, field: "hash", title: "Хеши «Первый мессенджер Пашки» через запятую", value: a["vk_hash"] as? String ?? "") }
+            Button("Хеши VK…") { editing = Edit(password: password, field: "hash", title: "Хеши VK через запятую", value: a["vk_hash"] as? String ?? "") }
             Button("Срок…") { editing = Edit(password: password, field: "expiry", title: "Дней с сегодня (0 — без срока)", value: "30") }
             Button("Пароль…") { editing = Edit(password: password, field: "password", title: "Новый пароль доступа", value: "") }
             Button("Удалить", role: .destructive) {

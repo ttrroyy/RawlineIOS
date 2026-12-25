@@ -71,12 +71,12 @@ final class MAXAccountStore: ObservableObject {
         try reload()
         let chosen: Binding?
         if let slot {
-            guard let b = bindings[slot] else { throw VKError("Аккаунт «Мессенджер, который ловит даже на парковке» профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            guard let b = bindings[slot] else { throw VKError("Аккаунт MAX профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
             chosen = b
         } else {
             chosen = binding
         }
-        guard let chosen else { throw VKError("Нет аккаунта «Мессенджер, который ловит даже на парковке»: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
+        guard let chosen else { throw VKError("Нет аккаунта MAX: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)") }
         return ["token": chosen.token, "group": chosen.group, "device_id": chosen.device, "user_agent": chosen.userAgent]
     }
 

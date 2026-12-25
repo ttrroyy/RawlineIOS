@@ -397,7 +397,7 @@ func (t *Tunnel) carrierLine(kind, line string) {
 		t.ifaceAccess.Lock()
 		t.captcha = line
 		t.ifaceAccess.Unlock()
-		t.host.WriteLog(2, kind+": «Первый мессенджер Пашки» asks for a captcha; open Rawline to solve it")
+		t.host.WriteLog(2, kind+": VK asks for a captcha; open Rawline to solve it")
 		return
 	}
 	t.host.WriteLog(2, kind+": "+line)

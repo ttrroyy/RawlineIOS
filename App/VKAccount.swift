@@ -35,7 +35,7 @@ final class VKAccountStore: ObservableObject {
     var title: String {
         guard let session else { return "Слот \(slot)" }
         if let name = session.name, !name.isEmpty { return "\(TurnService.first.title): \(name)" }
-        return session.user.isEmpty ? "«Первый мессенджер Пашки», слот \(slot)" : "«Первый мессенджер Пашки» ID \(session.user)"
+        return session.user.isEmpty ? "VK, слот \(slot)" : "VK ID \(session.user)"
     }
 
     struct Session: Codable {
@@ -122,7 +122,7 @@ final class VKAccountStore: ObservableObject {
         if let cookies = current.cookies {
             if current.expires > Date().addingTimeInterval(60) { return ["token": current.token, "device_id": current.deviceID] }
             guard var renewed = await VKWebSession.renew(cookies, agent: current.agent ?? "") else {
-                throw VKError(String(localized: "«Первый мессенджер Пашки» не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
+                throw VKError(String(localized: "VK не подтвердил вход. Проверьте интернет или войдите заново: Изменить сервер → TURN аккаунт → удерживать аккаунт."))
             }
             // Removed, or signed in again, while the service was answering.
             guard let now = session, now.user == current.user else { throw VKError(Self.missing) }
@@ -131,12 +131,12 @@ final class VKAccountStore: ObservableObject {
             return ["token": session?.token ?? renewed.token, "device_id": now.deviceID]
         }
         guard current.expires > Date() else {
-            throw VKError("Токен «Первый мессенджер Пашки» истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
+            throw VKError("Токен VK истёк: войдите в аккаунт заново (Изменить сервер → TURN аккаунт)")
         }
         return ["token": current.token, "device_id": current.deviceID]
     }
 
-    static let missing = "Нет аккаунта «Первый мессенджер Пашки»: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)"
+    static let missing = "Нет аккаунта VK: добавьте его в настройках сервера (Изменить → Добавить TURN аккаунт)"
 
     private static func read(_ account: String) -> Session? {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
@@ -187,7 +187,7 @@ enum VKAccountChoice {
     static func account(for profile: StoredProfile) async throws -> [String: String] {
         if let n = slot(for: profile), n > 0 {
             let store = VKAccountStore.slot(n)
-            guard store.session != nil else { throw VKError("Аккаунт «Первый мессенджер Пашки» профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
+            guard store.session != nil else { throw VKError("Аккаунт VK профиля удалён: выберите другой в настройках сервера (TURN аккаунт)") }
             return try await store.freshAccount()
         }
         guard let first = VKAccountStore.linked.first else { throw VKError(VKAccountStore.missing) }

@@ -34,8 +34,8 @@ enum AccountTransfer {
         var user_agent: [String: String]?
     }
 
-    static let first = "«Первый мессенджер Пашки»"
-    static let second = "«Мессенджер, который ловит даже на парковке»"
+    static let first = "VK"
+    static let second = "MAX"
 
     /// What an import would do, checked whole before anything is written: every entry valid, each with its
     /// slot, and which of them replace an account already there.

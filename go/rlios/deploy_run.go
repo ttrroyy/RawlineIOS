@@ -733,7 +733,7 @@ func (r *deployRun) freeturn(uninstall bool) (string, error) {
 		return "", errors.New("Установщик FreeTurn не вернул ссылку")
 	}
 	s["installed"], s["config"] = "true", link
-	r.log("Сервер установлен. Добавьте ссылку на звонок «Первый мессенджер Пашки» в импортированный профиль.")
+	r.log("Сервер установлен. Добавьте ссылку на звонок VK в импортированный профиль.")
 	r.update(100, "Установка завершена")
 	return link, nil
 }
@@ -787,7 +787,7 @@ func (r *deployRun) olcrtc(uninstall bool) (string, error) {
 		joined = m[1]
 	}
 	if joined == "" {
-		return "", errors.New("Установщик olcRTC не вернул звонок «Первый мессенджер Пашки» Teams")
+		return "", errors.New("Установщик olcRTC не вернул звонок VK Teams")
 	}
 	prefix := "olcrtc://jitsi?datachannel@"
 	if teams {

@@ -117,7 +117,7 @@ final class ProfileStore: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // An accounts profile is imported only where accounts are added: in a server's settings.
         if trimmed.hasPrefix("{"), trimmed.contains("\"rawline_accounts\"") {
-            message = "Это профиль аккаунтов «Первый мессенджер Пашки» и «Мессенджер, который ловит даже на парковке»: импортируйте его в настройках сервера: Изменить → Добавить TURN аккаунт"
+            message = "Это профиль аккаунтов VK и MAX: импортируйте его в настройках сервера: Изменить → Добавить TURN аккаунт"
             return
         }
         // A route profile (rawline://route, remoteroute, or its JSON): shown first, added on the user's yes.

@@ -251,13 +251,13 @@ func parseMrtt(link string) (Profile, error) {
 	switch {
 	case (!useServer || grant == nil) && account == "teams":
 		p.Account = "teams"
-		p.Note = "runs on «Первый мессенджер Пашки» Teams calls (no account)"
+		p.Note = "runs on VK Teams calls (no account)"
 	case (!useServer || grant == nil) && account == "max":
 		p.Account = "max"
-		p.Note = "runs on the bound «Мессенджер, который ловит даже на парковке» account"
+		p.Note = "runs on the bound MAX account"
 	case !useServer || grant == nil:
 		p.Account = "vk"
-		p.Note = "runs on the bound «Первый мессенджер Пашки» account"
+		p.Note = "runs on the bound VK account"
 	default:
 		if v, ok := grant["workers"]; ok {
 			limit := max(1, int(num(v)))
@@ -530,7 +530,7 @@ func parseTarvis(link string) (Profile, error) {
 		// No hashes: TURN comes from the bound VK account through the loopback helper
 		// (qwdtt.ServeAccountTURN), or from VK Teams when the user prefers it.
 		p.Account = relayAccount("wdttplus")
-		p.Note = "runs on the bound «Первый мессенджер Пашки» account"
+		p.Note = "runs on the bound VK account"
 	}
 	return p, nil
 }

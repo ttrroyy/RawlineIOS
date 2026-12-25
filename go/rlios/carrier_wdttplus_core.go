@@ -69,7 +69,7 @@ func wdttPlusLaunch(cfg map[string]any) ([]string, string, error) {
 		}
 	}
 	if (len(hashes) == 0 && !teams) || password == "" || device == "" || strings.ContainsAny(password+device, "\r\n") {
-		return nil, "", errors.New("wdttplus: the profile needs its «Первый мессенджер Пашки» hashes, password and device id")
+		return nil, "", errors.New("wdttplus: the profile needs its VK hashes, password and device id")
 	}
 	boolFlag := func(key string, def bool) string {
 		if v, ok := cfg[key].(bool); ok {
@@ -116,7 +116,7 @@ func wdttPlusLaunch(cfg map[string]any) ([]string, string, error) {
 			err = os.MkdirAll(dir, 0o700)
 		}
 		if err != nil {
-			return nil, "", fmt.Errorf("wdttplus: «Первый мессенджер Пашки» Teams state: %w", err)
+			return nil, "", fmt.Errorf("wdttplus: VK Teams state: %w", err)
 		}
 		startConfig["teams_store"] = filepath.Join(dir, hex.EncodeToString(id[:16])+".enc")
 		startConfig["teams_key"] = base64.RawURLEncoding.EncodeToString(secret[:])
