@@ -3,6 +3,7 @@ package rlios
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -103,6 +104,14 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	}
 	if out["type"] == "wireguard" {
 		delete(out, "dns") // the profile's own, not the core's: tunnelResolvers
+		out["peers"] = routedPeers(out["peers"])
+	}
+	if include, ok := out["capsule_include_context_id"].(bool); ok {
+		// Its name until sing-box 1.15.0-beta.5, which refuses it; saved servers and the form keep it.
+		delete(out, "capsule_include_context_id")
+		if !include {
+			out["disable_capsule_context_id"] = true
+		}
 	}
 	if p.Endpoint || endpointTypes[str(out["type"])] { // profiles saved before the import knew have no flag
 		s.endpoints = append(s.endpoints, out)
@@ -110,6 +119,35 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		s.outbounds = append(s.outbounds, out)
 	}
 	return nil
+}
+
+// routedPeers gives a WireGuard peer without allowed_ips everything: the core refuses an empty list. Peers with a tag
+// (sing-box 1.15.0-beta.5) are picked by the rules and may have no list at all.
+func routedPeers(raw any) any {
+	peers, ok := raw.([]any)
+	if !ok {
+		return raw
+	}
+	peers = slices.Clone(peers)
+	tagged := slices.ContainsFunc(peers, func(item any) bool {
+		peer, _ := item.(map[string]any)
+		return str(peer["tag"]) != ""
+	})
+	for i, item := range peers {
+		peer, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if list, isList := peer["allowed_ips"].([]any); peer["allowed_ips"] == nil || isList && len(list) == 0 {
+			peer = copyMap(peer)
+			delete(peer, "allowed_ips")
+			if !tagged {
+				peer["allowed_ips"] = []any{"0.0.0.0/0", "::/0"}
+			}
+			peers[i] = peer
+		}
+	}
+	return peers
 }
 
 func (s *proxySet) inXray(tag string) bool {

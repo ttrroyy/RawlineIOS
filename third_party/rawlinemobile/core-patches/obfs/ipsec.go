@@ -56,7 +56,7 @@ func newIPsec(ctx context.Context, protocol, tag string, options ipsecOptions) (
 	if options.Server == "" || strings.ContainsAny(options.Server, " /\t\r\n") {
 		return nil, errors.New("IPsec server address is required")
 	}
-	if options.Detour != "" {
+	if options.Detour.Tag != "" {
 		return nil, errors.New("IPsec must be the first hop; the IKE socket requires a direct underlay")
 	}
 	networkManager := service.FromContext[adapter.NetworkManager](ctx)

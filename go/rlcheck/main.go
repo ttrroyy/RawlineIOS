@@ -300,8 +300,15 @@ func main() {
 	extra := map[string]func() (rlios.Profile, error){
 		"masque-client": func() (rlios.Profile, error) { return rlios.ParseLink(masqueServer("h3")) },
 		"wireguard":     func() (rlios.Profile, error) { return rlios.ParseLink(wireguardWarp) },
-		"vless":         func() (rlios.Profile, error) { return parsed[0], nil },
-		"xray":          func() (rlios.Profile, error) { return parsed[2], nil },
+		"masque-client without context ids": func() (rlios.Profile, error) {
+			p, err := rlios.ParseLink(masqueServer("h3"))
+			if err == nil {
+				p.Outbound["capsule_include_context_id"] = false
+			}
+			return p, err
+		},
+		"vless": func() (rlios.Profile, error) { return parsed[0], nil },
+		"xray":  func() (rlios.Profile, error) { return parsed[2], nil },
 		// The resolvers as the form writes them.
 		"xdns": func() (rlios.Profile, error) {
 			list, err := rlios.ParseText(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.9","port":53,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"mkcp","security":"none","finalmask":{"udp":[{"type":"xdns","settings":{"domains":["t.example.com"],"resolvers":["t.example.com+udp://9.9.9.9:53"]}}]}}}`)

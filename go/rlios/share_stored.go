@@ -96,17 +96,14 @@ func fromStored(in map[string]any) (map[string]any, error) {
 			}
 			delete(out, "worker_count")
 		}
-		peers, _ := out["peers"].([]any)
-		peers = slices.Clone(peers)
-		for i, item := range peers {
-			if peer, ok := item.(map[string]any); ok && peer["allowed_ips"] == nil {
-				peer = copyMap(peer)
-				peer["allowed_ips"] = []any{"0.0.0.0/0", "::/0"}
-				peers[i] = peer
-			}
+		if peers, _ := out["peers"].([]any); len(peers) > 0 {
+			out["peers"] = routedPeers(peers)
 		}
-		if len(peers) > 0 {
-			out["peers"] = peers
+	case "masque-client":
+		// Its name since sing-box 1.15.0-beta.5; the form has the older one.
+		if off, ok := out["disable_capsule_context_id"].(bool); ok {
+			delete(out, "disable_capsule_context_id")
+			out["capsule_include_context_id"] = !off
 		}
 	case "socks":
 		if uot, ok := out["uot"]; ok {

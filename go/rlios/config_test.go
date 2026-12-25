@@ -81,6 +81,24 @@ func TestBuildConfigWireGuardEndpoint(t *testing.T) {
 	}
 }
 
+// Names and rules of sing-box 1.15.0-beta.5.
+func TestCoreTakesOldEndpointSettings(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"type":"masque-client","tag":"a","server":"m.example.com","server_port":443,"capsule_include_context_id":false,"tls":{"enabled":true}}`:                   `"disable_capsule_context_id":true`,
+		`{"type":"masque-client","tag":"b","server":"m.example.com","server_port":443,"disable_capsule_context_id":true,"tls":{"enabled":true}}`:                    `"disable_capsule_context_id":true`,
+		`{"type":"wireguard","tag":"c","address":["10.0.0.2/32"],"private_key":"K","peers":[{"address":"1.2.3.4","port":51820,"public_key":"P","allowed_ips":[]}]}`: `"allowed_ips":["0.0.0.0/0","::/0"]`,
+	} {
+		b, _ := json.Marshal(buildFor(t, text, Settings{})["endpoints"])
+		if !strings.Contains(string(b), want) || strings.Contains(string(b), "capsule_include_context_id") {
+			t.Fatalf("%s", b)
+		}
+	}
+	tagged := routedPeers([]any{map[string]any{"tag": "x"}, map[string]any{"tag": "y", "allowed_ips": []any{}}})
+	if b, _ := json.Marshal(tagged); strings.Contains(string(b), "allowed_ips") {
+		t.Fatalf("a tagged peer takes no list: %s", b)
+	}
+}
+
 func TestDNSServerForms(t *testing.T) {
 	for addr, typ := range map[string]string{"tls://dns.google": "tls", "8.8.8.8": "udp", "h3://dns.example/q": "h3", "local": "local"} {
 		s, err := dnsServer("t", addr, "")
