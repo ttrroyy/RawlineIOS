@@ -31,6 +31,15 @@ final class AccountImportInbox: ObservableObject {
         }
     }
 
+    /// Accounts are added for a server: with none that takes TURN, a file or the Shortcuts action adds nothing
+    /// and this says why. Accounts already added stay when their server is deleted.
+    static var needsServer: String? {
+        let store = ProfileStore.shared
+        store.reloadIfUnread()
+        guard !store.db.profiles.contains(where: TurnChoice.takes) else { return nil }
+        return String(localized: "Сначала добавьте сервер, который работает через TURN. Затем откройте его: Изменить → Добавить TURN аккаунт.")
+    }
+
     /// Offers text for import. fromClipboard: the clipboard is emptied after the import if nothing was
     /// copied since (its change count; reading the clipboard again would ask for paste permission again).
     func offer(_ text: String, fromClipboard: Bool = false, delay: Double = 0) {
@@ -38,6 +47,10 @@ final class AccountImportInbox: ObservableObject {
         enqueue { [weak self] in
             guard let self else { return }
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            if let reason = Self.needsServer {
+                await self.ask(title: "Аккаунты", message: reason, buttons: [])
+                return
+            }
             let plan: AccountTransfer.Plan
             do { plan = try AccountTransfer.plan(text) } catch {
                 await self.ask(title: "Аккаунты", message: error.localizedDescription, buttons: [])
@@ -168,7 +181,12 @@ struct ImportAccountsIntent: AppIntent {
             let dialog: IntentDialog = "\(error.localizedDescription)"
             return .result(dialog: dialog)
         }
+        // Said in Shortcuts and, by the inbox, in Rawline.
         AccountImportInbox.shared.offer(profile, delay: 0.3)
+        if let reason = AccountImportInbox.needsServer {
+            let dialog: IntentDialog = "\(reason)"
+            return .result(dialog: dialog)
+        }
         return .result(dialog: "Подтвердите добавление аккаунтов в Rawline")
     }
 }

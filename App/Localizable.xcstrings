@@ -601,6 +601,16 @@
         }
       }
     },
+    "Сначала добавьте сервер, который работает через TURN. Затем откройте его: Изменить → Добавить TURN аккаунт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a server that works through TURN first. Then open it: Edit → Add TURN account."
+          }
+        }
+      }
+    },
     "Не удалось прочитать файл": {
       "localizations": {
         "en": {
