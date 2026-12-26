@@ -573,8 +573,8 @@ final class VPNController: ObservableObject {
             for i in current.rules.indices {
                 guard let id = current.rules[i].server else { continue }
                 // The selected server itself: the main outbound, not a second copy of it.
-                // The same of the WARP everything leaves through: one key cannot hold two sessions.
-                if id == profile.id || id == warp?.id { current.rules[i].server = nil; continue }
+                // (The WARP everything leaves through is the core's to recognise: addRouteServers.)
+                if id == profile.id { current.rules[i].server = nil; continue }
                 guard !current.rules[i].disabled, let server = db.profiles.first(where: { $0.id == id }),
                       let object = try? JSONSerialization.jsonObject(with: Data(server.json.utf8)) else { continue }
                 servers[id.uuidString] = ["profile": object]

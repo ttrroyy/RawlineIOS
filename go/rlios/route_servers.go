@@ -3,6 +3,7 @@ package rlios
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 )
 
@@ -37,6 +38,11 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		if !ok {
 			return nil, fmt.Errorf("правило «%s»: его сервер удалён. Выберите другой в профиле маршрутизации", r.Name)
 		}
+		// The WARP everything leaves through already runs: one identity cannot hold two sessions.
+		if warp := settings.Warp; warp != nil && !isWarp(main) && server.Profile.Outbound != nil && reflect.DeepEqual(server.Profile.Outbound, warp.Outbound) {
+			tags[r.Server], r.outbound = tagProxy, tagProxy
+			continue
+		}
 		name := firstNonEmpty(server.Profile.Name, server.Profile.Type)
 		for _, other := range running {
 			if sharesSession(other, server.Profile) {
@@ -46,7 +52,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		}
 		// In a set of its own first, so its transports get this server's accounts and not the main one's.
 		var one proxySet
-		tag := RouteServerTag(len(tags))
+		tag := RouteServerTag(len(names))
 		if err := one.add(server.Profile, tag, ""); err != nil {
 			return nil, fmt.Errorf("правило «%s»: %w", r.Name, err)
 		}

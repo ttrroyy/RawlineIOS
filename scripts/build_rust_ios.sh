@@ -61,7 +61,7 @@ rustup toolchain install "$TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
 # The release profiles strip and (slipstream) abort on panic: a library keeps its exported entry point and
 # unwinds to it, so a failure ends the connection, not the extension.
-export CARGO_PROFILE_RELEASE_STRIP=debuginfo CARGO_PROFILE_RELEASE_PANIC=unwind
+export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_PANIC=unwind
 export CARGO_TARGET_DIR="$WORK/target"
 
 if [ "$LIB" = slipstream ]; then
@@ -94,8 +94,17 @@ fi
 framework() { # <target> <platform> <dir>
   local fw="$3/$NAME.framework"
   mkdir -p "$fw"
+  # Debug information goes here and not in rustc, whose strip leaves the string table where Xcode 27's ld refuses it.
+  # Checked before the framework goes into the cache, not only in the finished app.
   cp "$CARGO_TARGET_DIR/$1/release/$DYLIB" "$fw/$NAME"
+  xcrun strip -S "$fw/$NAME"
   install_name_tool -id "@rpath/$NAME.framework/$NAME" "$fw/$NAME"
+  if ! python3 "$ROOT/scripts/check_macho_align.py" "$fw/$NAME"; then
+    echo "strip moved the tables: the library stays as the linker made it"
+    cp "$CARGO_TARGET_DIR/$1/release/$DYLIB" "$fw/$NAME"
+    install_name_tool -id "@rpath/$NAME.framework/$NAME" "$fw/$NAME"
+    python3 "$ROOT/scripts/check_macho_align.py" "$fw/$NAME"
+  fi
   cat > "$fw/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -114,8 +123,6 @@ framework() { # <target> <platform> <dir>
 </dict>
 </plist>
 PLIST
-  # Checked before the framework goes into the cache, not only in the finished app.
-  python3 "$ROOT/scripts/check_macho_align.py" "$fw/$NAME"
   # The entry point the extension looks up with dlsym.
   nm -gU "$fw/$NAME" | grep -q " _rlios_" || { echo "$NAME exports no rlios entry point" >&2; exit 1; }
 }

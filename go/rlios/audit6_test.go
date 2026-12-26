@@ -227,3 +227,29 @@ func TestDNSRoutesOfNarrowTunnel(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A rule to the WARP in use takes the path that is up; one beside a selected server that is a WARP itself runs on its own.
+func TestRuleToWarpInUse(t *testing.T) {
+	warp := func(key string) Profile {
+		return Profile{Name: key, Type: "masque", Supported: true, Endpoint: true, Outbound: map[string]any{"type": "masque", "private_key": key}}
+	}
+	chosen, other := warp("a"), warp("b")
+	main := parseOne(t, "trojan://pw@main.example.com:443?security=tls&sni=main.example.com#main")
+	for _, c := range []struct {
+		main Profile
+		want string
+	}{{main, tagProxy}, {other, "route-1"}} {
+		settings := DefaultSettings()
+		settings.Warp = &chosen
+		settings.RouteServers = map[string]RouteServer{"A": {Profile: chosen}}
+		route := &ProviderRoute{GlobalProxy: true, Rules: []RouteRule{{Name: "one", Action: "proxy", DomainSuffix: []string{"a.com"}, Server: "A"}}}
+		var set proxySet
+		if _, err := set.addMain(c.main, settings); err != nil {
+			t.Fatal(err)
+		}
+		names, err := set.addRouteServers(c.main, route, settings)
+		if err != nil || route.Rules[0].outbound != c.want || (len(names) == 0) != (c.want == tagProxy) {
+			t.Error(err, names, route.Rules[0].outbound)
+		}
+	}
+}
