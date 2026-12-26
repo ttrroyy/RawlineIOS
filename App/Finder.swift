@@ -228,7 +228,7 @@ struct ResolverFinderView: View {
                         ForEach(model.found) { item in
                             Button { if !off.insert(item.address).inserted { off.remove(item.address) } } label: {
                                 HStack {
-                                    Image(systemName: off.contains(item.address) ? "circle" : "checkmark.circle.fill")
+                                    ChoiceMark(!off.contains(item.address), many: true)
                                     Text(verbatim: item.address)
                                     Spacer()
                                     Text(verbatim: "\(item.latency) ms").foregroundStyle(ServerRow.color(item.latency))

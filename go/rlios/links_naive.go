@@ -66,6 +66,14 @@ func parseNaive(link string) (Profile, error) {
 	if sni := q.Get("sni"); sni != "" {
 		tls["server_name"] = sni
 	}
+	// The two TLS settings Chromium's stack takes: a CA of one's own and ECH.
+	exact, _ := url.ParseQuery(strings.ReplaceAll(u.RawQuery, "+", "%2B")) // a plus in base64 is no space
+	from := tlsOptions(exact, u.Hostname(), true)
+	for _, key := range []string{"certificate", "ech"} {
+		if v, ok := from[key]; ok {
+			tls[key] = v
+		}
+	}
 	out["tls"] = tls
 	return Profile{Name: fragmentName(link, u.Hostname()), Type: "naive", Outbound: out}, nil
 }

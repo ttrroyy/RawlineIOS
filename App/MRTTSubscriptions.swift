@@ -35,7 +35,7 @@ struct MRTTSubscriptionsView: View {
         .refreshable { await load() }
         .task { await load() }
         .sheet(isPresented: $creating) {
-            NavigationStack { MRTTSubscriptionCreateView(main: server) { creating = false; Task { await load() } } }
+            NavigationStack { MRTTSubscriptionCreateView(main: server) { creating = false; Task { await load() } } }.mobileThemed()
         }
     }
 

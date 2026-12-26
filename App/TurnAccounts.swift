@@ -68,7 +68,7 @@ enum TurnService: String, CaseIterable, Identifiable {
 /// Where a server takes its TURN from: what its profile says, Teams' guest calls, or an account of the lab. Kept
 /// by the server's link, so a subscription's update leaves it, and apart from the server, so neither a link nor a
 /// QR code carries it.
-enum TurnChoice: Equatable {
+enum TurnChoice: Hashable {
     case profile, teams, first(Int), second(Int)
 
     /// The transports that go through a TURN relay (rlios turnKinds).
@@ -81,7 +81,9 @@ enum TurnChoice: Equatable {
 
     /// FreeTurn set to dial its server itself: no relay, so no account either.
     static func direct(_ fields: [String: Any]) -> Bool {
-        fields["type"] as? String == "freeturn" && (fields["carrier"] as? [String: Any])?["provider"] as? String == "direct"
+        guard fields["type"] as? String == "freeturn", let carrier = fields["carrier"] as? [String: Any] else { return false }
+        // Its own settings lie in "core".
+        return ((carrier["core"] as? [String: Any])?["provider"] ?? carrier["provider"]) as? String == "direct"
     }
 
     static func of(_ profile: StoredProfile) -> TurnChoice {
@@ -188,7 +190,7 @@ struct TurnAccountSection: View {
                     Text(verbatim: detail).font(.footnote).foregroundStyle(failed ? Color.red : Color.secondary)
                 }
                 Spacer(minLength: 8)
-                if chosen == choice { Image(systemName: "checkmark") }
+                ChoiceMark(chosen == choice)
             }
             .contentShape(Rectangle())
         }
@@ -420,5 +422,27 @@ struct TurnSignInPage: View {
             AccountImportInbox.shared.changed()
             done(.second(slot))
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// The same choice from the server's menu on the home screen: only what is there already, new accounts are added in the
+/// server's settings.
+struct TurnChoiceSheet: View {
+    let profile: StoredProfile
+
+    var body: some View {
+        ChoiceSheet(title: Text("TURN аккаунт"), options: options.map { (Text(verbatim: $0.0), $0.1) },
+                    chosen: TurnChoice.effective(profile)) { TurnChoice.set($0, for: profile) }
+    }
+
+    private var options: [(String, TurnChoice)] {
+        var list: [(String, TurnChoice)] = []
+        if profile.isGroup || !["teams", "vk", "max"].contains(TurnChoice.own(profile) ?? "") {
+            list.append((String(localized: "Как в профиле"), .profile))
+        }
+        list.append((TurnService.teams.title, .teams))
+        list += VKAccountStore.linked.map { ($0.title, .first($0.slot)) }
+        list += MAXAccountStore.shared.linkedSlots.map { (MAXAccountStore.shared.title($0), .second($0)) }
+        return list
     }
 }

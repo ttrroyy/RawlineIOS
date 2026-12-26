@@ -77,7 +77,10 @@ func carrierRedactor(config map[string]any) func(string) string {
 		}
 		line = known.Replace(line)
 		for _, re := range short {
-			line = re.ReplaceAllString(line, "${1}"+redacted+"${2}")
+			// Twice: of two in a row the first takes the separator the second needs.
+			for range 2 {
+				line = re.ReplaceAllString(line, "${1}"+redacted+"${2}")
+			}
 		}
 		line = redactHeader.ReplaceAllString(line, "${1}"+redacted)
 		line = redactURL.ReplaceAllStringFunc(line, func(link string) string {

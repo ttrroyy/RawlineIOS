@@ -41,10 +41,12 @@ enum ExitCountries {
     private static let most = 5000
 
     static func key(of profile: StoredProfile) -> String {
-        let text = profile.link.flatMap { $0.isEmpty ? nil : $0 } ?? profile.json
-        // The name is no part of the server: providers write traffic and dates there.
-        let content = text.split(separator: "#", maxSplits: 1).first.map(String.init) ?? text
-        return SHA256.hash(data: Data((profile.link == nil ? text : content).utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        var text = profile.json
+        if let link = profile.link, !link.isEmpty {
+            // The name is no part of the server: providers write traffic and dates there. In JSON a "#" is part of a value.
+            text = link.split(separator: "#", maxSplits: 1).first.map(String.init) ?? link
+        }
+        return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     static var known: [String: String] { UserDefaults.standard.dictionary(forKey: store) as? [String: String] ?? [:] }
@@ -52,9 +54,22 @@ enum ExitCountries {
     static func remember(_ fresh: [String: String]) {
         guard !fresh.isEmpty else { return }
         var all = known
-        if all.count + fresh.count > most { all = [:] }
+        // Some of the old ones go, not all: each would be tested anew.
+        for key in all.keys.filter({ fresh[$0] == nil }).prefix(max(0, all.count + fresh.count - most)) { all[key] = nil }
         all.merge(fresh) { $1 }
         UserDefaults.standard.set(all, forKey: store)
+    }
+
+    /// The servers without those already known to be in a wrong country, and how many those were. All stay when none of
+    /// the known ones fits: a mistyped code (applyCountries).
+    static func fitting(_ profiles: [StoredProfile], _ countries: String?, keeping running: UUID?) -> ([StoredProfile], Int) {
+        guard let countries, let rules = CountryRules(countries), !rules.isEmpty else { return (profiles, 0) }
+        let known = self.known
+        let tested = profiles.filter { !$0.isGroup && known[key(of: $0)] != nil }
+        let out = Set(tested.filter { !rules.accepts(known[key(of: $0)] ?? "") }.map(\.id))
+        guard out.count < tested.count else { return (profiles, 0) }
+        let kept = profiles.filter { !out.contains($0.id) || $0.id == running }
+        return (kept, profiles.count - kept.count)
     }
 
     /// Finds the countries of those not known yet, in the app process like the ping.

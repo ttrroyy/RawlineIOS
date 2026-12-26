@@ -6,10 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"RawlineCore/mobile"
@@ -27,6 +28,15 @@ type URLTestCallback interface {
 // relay timeout), so a slow TURN or VK start never holds the plain servers back. A lone plain profile
 // gets one retry after a transient failure. Results land as they come; OnDone is called once.
 func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callback URLTestCallback) error {
+	return urlTest(screenTests.begin(), profilesJSON, settingsJSON, testURL, timeoutMs, callback)
+}
+
+// WarpTest is URLTest for a new WARP's check, which only StopWarpTest stops.
+func WarpTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callback URLTestCallback) error {
+	return urlTest(warpTests.begin(), profilesJSON, settingsJSON, testURL, timeoutMs, callback)
+}
+
+func urlTest(run testRun, profilesJSON, settingsJSON, testURL string, timeoutMs int32, callback URLTestCallback) error {
 	if callback == nil {
 		return errors.New("nil callback")
 	}
@@ -53,7 +63,6 @@ func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callba
 			plain = append(plain, i)
 		}
 	}
-	generation := urlTestGeneration.Load()
 	var mu sync.Mutex
 	results := groupResults(owner, func(index int, latency int32, err string) { callback.OnResult(int32(index), latency, err) })
 	report := func(index int, latency int32, err string) {
@@ -67,14 +76,14 @@ func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callba
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				runURLGroup(profiles, plain, settings, false, testURL, timeoutMs, testConcurrent, generation, report)
+				runURLGroup(profiles, plain, settings, false, testURL, timeoutMs, testConcurrent, run, report)
 			}()
 		}
 		for _, index := range native {
 			wg.Add(1)
 			go func(index int) {
 				defer wg.Done()
-				runURLGroup(profiles, []int{index}, settings, true, testURL, relayTestTimeoutMs, 1, generation, report)
+				runURLGroup(profiles, []int{index}, settings, true, testURL, relayTestTimeoutMs, 1, run, report)
 			}(index)
 		}
 		wg.Wait()
@@ -92,10 +101,6 @@ const (
 	relayTestTimeoutMs = 10000
 )
 
-// urlTestGeneration moves on with every stop: a group that has not started yet when the test is
-// stopped reports itself aborted instead of starting.
-var urlTestGeneration atomic.Int64
-
 func needsCarrier(p Profile) bool {
 	var one proxySet
 	if err := one.add(p, ProbeTag(0), ""); err != nil {
@@ -104,15 +109,47 @@ func needsCarrier(p Profile) bool {
 	return len(one.carriers) > 0
 }
 
-// runURLGroup measures profiles[indices] in one probe box and blocks until the core is done.
+// runURLGroup measures profiles[indices] in one probe box and blocks until the core is done. A stop of the screens'
+// tests takes down whatever the core tests; what belongs to another scope then starts over.
 func runURLGroup(profiles []Profile, indices []int, settings Settings, native bool, testURL string, timeoutMs int32,
-	concurrency int32, generation int64, report func(int, int32, string)) {
+	concurrency int32, run testRun, report func(int, int32, string)) {
+	if run.scope == &screenTests {
+		measureURLGroup(profiles, indices, settings, native, testURL, timeoutMs, concurrency, run, report)
+		return
+	}
+	for again := 0; ; again++ {
+		stops := testGate.stops.Load()
+		var mu sync.Mutex
+		failed := map[int]string{}
+		measureURLGroup(profiles, indices, settings, native, testURL, timeoutMs, concurrency, run, func(i int, latency int32, reason string) {
+			if reason == "" {
+				report(i, latency, reason)
+				return
+			}
+			mu.Lock()
+			failed[i] = reason
+			mu.Unlock()
+		})
+		if len(failed) > 0 && again < 3 && run.live() && testGate.stops.Load() != stops {
+			indices = slices.Sorted(maps.Keys(failed))
+			continue
+		}
+		for i, reason := range failed {
+			report(i, -1, reason)
+		}
+		return
+	}
+}
+
+func measureURLGroup(profiles []Profile, indices []int, settings Settings, native bool, testURL string, timeoutMs int32,
+	concurrency int32, test testRun, report func(int, int32, string)) {
 	group := make([]Profile, len(indices))
 	for j, i := range indices {
 		group[j] = profiles[i]
 	}
 	measure := func(emit func(int, int32, string)) {
-		if urlTestGeneration.Load() != generation {
+		// A group that has not started yet when the test is stopped does not start.
+		if !test.live() {
 			for j := range indices {
 				emit(j, -1, "test aborted")
 			}
@@ -155,13 +192,13 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 				request.AddOutboundTag(ProbeTag(j))
 			}
 		}
-		stop, err := startNativeProbes(generation, run.Carriers)
+		stop, err := startNativeProbes(test, run.Carriers)
 		if err != nil {
 			fail(err)
 			return
 		}
 		done := make(chan struct{})
-		var once sync.Once
+		var once, ended sync.Once
 		var seenMu sync.Mutex
 		seen := map[int]bool{}
 		first := func(j int) bool {
@@ -171,18 +208,16 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 			seen[j] = true
 			return !was
 		}
+		finish := func() { once.Do(func() { stop(); close(done) }) }
 		adapter := &urlTestAdapter{emit: func(j int, latency int32, err string) {
 			if first(j) {
 				emit(j, latency, err)
 			}
 		}, done: func() {
-			once.Do(func() {
-				endTest()
-				stop()
-				close(done)
-			})
+			ended.Do(func() { endTest(test) })
+			finish()
 		}}
-		if err := startTest(generation, func() error { return mobile.StartURLTest(nil, nil, request, adapter) }); err != nil {
+		if err := startTest(test, func() error { return mobile.StartURLTest(nil, nil, request, adapter) }); err != nil {
 			stop()
 			// One server the core refuses must not make all the others unreachable: the halves go on their own.
 			var rest []int
@@ -193,7 +228,7 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 			}
 			if !native && len(rest) > 1 && err != errTestAborted {
 				for _, half := range [][]int{rest[:len(rest)/2], rest[len(rest)/2:]} {
-					runURLGroup(profiles, half, settings, native, testURL, timeoutMs, concurrency, generation, report)
+					measureURLGroup(profiles, half, settings, native, testURL, timeoutMs, concurrency, test, report)
 				}
 				return
 			}
@@ -205,10 +240,23 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 		batches := time.Duration(len(indices)/int(max(concurrency, 1)) + 1)
 		select {
 		case <-done:
+		case <-test.ctx.Done():
+			// Stopped, though the core may go on where it tests for others too: the servers are let go now.
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				finish()
+			}
+			for j := range indices {
+				if _, skip := skipped[j]; !skip && first(j) {
+					emit(j, -1, errTestAborted.Error())
+				}
+			}
 		case <-time.After(batches*3*time.Duration(timeoutMs)*time.Millisecond + 30*time.Second):
 			// The core stops all tests or none: another one that is running goes on, and this one is only let go.
 			wait := time.Duration(0)
 			if testGate.running.Load() == 1 {
+				testGate.stops.Add(1)
 				mobile.StopTests()
 				wait = 5 * time.Second
 			}
@@ -233,7 +281,7 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 	var latency int32
 	var reason string
 	measure(func(_ int, l int32, e string) { latency, reason = l, e })
-	if reason != "" && retryURLFailure(reason) && urlTestGeneration.Load() == generation {
+	if reason != "" && retryURLFailure(reason) && test.live() {
 		time.Sleep(250 * time.Millisecond)
 		measure(func(_ int, l int32, e string) { latency, reason = l, e })
 	}
@@ -274,26 +322,6 @@ func startProbeCarriers(ctx context.Context, specs []CarrierSpec) (func(), error
 	return stop, nil
 }
 
-// probes is the context native transports of tests start under; a stop cancels their start.
-var probes struct {
-	sync.Mutex
-	ctx    context.Context
-	cancel context.CancelFunc
-}
-
-// probeContextFor is that context for a test of the given generation; false once that test was stopped.
-func probeContextFor(generation int64) (context.Context, bool) {
-	probes.Lock()
-	defer probes.Unlock()
-	if urlTestGeneration.Load() != generation {
-		return nil, false
-	}
-	if probes.ctx == nil {
-		probes.ctx, probes.cancel = context.WithCancel(context.Background())
-	}
-	return probes.ctx, true
-}
-
 type urlTestAdapter struct {
 	emit func(index int, latencyMs int32, err string)
 	done func()
@@ -325,7 +353,7 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 	if callback == nil {
 		return errors.New("nil callback")
 	}
-	generation := urlTestGeneration.Load()
+	test := screenTests.begin()
 	var profiles []Profile
 	if err := json.Unmarshal([]byte(profilesJSON), &profiles); err != nil {
 		return errors.New("profiles: " + err.Error())
@@ -362,7 +390,7 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 			request.AddOutboundTag(ProbeTag(i))
 		}
 	}
-	stop, err := startNativeProbes(generation, run.Carriers)
+	stop, err := startNativeProbes(test, run.Carriers)
 	if err == errTestAborted { // stopped while it was being built
 		callback.OnDone()
 		return nil
@@ -373,8 +401,8 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 	if len(run.Carriers) > 0 {
 		request.TimeoutMs = 20000
 	}
-	err = startTest(generation, func() error {
-		return mobile.StartIPTest(nil, request, &ipTestAdapter{callback: callback, stop: stop})
+	err = startTest(test, func() error {
+		return mobile.StartIPTest(nil, request, &ipTestAdapter{callback: callback, test: test, stop: stop})
 	})
 	if err != nil {
 		stop()
@@ -388,6 +416,7 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 
 type ipTestAdapter struct {
 	callback IPTestCallback
+	test     testRun
 	stop     func()
 }
 
@@ -398,7 +427,7 @@ func (a *ipTestAdapter) OnResult(tag string, ip string, countryCode string, err 
 }
 
 func (a *ipTestAdapter) OnDone() {
-	endTest()
+	endTest(a.test)
 	a.stop()
 	a.callback.OnDone()
 }

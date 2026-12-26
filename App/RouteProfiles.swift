@@ -901,7 +901,7 @@ struct RouteOutboundPicker: View {
                     if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if current { Image(systemName: "checkmark") }
+                ChoiceMark(current)
             }
             .contentShape(Rectangle())
         }

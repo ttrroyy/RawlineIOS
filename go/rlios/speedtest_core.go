@@ -16,7 +16,7 @@ import (
 
 // probeRequest builds the probe box of profilesJSON and starts its native transports; skipped indexes get
 // their reason through skip.
-func probeRequest(generation int64, profilesJSON, settingsJSON string, skip func(int, string)) (*mobile.TestRequest, func(), error) {
+func probeRequest(test testRun, profilesJSON, settingsJSON string, skip func(int, string)) (*mobile.TestRequest, func(), error) {
 	var profiles []Profile
 	if err := json.Unmarshal([]byte(profilesJSON), &profiles); err != nil {
 		return nil, nil, errors.New("profiles: " + err.Error())
@@ -52,7 +52,7 @@ func probeRequest(generation int64, profilesJSON, settingsJSON string, skip func
 			request.AddOutboundTag(ProbeTag(i))
 		}
 	}
-	stop, err := startNativeProbes(generation, run.Carriers)
+	stop, err := startNativeProbes(test, run.Carriers)
 	if err == errTestAborted {
 		return nil, nil, nil
 	}
@@ -78,8 +78,8 @@ func SpeedTest(profilesJSON, settingsJSON string, upload bool, callback SpeedTes
 	if callback == nil {
 		return errors.New("nil callback")
 	}
-	generation := urlTestGeneration.Load()
-	request, stop, err := probeRequest(generation, profilesJSON, settingsJSON, func(i int, reason string) {
+	test := screenTests.begin()
+	request, stop, err := probeRequest(test, profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", "", -1, "", reason)
 	})
 	if err != nil {
@@ -90,7 +90,7 @@ func SpeedTest(profilesJSON, settingsJSON string, upload bool, callback SpeedTes
 		return nil
 	}
 	request.TestDownload, request.TestUpload, request.TimeoutMs, request.MaxConcurrency = true, upload, 30000, 1
-	err = startTest(generation, func() error { return mobile.StartSpeedTest(nil, nil, request, &speedAdapter{callback, stop}) })
+	err = startTest(test, func() error { return mobile.StartSpeedTest(nil, nil, request, &speedAdapter{callback, test, stop}) })
 	if err != nil {
 		stop()
 	}
@@ -110,6 +110,7 @@ func SpeedTestProgress() string {
 
 type speedAdapter struct {
 	callback SpeedTestCallback
+	test     testRun
 	stop     func()
 }
 
@@ -120,7 +121,7 @@ func (a *speedAdapter) OnResult(r *mobile.SpeedTestResult) {
 	}
 }
 
-func (a *speedAdapter) OnDone() { endTest(); a.stop(); a.callback.OnDone() }
+func (a *speedAdapter) OnDone() { endTest(a.test); a.stop(); a.callback.OnDone() }
 
 // ServiceTestCallback receives each profile's checks as the core's JSON {checks:[{id,name,category,status,
 // region,note}], ip_info:[…]}.
@@ -140,8 +141,8 @@ func ServiceTestOnly(profilesJSON, settingsJSON, services string, callback Servi
 	if callback == nil {
 		return errors.New("nil callback")
 	}
-	generation := urlTestGeneration.Load()
-	request, stop, err := probeRequest(generation, profilesJSON, settingsJSON, func(i int, reason string) {
+	test := screenTests.begin()
+	request, stop, err := probeRequest(test, profilesJSON, settingsJSON, func(i int, reason string) {
 		callback.OnResult(int32(i), "", reason)
 	})
 	if err != nil {
@@ -156,7 +157,7 @@ func ServiceTestOnly(profilesJSON, settingsJSON, services string, callback Servi
 		request.AddServiceCheck(id)
 		request.SkipIPInfo = true
 	}
-	err = startTest(generation, func() error { return mobile.StartServiceTest(nil, request, &serviceAdapter{callback, stop}) })
+	err = startTest(test, func() error { return mobile.StartServiceTest(nil, request, &serviceAdapter{callback, test, stop}) })
 	if err != nil {
 		stop()
 	}
@@ -169,6 +170,7 @@ func ServiceTestOnly(profilesJSON, settingsJSON, services string, callback Servi
 
 type serviceAdapter struct {
 	callback ServiceTestCallback
+	test     testRun
 	stop     func()
 }
 
@@ -178,4 +180,4 @@ func (a *serviceAdapter) OnResult(tag, resultJSON, err string) {
 	}
 }
 
-func (a *serviceAdapter) OnDone() { endTest(); a.stop(); a.callback.OnDone() }
+func (a *serviceAdapter) OnDone() { endTest(a.test); a.stop(); a.callback.OnDone() }

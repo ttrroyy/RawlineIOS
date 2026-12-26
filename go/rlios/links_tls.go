@@ -106,6 +106,10 @@ func tlsOptions(q url.Values, server string, forceEnabled bool) map[string]any {
 	if pins := certificatePins(first(q, "pcs", "pinSHA256")); len(pins) > 0 {
 		tls["certificate_sha256"] = pins
 	}
+	// A CA of one's own: PEM, its lines joined by commas.
+	if ca := splitList(q.Get("tls_certificate")); tls["certificate_sha256"] == nil && strings.Contains(strings.Join(ca, ""), "BEGIN CERTIFICATE") {
+		tls["certificate"] = ca
+	}
 	fp := linkFingerprint(q)
 	if pbk != "" {
 		reality := map[string]any{"enabled": true, "public_key": pbk}
@@ -230,6 +234,12 @@ func linkTransport(q url.Values) (map[string]any, bool) {
 	if t == nil {
 		return t, ok
 	}
+	transportExtras(t, q)
+	return t, ok
+}
+
+// transportExtras are those keys.
+func transportExtras(t map[string]any, q url.Values) {
 	if t["type"] == "ws" {
 		if _, have := t["max_early_data"]; !have {
 			if ed, _ := strconv.Atoi(first(q, "max_early_data", "ed")); ed > 0 {
@@ -256,7 +266,38 @@ func linkTransport(q url.Values) (map[string]any, bool) {
 		}
 		t["headers"] = headers
 	}
-	return t, ok
+}
+
+// linkMultiplex is sing-box's multiplex as Rawline writes it into links; nil when it is off or not named.
+func linkMultiplex(q url.Values) map[string]any {
+	if q.Get("mux") != "true" {
+		return nil
+	}
+	mux := map[string]any{"enabled": true}
+	switch protocol := strings.TrimSpace(q.Get("mux_protocol")); protocol {
+	case "smux", "yamux", "h2mux":
+		mux["protocol"] = protocol
+	}
+	number := func(key string) int {
+		n, _ := strconv.Atoi(strings.TrimSpace(q.Get(key)))
+		return max(n, 0)
+	}
+	// The core takes either the connections or the streams of one.
+	if n := number("mux_max_connections"); n > 0 {
+		mux["max_connections"] = n
+		if n := number("mux_min_streams"); n > 0 {
+			mux["min_streams"] = n
+		}
+	} else if n := number("mux_max_streams"); n > 0 {
+		mux["max_streams"] = n
+	}
+	if q.Get("mux_padding") == "true" {
+		mux["padding"] = true
+	}
+	if q.Get("brutal_enabled") == "true" {
+		mux["brutal"] = map[string]any{"enabled": true, "up_mbps": max(number("brutal_up_mbps"), 1), "down_mbps": max(number("brutal_down_mbps"), 1)}
+	}
+	return mux
 }
 
 // vlessFlow is the flow the engine can use: "none" and unknown names are no flow at all.

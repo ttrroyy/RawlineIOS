@@ -73,10 +73,28 @@ struct StatusView: View {
             Text(entry.server).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             if #available(iOSApplicationExtension 17.0, *) {
                 Toggle(isOn: entry.on, intent: TunnelToggleIntent(value: !entry.on)) { Text("VPN") }
-                    .toggleStyle(.switch)
+                    .toggleStyle(WidgetToggleStyle())
             }
         }
         .modifier(WidgetBackground())
+    }
+}
+
+/// The app's switch (MobileToggleStyle) in the colours a widget has: the app's theme is not among them. The system
+/// turns it on a tap by itself.
+private struct WidgetToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        HStack {
+            configuration.label
+            Spacer(minLength: 8)
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(Color.primary.opacity(on ? 0.22 : 0.08))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0.75 : 0.35), lineWidth: 1))
+                    .frame(width: 50, height: 30)
+                Circle().fill(Color.primary.opacity(on ? 1 : 0.7)).frame(width: 22, height: 22).padding(.horizontal, 4)
+            }
+        }
     }
 }
 

@@ -231,6 +231,9 @@ func FindWarp(profileJSON, settingsJSON, testURL string, ipv6 bool, callback Fin
 	}
 	ctx, cancel := startFinder(warpSearchBudget)
 	began := time.Now()
+	// Its own tests: neither a stop on another screen ends them nor its end theirs.
+	var search testScope
+	context.AfterFunc(ctx, search.stop)
 	go func() {
 		defer cancel()
 		ticker := time.NewTicker(500 * time.Millisecond)
@@ -268,7 +271,7 @@ func FindWarp(profileJSON, settingsJSON, testURL string, ipv6 bool, callback Fin
 					indices[i] = i
 				}
 				var mu sync.Mutex
-				runURLGroup(group, indices, settings, false, testURL, 5000, int32(len(group)), urlTestGeneration.Load(), func(i int, latency int32, reason string) {
+				runURLGroup(group, indices, settings, false, testURL, 5000, int32(len(group)), testRun{&search, ctx}, func(i int, latency int32, reason string) {
 					mu.Lock()
 					defer mu.Unlock()
 					if reason == "" && latency >= 0 && ctx.Err() == nil {

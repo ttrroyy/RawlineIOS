@@ -25,6 +25,15 @@ final class VPNController: ObservableObject {
     private static let runningRouteKey = "running-route-servers"
     private static let routeNamesKey = "running-route-names"
 
+    /// The server the tunnel runs through now, nil while it is down.
+    static func runningID(among profiles: [StoredProfile]) -> UUID? {
+        guard let json = tunnelProfileJSON else { return nil }
+        if let same = profiles.first(where: { $0.json == json && $0.id.uuidString == UserDefaults.standard.string(forKey: runningKey) })
+            ?? profiles.first(where: { $0.json == json }) { return same.id }
+        // Edited or updated since the start.
+        return UserDefaults.standard.string(forKey: runningKey).flatMap(UUID.init(uuidString:))
+    }
+
     /// Every save of the VPN settings and the start that follows it go one at a time, the Shortcuts' own controller
     /// included: a save that overlaps another leaves whichever iOS wrote last.
     private static let turn = Turnstile()
@@ -145,13 +154,15 @@ final class VPNController: ObservableObject {
 
     /// The switch in the settings: it holds from now on when a tunnel runs, else from the next connection.
     func applyKillSwitch(_ on: Bool) async {
+        // A start on its way was given the settings of a moment ago: it takes this one.
+        Self.killSwitchNow = on
         await loading?.value
         await Self.turn.enter()
         defer { Self.turn.leave() }
         guard let manager else { return }
         try? await manager.loadFromPreferences()
         // Looked at now: a disconnect may have come while this one waited.
-        guard on ? isActive && pendingStops == 0 : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
+        guard on ? (isActive || launching && launched) && pendingStops == 0 : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
         Self.setKillSwitch(on, manager)
         if on { ruleMayHold = true }
         do {
@@ -208,6 +219,8 @@ final class VPNController: ObservableObject {
     private var pendingStops = 0
     /// Whether iOS may still have the kill switch's rule: what was saved last, not what the manager holds here.
     private var ruleMayHold = false
+    /// The kill switch as switched since the latest connect began; nil when it was not touched.
+    private static var killSwitchNow: Bool?
 
     private func prepareManager(killSwitch: Bool) async throws -> NETunnelProviderManager {
         let manager = self.manager ?? NETunnelProviderManager()
@@ -238,6 +251,7 @@ final class VPNController: ObservableObject {
         launched = false
         switching = false
         lastError = nil
+        Self.killSwitchNow = nil
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
         await loading?.value
         // Pressed while the last tunnel is still going down: iOS would drop the start, so it waits for the end.
@@ -310,10 +324,11 @@ final class VPNController: ObservableObject {
             if superseded(mine) { return }
             // It carries the accounts' tokens for this launch: readable only once the device has been unlocked.
             try Data(config.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            let manager = try await prepareManager(killSwitch: settings.killSwitch)
+            let killSwitch = Self.killSwitchNow ?? settings.killSwitch
+            let manager = try await prepareManager(killSwitch: killSwitch)
             if superseded(mine) {
                 // The kill switch just saved would start the tunnel by itself, on a server no longer wanted.
-                if settings.killSwitch { await endTunnel() }
+                if killSwitch { await endTunnel() }
                 return
             }
             try manager.connection.startVPNTunnel()

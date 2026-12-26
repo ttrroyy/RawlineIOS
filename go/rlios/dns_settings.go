@@ -235,7 +235,9 @@ func applyDNSSettings(dns map[string]any, settings Settings, throughXray bool) (
 		if err != nil {
 			return nil, fmt.Errorf("правило DNS %d: %w", i+1, err)
 		}
-		if _, named := server["domain_resolver"]; named {
+		// A server asked through the tunnel is found like the main remote one, by the direct DNS; only one asked
+		// directly, as the direct DNS itself, takes the local one.
+		if _, named := server["domain_resolver"]; named && r.Direct {
 			server["domain_resolver"] = tagDNSBootstrap
 		}
 		if throughXray && !r.Direct {
@@ -274,16 +276,17 @@ func applyDNSSettings(dns map[string]any, settings Settings, throughXray bool) (
 	}
 	all := append(append([]any{}, head...), user...)
 	all = append(all, built...)
-	if d.FakeIP {
-		// After the rules, as the answers they give are real ones: a direct site keeps its own address.
-		all = append(all, map[string]any{"query_type": []string{"A", "AAAA"}, "server": tagDNSFake})
-	}
 	final, noIPv6 := tagDNSRemote, d.RemoteNoIPv6
 	if d.Final == "direct" {
 		final, noIPv6 = tagDNSDirect, d.DirectNoIPv6
 	}
 	if noIPv6 {
+		// Before the fake addresses, or a site would get one of IPv6 all the same.
 		all = append(all, map[string]any{"query_type": []string{"AAAA"}, "action": "predefined"})
+	}
+	if d.FakeIP {
+		// After the rules, as the answers they give are real ones: a direct site keeps its own address.
+		all = append(all, map[string]any{"query_type": []string{"A", "AAAA"}, "server": tagDNSFake})
 	}
 	dns["servers"], dns["rules"], dns["final"] = servers, all, final
 

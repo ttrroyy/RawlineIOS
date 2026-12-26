@@ -140,7 +140,7 @@ struct DNSServerView: View {
                                 }
                             }
                             Spacer()
-                            if address == offer.address { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
+                            ChoiceMark(address == offer.address)
                         }
                         .contentShape(Rectangle())
                     }

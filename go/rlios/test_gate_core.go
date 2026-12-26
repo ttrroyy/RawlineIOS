@@ -11,78 +11,117 @@ import (
 	"RawlineCore/mobile"
 )
 
+// testScope is the tests that are stopped together: those of the screens, a new WARP's check, one address search.
+type testScope struct {
+	mu      sync.Mutex
+	pending bool
+	running int32
+	ctx     context.Context
+	cancel  context.CancelFunc
+}
+
+// testRun is one test: it belongs to its scope until that is stopped.
+type testRun struct {
+	scope *testScope
+	ctx   context.Context
+}
+
+var screenTests, warpTests testScope
+
+func (s *testScope) begin() testRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil {
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
+	return testRun{s, s.ctx}
+}
+
+func (r testRun) live() bool { return r.ctx.Err() == nil }
+
 // The core has one stop for all its tests and takes a test's context only at the end of its start, so a stop that
 // came during a start missed that test. Starts therefore go one at a time through testGate, and a stop that finds the
 // gate taken leaves its mark for the one who holds it.
 var testGate struct {
 	start   sync.Mutex
-	state   sync.Mutex
-	pending bool
 	running atomic.Int32
+	// stops counts the core's stops: a test of another scope that one of them took down starts over (runURLGroup).
+	stops atomic.Int64
 }
 
 var errTestAborted = errors.New("test aborted")
 
-// takeTestStop does the stop that is waiting, if any, and tells whether generation is still the current one. Under
-// testGate.start.
-func takeTestStop(generation int64) bool {
-	testGate.state.Lock()
-	pending := testGate.pending
-	testGate.pending = false
-	live := urlTestGeneration.Load() == generation
-	testGate.state.Unlock()
-	if pending {
+// takeTestStop does the stop that is waiting in the scope, if any. The screens' tests may load data for minutes, so
+// they are always stopped for real; the short ones of another scope run out by themselves while anything else is
+// tested. Under testGate.start.
+func (s *testScope) takeTestStop() {
+	s.mu.Lock()
+	pending, own := s.pending, s.running
+	s.pending = false
+	s.mu.Unlock()
+	if pending && own > 0 && (s == &screenTests || own == testGate.running.Load()) {
+		testGate.stops.Add(1)
 		mobile.StopTests()
 	}
-	return live
 }
 
-// startTest runs start, one of the core's Start…Test, for a test of the given generation. After nil its OnDone must
-// call endTest.
-func startTest(generation int64, start func() error) error {
+func (s *testScope) count(n int32) {
+	s.mu.Lock()
+	s.running += n
+	s.mu.Unlock()
+	testGate.running.Add(n)
+}
+
+// startTest runs start, one of the core's Start…Test. After nil its OnDone must call endTest.
+func startTest(run testRun, start func() error) error {
 	testGate.start.Lock()
+	run.scope.takeTestStop()
 	err := errTestAborted
-	if takeTestStop(generation) {
-		testGate.running.Add(1)
+	if run.live() {
+		run.scope.count(1)
 		if err = start(); err != nil {
-			testGate.running.Add(-1)
+			run.scope.count(-1)
 		}
-		takeTestStop(generation)
+		run.scope.takeTestStop()
 	}
 	testGate.start.Unlock()
-	settleTestStop()
+	// A stop that came meanwhile found the gate taken; one of yet another scope matters less, its tests are short.
+	screenTests.settle()
+	run.scope.settle()
 	return err
 }
 
-func endTest() { testGate.running.Add(-1) }
+func endTest(run testRun) { run.scope.count(-1) }
 
-func settleTestStop() {
+func (s *testScope) settle() {
 	for {
-		testGate.state.Lock()
-		pending := testGate.pending
-		testGate.state.Unlock()
+		s.mu.Lock()
+		pending := s.pending
+		s.mu.Unlock()
 		if !pending || !testGate.start.TryLock() {
 			return
 		}
-		takeTestStop(0)
+		s.takeTestStop()
 		testGate.start.Unlock()
 	}
 }
 
-// StopURLTests cancels running tests (their OnDone still fires).
-func StopURLTests() {
-	testGate.state.Lock()
-	urlTestGeneration.Add(1)
-	testGate.pending = true
-	testGate.state.Unlock()
-	probes.Lock()
-	if probes.cancel != nil {
-		probes.cancel()
+func (s *testScope) stop() {
+	s.mu.Lock()
+	s.pending = true
+	if s.cancel != nil {
+		s.cancel()
 	}
-	probes.ctx, probes.cancel = nil, nil
-	probes.Unlock()
-	settleTestStop()
+	s.ctx, s.cancel = nil, nil
+	s.mu.Unlock()
+	s.settle()
 }
+
+// StopURLTests cancels the running tests of the screens (their OnDone still fires).
+func StopURLTests() { screenTests.stop() }
+
+// StopWarpTest cancels a new WARP's check (WarpTest) and nothing else.
+func StopWarpTest() { warpTests.stop() }
 
 // nativeSlot: the native transports share this process, its working directory and the single-instance cores, so every
 // kind of test takes turns with them.
@@ -101,19 +140,15 @@ func takeNativeSlot(ctx context.Context) (release func(), ok bool) {
 
 // startNativeProbes takes the turn and starts the transports of a probe set; the stop closes them and gives it back.
 // A set without any needs neither.
-func startNativeProbes(generation int64, specs []CarrierSpec) (func(), error) {
+func startNativeProbes(run testRun, specs []CarrierSpec) (func(), error) {
 	if len(specs) == 0 {
 		return func() {}, nil
 	}
-	ctx, live := probeContextFor(generation)
-	if !live {
-		return nil, errTestAborted
-	}
-	release, ok := takeNativeSlot(ctx)
+	release, ok := takeNativeSlot(run.ctx)
 	if !ok {
 		return nil, errTestAborted
 	}
-	stop, err := startProbeCarriers(ctx, specs)
+	stop, err := startProbeCarriers(run.ctx, specs)
 	if err != nil {
 		release()
 		return nil, err

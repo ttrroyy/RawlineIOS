@@ -2820,6 +2820,106 @@
           }
         }
       }
+    },
+    "Скрывать в журнале": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide in the log"
+          }
+        }
+      }
+    },
+    "Ввести вручную": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter by hand"
+          }
+        }
+      }
+    },
+    "Личные данные": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal data"
+          }
+        }
+      }
+    },
+    "Адреса назначения": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination addresses"
+          }
+        }
+      }
+    },
+    "Соединения": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connections"
+          }
+        }
+      }
+    },
+    "TURN аккаунт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TURN account"
+          }
+        }
+      }
+    },
+    "Как в профиле": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As in the profile"
+          }
+        }
+      }
+    },
+    "Подробность логов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log detail"
+          }
+        }
+      }
+    },
+    "Применяется при следующем подключении.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies from the next connection."
+          }
+        }
+      }
+    },
+    "Не задано": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not set"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -3,7 +3,6 @@ package rlios
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strconv"
 )
 
@@ -38,9 +37,9 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		if !ok {
 			return nil, fmt.Errorf("правило «%s»: его сервер удалён. Выберите другой в профиле маршрутизации", r.Name)
 		}
-		// The WARP everything leaves through already runs: one identity cannot hold two sessions.
-		if warp := settings.Warp; warp != nil && !isWarp(main) && server.Profile.Outbound != nil && reflect.DeepEqual(server.Profile.Outbound, warp.Outbound) {
-			tags[r.Server], r.outbound = tagProxy, tagProxy
+		// A WARP that runs already, for everything or for a rule before: one identity cannot hold two sessions.
+		if tag := s.warps[exitWarpKey(server.Profile)]; tag != "" {
+			tags[r.Server], r.outbound = tag, tag
 			continue
 		}
 		name := firstNonEmpty(server.Profile.Name, server.Profile.Type)
@@ -69,6 +68,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		s.xrayOut = append(s.xrayOut, one.xrayOut...)
 		s.xrayRules = append(s.xrayRules, one.xrayRules...)
 		s.carriers = append(s.carriers, one.carriers...)
+		s.noteWarps(server.Profile, tag)
 		tags[r.Server], r.outbound = tag, tag
 		running = append(running, server.Profile)
 		names = append(names, name)

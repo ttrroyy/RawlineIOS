@@ -3,6 +3,7 @@ package rlios
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -287,6 +288,9 @@ func clashLink(p map[string]any) (string, error) {
 		if m := clashString(p, "multiplexing"); m != "" {
 			mq.Set("multiplexing", m)
 		}
+		if tp := clashString(p, "traffic-pattern"); tp != "" {
+			mq.Set("traffic-pattern", tp)
+		}
 		return "mierus://" + url.UserPassword(clashString(p, "username"), clashString(p, "password")).String() + "@" +
 			strings.TrimSuffix(net.JoinHostPort(strings.Trim(server, "[]"), ""), ":") + "?" + queryString(mq) + frag, nil
 	case "tuic":
@@ -375,7 +379,22 @@ func clashLink(p map[string]any) (string, error) {
 		}
 		return "snell://" + user(clashString(p, "psk")) + "@" + host + "?" + queryString(sq) + frag, nil
 	case "ssh":
-		return "ssh://" + url.UserPassword(clashString(p, "username"), clashString(p, "password")).String() + "@" + host + frag, nil
+		sq := url.Values{}
+		if key := clashString(p, "private-key"); strings.Contains(key, "PRIVATE KEY") {
+			sq.Set("private_key", base64.StdEncoding.EncodeToString([]byte(key)))
+			if pass := clashString(p, "private-key-passphrase"); pass != "" {
+				sq.Set("private_key_passphrase", pass)
+			}
+		} else if key != "" && clashString(p, "password") == "" {
+			return "", errors.New("SSH: private-key is a path to a file on another device, put the key itself there")
+		}
+		if keys := clashList(p, "host-key"); len(keys) > 0 {
+			sq.Set("host_key", strings.Join(keys, ","))
+		}
+		if names := clashList(p, "host-key-algorithms"); len(names) > 0 {
+			sq.Set("host_key_algorithms", strings.Join(names, ","))
+		}
+		return "ssh://" + url.UserPassword(clashString(p, "username"), clashString(p, "password")).String() + "@" + host + "?" + queryString(sq) + frag, nil
 	}
 	return "", fmt.Errorf("clash type %q is not supported", typ)
 }

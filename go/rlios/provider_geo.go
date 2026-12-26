@@ -36,14 +36,29 @@ func providerGeoName(link, tag string) string {
 	return providerGeoDir + "/" + hex.EncodeToString(sum[:12]) + ".srs"
 }
 
-// providerGeoSet is the list from the provider's file, nil when it names none or it has not been fetched yet.
+// emptyGeoList: the file is the mark of a list the provider does not have, or a write cut short.
+func emptyGeoList(path string, info os.FileInfo) bool {
+	empty := emptyRuleSet()
+	if info.Size() == 0 {
+		return true
+	}
+	if info.Size() != int64(len(empty)) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(data, empty)
+}
+
+// providerGeoSet is the list from the provider's file, nil when it names none, it has not been fetched yet or the
+// provider does not have it: the public catalogue may.
 func providerGeoSet(route *ProviderRoute, tag string) map[string]any {
 	link, _, _ := providerGeoSource(route, tag)
 	if link == "" || dataDir == "" {
 		return nil
 	}
 	name := providerGeoName(link, tag)
-	if _, err := os.Stat(filepath.Join(dataDir, filepath.FromSlash(name))); err != nil {
+	path := filepath.Join(dataDir, filepath.FromSlash(name))
+	if info, err := os.Stat(path); err != nil || emptyGeoList(path, info) {
 		return nil
 	}
 	return map[string]any{"type": "local", "tag": tag, "format": "binary", "path": name}
@@ -56,16 +71,10 @@ func lostList(route *ProviderRoute, tag string, bundled []string) bool {
 		return false
 	}
 	path := filepath.Join(dataDir, filepath.FromSlash(providerGeoName(link, tag)))
-	info, err := os.Stat(path)
-	if err != nil {
-		return ruleSetLink(tag) == "" && !slices.Contains(bundled, tag)
-	}
-	empty := emptyRuleSet()
-	if info.Size() != int64(len(empty)) {
+	if info, err := os.Stat(path); err == nil && !emptyGeoList(path, info) {
 		return false
 	}
-	data, err := os.ReadFile(path)
-	return err == nil && bytes.Equal(data, empty)
+	return ruleSetLink(tag) == "" && !slices.Contains(bundled, tag)
 }
 
 // withoutLostLists takes the lists that cannot be had out of the rules (RawlineMobile's ProviderGeoAssets.dropLost). A

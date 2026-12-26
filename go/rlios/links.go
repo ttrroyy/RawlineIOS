@@ -554,6 +554,9 @@ func parseVMess(link string) (Profile, error) {
 		if aid, _ := strconv.Atoi(q.Get("alterId")); aid > 0 {
 			out["alter_id"] = aid
 		}
+		if mux := linkMultiplex(q); mux != nil {
+			out["multiplex"] = mux
+		}
 		if q.Get("globalPadding") == "true" {
 			out["global_padding"] = true
 		}
@@ -592,7 +595,13 @@ func parseVMess(link string) (Profile, error) {
 	if aid, _ := strconv.Atoi(str("aid")); aid > 0 {
 		out["alter_id"] = aid
 	}
+	// What the v2rayN schema has no place for: Rawline writes it as a link's query, older versions and RawlineMobile
+	// under the other name.
+	extra, _ := url.ParseQuery(strings.ReplaceAll(firstNonEmpty(str("rawlineExtra"), str("throneExtra")), "+", "%2B"))
 	q := url.Values{}
+	for key, values := range extra {
+		q[key] = values
+	}
 	q.Set("security", "tls")
 	q.Set("sni", str("sni"))
 	q.Set("alpn", str("alpn"))
@@ -613,9 +622,19 @@ func parseVMess(link string) (Profile, error) {
 		return Profile{}, fmt.Errorf("transport %q is not supported for VMess", str("net"))
 	}
 	if t != nil {
+		transportExtras(t, extra)
 		out["transport"] = t
 	}
-	if pe := packetEncoding(str("packetEncoding")); pe != "" {
+	if mux := linkMultiplex(extra); mux != nil {
+		out["multiplex"] = mux
+	}
+	if extra.Get("globalPadding") == "true" {
+		out["global_padding"] = true
+	}
+	if extra.Get("authenticatedLength") == "true" {
+		out["authenticated_length"] = true
+	}
+	if pe := packetEncoding(firstNonEmpty(extra.Get("packetEncoding"), str("packetEncoding"))); pe != "" {
 		out["packet_encoding"] = pe
 	}
 	return Profile{Name: str("ps"), Type: "vmess", Outbound: out}, nil
@@ -899,6 +918,12 @@ func parseSocks(link, scheme string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	q := u.Query()
+	gateway := truthy(first(q, "gateway", "use_gateway"))
+	if gateway && u.Hostname() == "" {
+		// The address is the network's gateway, whatever stands here.
+		u.Host = "192.0.2.1:" + firstNonEmpty(u.Port(), "1080")
+	}
 	server, port, err := hostPort(u, 1080)
 	if err != nil {
 		return Profile{}, err
@@ -910,8 +935,6 @@ func parseSocks(link, scheme string) (Profile, error) {
 	case "socks4a":
 		version = "4a"
 	}
-	q := u.Query()
-	gateway := truthy(q.Get("gateway"))
 	// socks::ParseFromLink (RawlineMobile Socks.kt): ?version= wins over the scheme; anything but 4 and 4a is 5.
 	if v := strings.ToLower(strings.TrimSpace(q.Get("version"))); q.Has("version") {
 		switch v {

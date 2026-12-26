@@ -58,6 +58,7 @@ struct RawlineApp: App {
             // Wherever it changes, a restored backup included.
             .onChange(of: store.settings.killSwitch) { on in Task { await vpn.applyKillSwitch(on) } }
             .onChange(of: store.routeChanges) { _ in vpn.reload(store) }
+            .onChange(of: store.stops) { _ in vpn.disconnect() }
             .onOpenURL { url in
                 // A file opened with Rawline (AirDrop, Files, "Open in"): an accounts profile goes to its
                 // confirmed import, anything else to the usual import.

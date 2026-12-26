@@ -275,6 +275,9 @@ func main() {
 		masqueSample(),
 		masqueServer("h3"), masqueServer("h2"),
 		"socks5://u:p@192.168.1.1:1080?gateway=1#gateway",
+		"socks5://:1080?gateway=1#gateway-only",
+		"vmess://" + base64.StdEncoding.EncodeToString([]byte(`{"v":"2","ps":"mux","add":"vm.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","net":"ws","path":"/w","tls":"tls","sni":"sni.example.com","rawlineExtra":"mux=true&mux_protocol=h2mux&mux_max_connections=4&mux_min_streams=2&mux_padding=true&brutal_enabled=true&brutal_up_mbps=20&brutal_down_mbps=50&globalPadding=true&authenticatedLength=true"}`)),
+		"mierus://user:pw@m.example.com?protocol=TCP&port=8964&traffic-pattern=CCoQAQ",
 		wireguardWarp,
 	}
 	failed := 0

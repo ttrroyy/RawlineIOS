@@ -41,7 +41,7 @@ func FetchProviderGeo(routeJSON string) error {
 				continue
 			}
 			file := filepath.Join(dataDir, filepath.FromSlash(providerGeoName(link, tag)))
-			if info, err := os.Stat(file); err == nil && time.Since(info.ModTime()) < providerGeoAge {
+			if info, err := os.Stat(file); err == nil && info.Size() > 0 && time.Since(info.ModTime()) < providerGeoAge {
 				continue
 			}
 			if need[link] == nil {
@@ -99,7 +99,7 @@ func fetchGeoLists(link string, lists map[string]string) error {
 		if err := providergeo.Convert(file.Name(), target, kind, category); err != nil {
 			// A category the provider's file does not have matches nothing; without a file of its own the whole
 			// download would run again at every connection.
-			if _, missing := os.Stat(target); missing != nil {
+			if info, missing := os.Stat(target); missing != nil || info.Size() == 0 {
 				_ = os.WriteFile(target, emptyRuleSet(), 0o644)
 			} else {
 				_ = os.Chtimes(target, time.Now(), time.Now())

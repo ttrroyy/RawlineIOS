@@ -1,6 +1,7 @@
 package rlios
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -194,7 +195,7 @@ func parseMieru(link string) (Profile, error) {
 	if m := q.Get("multiplexing"); m != "" {
 		out["multiplexing"] = m
 	}
-	if tp := q.Get("traffic-pattern"); tp != "" {
+	if tp := mieruPattern(q.Get("traffic-pattern")); tp != "" {
 		out["traffic_pattern"] = tp
 	}
 	return Profile{Name: fragmentName(link, ""), Type: "mieru", Outbound: out}, nil
@@ -287,4 +288,14 @@ func parseTrustTunnel(link string) (Profile, error) {
 		out["tls"] = tlsOptions(q, server, true)
 	}
 	return Profile{Name: fragmentName(link, ""), Type: "trusttunnel", Outbound: out}, nil
+}
+
+// mieruPattern is the traffic pattern as the core reads it, standard base64 with its padding: links lose the "=", and
+// a "+" becomes a space. "" when it is none: with one the core cannot read the server would not start at all.
+func mieruPattern(text string) string {
+	raw, ok := decodeBase64(strings.ReplaceAll(strings.TrimSpace(text), " ", "+"))
+	if !ok || raw == "" {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString([]byte(raw))
 }

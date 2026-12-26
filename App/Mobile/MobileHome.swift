@@ -34,6 +34,7 @@ struct MobileHomeView: View {
     @State private var editing: EditorTarget?
     @State private var testingServer: StoredProfile?
     @State private var checkingHashes: StoredProfile?
+    @State private var choosingTurn: StoredProfile?
     @State private var sharingQR: StoredProfile?
     @State private var choosingWarp = false
     @State private var buildingGroup = false
@@ -376,7 +377,7 @@ struct MobileHomeView: View {
                     Text("Серверов: \(count)").font(.geologica(13)).foregroundStyle(palette.muted)
                 }
                 Spacer()
-                if id == groupID { Image(systemName: "checkmark").foregroundStyle(palette.accent) }
+                ChoiceMark(id == groupID)
             }
             .padding(.horizontal, 18).frame(height: 66)
             .glass(MobilePalette.row, tint: id == groupID ? palette.accent : nil)
@@ -730,20 +731,7 @@ struct MobileHomeView: View {
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
         }
         if TurnChoice.takes(profile) {
-            // The accounts already added; new ones come from the server's settings.
-            let chosen = TurnChoice.effective(profile)
-            Menu {
-                if profile.isGroup || !["teams", "vk", "max"].contains(TurnChoice.own(profile) ?? "") {
-                    choice("Как в профиле", chosen == .profile) { TurnChoice.set(.profile, for: profile) }
-                }
-                choice(TurnService.teams.title, chosen == .teams) { TurnChoice.set(.teams, for: profile) }
-                ForEach(VKAccountStore.linked, id: \.slot) { account in
-                    choice(account.title, chosen == .first(account.slot)) { TurnChoice.set(.first(account.slot), for: profile) }
-                }
-                ForEach(MAXAccountStore.shared.linkedSlots, id: \.self) { slot in
-                    choice(MAXAccountStore.shared.title(slot), chosen == .second(slot)) { TurnChoice.set(.second(slot), for: profile) }
-                }
-            } label: { Label("TURN аккаунт", systemImage: "person.crop.circle") }
+            Button { leave { choosingTurn = profile } } label: { Label("TURN аккаунт", systemImage: "person.crop.circle") }
         }
         Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
             Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")
@@ -757,12 +745,6 @@ struct MobileHomeView: View {
             } label: { Label("Переместить в группу", systemImage: "folder") }
         }
         Button(role: .destructive) { leave { confirmDelete = profile } } label: { Label("Удалить", systemImage: "trash") }
-    }
-
-    private func choice(_ title: String, _ current: Bool, _ pick: @escaping () -> Void) -> some View {
-        Button { leave(pick) } label: {
-            if current { Label(title, systemImage: "checkmark") } else { Text(title) }
-        }
     }
 
     private func togglePin(_ profile: StoredProfile) {
@@ -854,7 +836,7 @@ struct MobileHomeView: View {
 
     private var importSheets: ImportSheets {
         ImportSheets(showingImport: $showingImport, importText: $importText, editing: $editing, testingServer: $testingServer,
-                     checkingHashes: $checkingHashes, sharingQR: $sharingQR, choosingWarp: $choosingWarp, buildingGroup: $buildingGroup,
+                     checkingHashes: $checkingHashes, choosingTurn: $choosingTurn, sharingQR: $sharingQR, choosingWarp: $choosingWarp, buildingGroup: $buildingGroup,
                      scanning: $scanning, qrPhoto: $qrPhoto, pickingQRPhoto: $pickingQRPhoto, importingFile: $importingFile, sharing: $sharing)
     }
 }
@@ -1117,6 +1099,7 @@ struct ImportSheets: ViewModifier {
     @Binding var editing: EditorTarget?
     @Binding var testingServer: StoredProfile?
     @Binding var checkingHashes: StoredProfile?
+    @Binding var choosingTurn: StoredProfile?
     @Binding var sharingQR: StoredProfile?
     @Binding var choosingWarp: Bool
     @Binding var buildingGroup: Bool
@@ -1155,6 +1138,7 @@ struct ImportSheets: ViewModifier {
                 }
             }
             .sheet(item: $checkingHashes) { HashCheckView(profile: $0).mobileThemed() }
+            .sheet(item: $choosingTurn) { TurnChoiceSheet(profile: $0).mobileThemed() }
             .sheet(item: $sharingQR) { ServerQRView(profile: $0).mobileThemed() }
             .sheet(item: $testingServer) { profile in ServerTestsView(profile: profile).environmentObject(store).mobileThemed() }
             .sheet(item: $editing) { target in ProfileEditorView(original: target.profile).environmentObject(store).mobileThemed() }
@@ -1320,7 +1304,9 @@ enum ProtocolLabel {
         case "mrtt":
             let provider = str(carrier["provider"])
             return "MRTT (" + (provider == "max" ? "MAX" : provider == "teams" ? "VK Teams" : "VK") + ")"
-        case "freeturn": return "FreeTurn (" + (str(carrier["provider"]) == "direct" ? "Direct" : "VK") + ")"
+        case "freeturn":
+            let provider = str((carrier["core"] as? [String: Any])?["provider"] ?? carrier["provider"])
+            return "FreeTurn (" + (provider == "direct" ? "Direct" : "VK") + ")"
         case "csqtt":
             let version = str(carrier["version"])
             let turn = str(carrier["turn_transport"]).uppercased()

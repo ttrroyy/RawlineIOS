@@ -194,6 +194,7 @@ struct CurrentConnectionsView: View {
     @StateObject private var model = StatsModel()
     @State private var expanded: Set<String> = []
     @AppStorage("show-closed-connections") private var showClosed = true
+    @State private var choosing = false
 
     private struct Site: Identifiable {
         let id: String
@@ -234,9 +235,10 @@ struct CurrentConnectionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            Menu {
-                Toggle("Показывать недавно закрытые", isOn: $showClosed)
-            } label: { Image(systemName: "ellipsis.circle") }
+            Button { choosing = true } label: { Image(systemName: "ellipsis.circle") }
+        }
+        .sheet(isPresented: $choosing) {
+            SwitchSheet(title: Text("Соединения")) { Toggle("Показывать недавно закрытые", isOn: $showClosed) }.mobileThemed()
         }
         .onAppear(perform: follow)
         .onDisappear { model.stop() }
@@ -327,50 +329,5 @@ struct SheetRowStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-/// A form row that opens a menu of choices, its value written in the palette's own colours: the system picker's
-/// value took the tint, and in some themes could not be read on the row.
-struct ChoiceRow<Value: Hashable>: View {
-    @Environment(\.palette) private var palette
-    @Environment(\.isEnabled) private var enabled
-    let title: Text
-    let options: [(Text, Value)]
-    @Binding var selection: Value
-    /// Shown when no option is the selection.
-    var fallback: Text?
-
-    init(_ title: LocalizedStringKey, selection: Binding<Value>, options: [(Text, Value)], fallback: Text? = nil) {
-        self.init(Text(title), selection: selection, options: options, fallback: fallback)
-    }
-
-    init(_ title: Text, selection: Binding<Value>, options: [(Text, Value)], fallback: Text? = nil) {
-        self.title = title
-        self.options = options
-        self.fallback = fallback
-        _selection = selection
-    }
-
-    var body: some View {
-        Menu {
-            Picker(selection: $selection) {
-                ForEach(options, id: \.1) { $0.0.tag($0.1) }
-            } label: { title }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: 8) {
-                title.foregroundStyle(palette.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                (options.first { $0.1 == selection }?.0 ?? fallback ?? Text("Не задано"))
-                    .foregroundStyle(palette.muted).multilineTextAlignment(.trailing)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium)).foregroundStyle(palette.muted)
-            }
-            .opacity(enabled ? 1 : 0.45)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
     }
 }

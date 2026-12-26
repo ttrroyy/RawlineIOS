@@ -5,35 +5,6 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
-struct ProfileRow: View {
-    let profile: StoredProfile
-    let selected: Bool
-    var latency: Int?
-    var exitInfo: String?
-
-    var body: some View {
-        HStack {
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.name).foregroundStyle(.primary)
-                Text(profile.supported ? profile.type.uppercased() : "\(profile.type.uppercased()) · скоро")
-                    .font(.caption)
-                    .foregroundStyle(profile.supported ? Color.secondary : Color.orange)
-                if let exitInfo {
-                    Text(exitInfo).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer()
-            if let latency {
-                Text(latency < 0 ? "✕" : "\(latency) мс")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(latency < 0 ? Color.red : latency < 300 ? Color.green : Color.orange)
-            }
-        }
-    }
-}
-
 struct LogView: View {
     @EnvironmentObject private var store: ProfileStore
     @Environment(\.palette) private var palette
@@ -44,6 +15,7 @@ struct LogView: View {
     @State private var searching = false
     @State private var clearing = false
     @State private var choosingDetail = false
+    @State private var hiding = false
     @State private var atBottom = true
     @State private var lastSize: UInt64 = .max
     /// The search, as RawlineMobile's: text or a regex, and only warnings and errors.
@@ -104,22 +76,13 @@ struct LogView: View {
                     .accessibilityLabel("Поделиться журналом")
                 Button { clearing = true } label: { Image(systemName: "trash") }
                     .accessibilityLabel("Очистить журнал")
-                // Plain items with a check, not Toggles: a Toggle in a Menu drew its check on a row of its own
-                // on iPad (an empty checked line) and the long title wrapped off the menu's edge.
                 Menu {
                     Section {
                         Button("Обновить") { Task { lastSize = .max; await reload() } }
                         Button("Сохранить журнал…") { saving = LogDocument(text: exportText()) }
                         Button("Подробность логов") { choosingDetail = true }
                     }
-                    Section("Скрывать в журнале") {
-                        Button { redact.toggle() } label: { checked("Личные данные", redact) }
-                        Button {
-                            hideDestinations.toggle()
-                            LogView.hideDestinationsDefault = hideDestinations
-                        } label: { checked("Адреса назначения", redact && hideDestinations) }
-                        .disabled(!redact)
-                    }
+                    Button("Скрывать в журнале") { hiding = true }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
@@ -143,14 +106,25 @@ struct LogView: View {
                 Task { lastSize = .max; await reload() }
             }
         } message: { Text("Очистить логи текущего и предыдущего подключения?") }
-        .confirmationDialog("Подробность логов", isPresented: $choosingDetail, titleVisibility: .visible) {
-            ForEach(LogView.details, id: \.level) { detail in
-                Button(detail.title + (store.settings.logLevel == detail.level ? " ✓" : "")) {
-                    store.settings.logLevel = detail.level
-                    store.saveSettings()
-                }
+        .sheet(isPresented: $choosingDetail) {
+            ChoiceSheet(title: Text("Подробность логов"), options: LogView.details.map { (Text(verbatim: $0.title), $0.level) },
+                        chosen: store.settings.logLevel, note: Text("Применяется при следующем подключении.")) {
+                store.settings.logLevel = $0
+                store.saveSettings()
             }
-        } message: { Text("Применяется при следующем подключении.") }
+            .mobileThemed()
+        }
+        .sheet(isPresented: $hiding) {
+            SwitchSheet(title: Text("Скрывать в журнале")) {
+                Toggle("Личные данные", isOn: $redact)
+                Toggle("Адреса назначения", isOn: Binding(get: { redact && hideDestinations }, set: {
+                    hideDestinations = $0
+                    LogView.hideDestinationsDefault = $0
+                }))
+                .disabled(!redact)
+            }
+            .mobileThemed()
+        }
         .task {
             // Re-read every second while the screen is open, as RawlineMobile does.
             while !Task.isCancelled {
@@ -223,10 +197,6 @@ struct LogView: View {
         } catch {
             store.message = "Не удалось экспортировать журнал: \(error.localizedDescription)"
         }
-    }
-
-    @ViewBuilder private func checked(_ title: LocalizedStringKey, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
     }
 
     static func fileName() -> String {

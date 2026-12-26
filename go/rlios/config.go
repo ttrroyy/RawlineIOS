@@ -460,7 +460,11 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if !settings.DNS.RoutingOff {
 		dnsRules = append(dnsRules, routeDNSRules(route)...)
 	}
-	guarded := pendingGuards(rules, final)
+	rest := final
+	if route != nil && route.DefaultBlock {
+		rest = "" // what no list took is refused, not sent past the server
+	}
+	guarded := pendingGuards(rules, rest)
 	if settings.BlockQUIC {
 		rules = guardQUIC(rules, quicFrom, final == tagProxy)
 	}
@@ -485,6 +489,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	startFromBundled(ruleSets, settings.BundledRuleSets)
 	matchUntilLoaded(ruleSets, guarded)
+	ruleSets = splitDirectDNSLists(ruleSets, dns)
 	if settings.RuleSetHours > 0 {
 		for _, rs := range ruleSets {
 			rs.(map[string]any)["update_interval"] = strconv.Itoa(settings.RuleSetHours) + "h"

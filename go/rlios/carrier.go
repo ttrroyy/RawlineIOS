@@ -137,8 +137,8 @@ func helperTURN(spec *CarrierSpec, account map[string]any) {
 // CSQTT and FreeTurn go to the TURN helper; on a VK account FreeTurn reads vk_token and CSQTT makes the calls
 // itself (as RawlineMobile's launch configs carry them).
 func bindAccount(spec *CarrierSpec, settings Settings) error {
-	if spec.Account == "" {
-		return nil
+	if core, _ := spec.Config["core"].(map[string]any); spec.Account == "" || spec.Kind == "freeturn" && str(core["provider"]) == "direct" {
+		return nil // no relay, no account
 	}
 	if spec.Account == "teams" {
 		// VK Teams guest calls: TURN without an account or hashes (RawlineMobile's CarrierPlan "teams").

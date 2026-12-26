@@ -311,14 +311,17 @@ func carrierFromForm(kind string, form, was map[string]any) (map[string]any, err
 				list = append(list, ip.String())
 			}
 			c["dns"] = list
+		} else if _, emptied := c["dns"].(string); emptied {
+			delete(c, "dns") // an emptied field: the transport wants a list or nothing
 		}
 		if _, err := decodeAivpnKey(str(c["key"])); err != nil {
 			return nil, err
 		}
 	case "cottendns":
 		cotten, _ := c["cotten"].(map[string]any)
-		if changed("cotten") {
-			c["options"] = cottenOptions(cotten)
+		// CottenMAX's names are as long as the domain makes them.
+		if _, kept := was["cotten"]; changed("cotten") || kept && changed("domain") {
+			c["options"] = cottenOptions(cotten, str(c["domain"]))
 		} else if _, ok := was["cotten"]; !ok {
 			delete(c, "cotten")
 		}

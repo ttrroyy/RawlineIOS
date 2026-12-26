@@ -350,6 +350,7 @@ struct PrefTextRow: View {
     var placeholder: String?
     /// Ready values: a tap offers them, with typing one's own last.
     var suggestions: [String] = []
+    @State private var choosing = false
     @State private var editing = false
     @State private var draft = ""
 
@@ -358,12 +359,12 @@ struct PrefTextRow: View {
             if suggestions.isEmpty {
                 Button(action: edit) { PrefLabel(title: title, summary: summary) }
             } else {
-                Menu {
-                    Picker(title, selection: $value) {
-                        ForEach(value.isEmpty || suggestions.contains(value) ? suggestions : suggestions + [value], id: \.self) { Text($0).tag($0) }
+                Button { choosing = true } label: { PrefLabel(title: title, summary: summary) }
+                    .sheet(isPresented: $choosing) {
+                        ChoiceSheet(title: Text(verbatim: title),
+                                    options: (value.isEmpty || suggestions.contains(value) ? suggestions : suggestions + [value]).map { (Text(verbatim: $0), $0) },
+                                    chosen: value, other: edit) { value = $0 }.mobileThemed()
                     }
-                    Button("Ввести вручную", action: edit)
-                } label: { PrefLabel(title: title, summary: summary) }
             }
         }
         .buttonStyle(.plain)
@@ -408,21 +409,22 @@ struct PrefTextRow: View {
     }
 }
 
-/// SimpleMenuPreference: the title with the chosen caption; a tap opens the menu.
+/// SimpleMenuPreference: the title with the chosen caption; a tap opens the choice.
 struct PrefChoiceRow: View {
     let title: String
     let options: [(String, String)]
     @Binding var selection: String
+    @State private var choosing = false
 
     var body: some View {
-        Menu {
-            Picker(title, selection: $selection) {
-                ForEach(options, id: \.1) { Text($0.0).tag($0.1) }
-            }
-        } label: {
+        Button { choosing = true } label: {
             PrefLabel(title: title, summary: options.first { $0.1 == selection }?.0 ?? (selection.isEmpty ? "Не задано" : selection))
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $choosing) {
+            ChoiceSheet(title: Text(verbatim: title), options: options.map { (Text(verbatim: $0.0), $0.1) }, chosen: selection) { selection = $0 }
+                .mobileThemed()
+        }
     }
 }
 

@@ -26,7 +26,7 @@ struct HashCheckView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { RliosStopHashCheck(); dismiss() }
+                    Button("Закрыть") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.running { ProgressView() } else { Button("Ещё раз") { model.start(profile) } }
@@ -34,6 +34,8 @@ struct HashCheckView: View {
             }
         }
         .onAppear { model.start(profile) }
+        // However it is closed, a swipe down included.
+        .onDisappear { RliosStopHashCheck() }
     }
 }
 

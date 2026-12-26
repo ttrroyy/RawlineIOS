@@ -96,6 +96,7 @@ struct DeployListView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { created = nil } } }
             }
             .environmentObject(store)
+            .mobileThemed()
         }
         .onAppear(perform: reload)
     }

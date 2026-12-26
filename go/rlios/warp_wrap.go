@@ -3,6 +3,7 @@ package rlios
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -38,15 +39,76 @@ func isWarp(p Profile) bool {
 	return false
 }
 
+// warpKeys are the identities of the WARPs a profile holds, whatever their other settings: Cloudflare keeps one
+// session for each.
+func warpKeys(p Profile) map[string]bool {
+	keys := map[string]bool{}
+	hops := p.Members
+	if len(hops) == 0 {
+		hops = []Profile{p}
+	}
+	for _, hop := range hops {
+		if len(hop.Members) > 0 {
+			for key := range warpKeys(hop) {
+				keys[key] = true
+			}
+		} else if key := str(hop.Outbound["private_key"]); key != "" && isWarp(hop) {
+			keys[key] = true
+		}
+	}
+	return keys
+}
+
+// exitWarpKey is the identity of the WARP the profile's traffic leaves through, "" when it is none.
+func exitWarpKey(p Profile) string {
+	if p.Type == "chain" && len(p.Members) > 0 {
+		p = p.Members[len(p.Members)-1]
+	}
+	if p.Type == "urltest" || !isWarp(p) {
+		return ""
+	}
+	return str(p.Outbound["private_key"])
+}
+
+// noteWarps remembers by which tag each WARP of the profile can be reached, for the rules that name the same one.
+func (s *proxySet) noteWarps(p Profile, tag string) {
+	if s.warps == nil {
+		s.warps = map[string]string{}
+	}
+	if p.Type == "urltest" {
+		for i, m := range p.Members {
+			if key := exitWarpKey(m); key != "" && key != s.withoutWarp && s.warps[key] == "" {
+				s.warps[key] = tag + "-" + strconv.Itoa(i)
+			}
+		}
+	} else if key := exitWarpKey(p); key != "" && s.warps[key] == "" {
+		s.warps[key] = tag
+	}
+}
+
 // addMain puts the selected server in the set, behind WARP when the settings say so; the result is the tag of the
 // server alone.
 func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 	warp := settings.Warp
 	if warp == nil || isWarp(p) {
+		s.noteWarps(p, tagProxy)
 		return tagProxy, s.add(p, tagProxy, "")
 	}
 	if !isWarp(*warp) {
 		return "", errors.New("WARP: выбранный профиль не WARP, выберите другой в настройках WARP")
+	}
+	if key := exitWarpKey(*warp); warpKeys(p)[key] {
+		// One identity cannot run inside itself. An auto selector goes on without such servers, anything else, a
+		// chain through this very WARP among them, runs as it is.
+		others := false
+		for _, m := range p.Members {
+			others = others || p.Type == "urltest" && !warpKeys(m)[key]
+		}
+		if !others {
+			s.noteWarps(p, tagProxy)
+			return tagProxy, s.add(p, tagProxy, "")
+		}
+		s.withoutWarp = key
 	}
 	hop, masque := *warp, warp.Outbound["type"] == "masque"
 	if carriesTCPOnly(p) {
@@ -64,6 +126,9 @@ func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 	if err := s.add(hop, tagProxy, tagNoWarp); err != nil {
 		return "", fmt.Errorf("WARP: %w", err)
 	}
+	s.noteWarps(*warp, tagProxy)
+	s.noteWarps(p, tagNoWarp)
+	s.withoutWarp = ""
 	return tagNoWarp, nil
 }
 

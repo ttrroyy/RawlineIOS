@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -421,7 +422,7 @@ var fluxKeyTransports = map[string]bool{"yandex": true, "volga": true, "max": tr
 
 // parseOpenFluxKey reads openflux://import?data=<base64url JSON> of the wlruscfd/openflux-server fork.
 func parseOpenFluxKey(link string) (Profile, error) {
-	text := strings.TrimSpace(link)
+	text, _, _ := strings.Cut(strings.TrimSpace(link), "#")
 	_, query, _ := strings.Cut(text, "?")
 	var encoded string
 	for _, part := range strings.Split(query, "&") {
@@ -437,7 +438,11 @@ func parseOpenFluxKey(link string) (Profile, error) {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return Profile{}, errors.New("openflux import data is not JSON")
 	}
-	return openFluxKeyProfile(in)
+	p, err := openFluxKeyProfile(in)
+	if name := fragmentName(link, ""); err == nil && name != "" {
+		p.Name = name
+	}
+	return p, err
 }
 
 func openFluxKeyProfile(in map[string]any) (Profile, error) {
@@ -619,7 +624,7 @@ func parseWhiteDNS(link, scheme string) (Profile, error) {
 		return p, err
 	}
 	cfg := map[string]any{"type": "cottendns", "domain": strings.Join(domains, ","), "mkey": key, "encryption": method,
-		"resolvers": anyList(resolvers), "system_resolvers": publicResolvers, "options": cottenOptions(j.Profile.Cotten)}
+		"resolvers": anyList(resolvers), "system_resolvers": publicResolvers, "options": cottenOptions(j.Profile.Cotten, strings.Join(domains, ","))}
 	if len(j.Profile.Cotten) > 0 {
 		cfg["cotten"] = j.Profile.Cotten // the editor's: changing the preset makes the options anew
 	}
@@ -634,8 +639,8 @@ func anyList(v []any) []any {
 }
 
 // cottenOptions renders WhiteDNS's cottenSettings as CottenDNS keys, as DnsTunnel.cottenOptions does
-// (CottenMAX fine-tuning aside: its defaults apply).
-func cottenOptions(s map[string]any) map[string]any {
+// for the profile's own domains.
+func cottenOptions(s map[string]any, domain string) map[string]any {
 	o := map[string]any{"STARTUP_MODE": "resolvers", "MIN_UPLOAD_MTU": 40, "MIN_DOWNLOAD_MTU": 300, "MAX_UPLOAD_MTU": 140,
 		"MAX_DOWNLOAD_MTU": 3000, "MTU_TEST_TIMEOUT_RESOLVERS": 2.5, "MTU_TEST_TIMEOUT_LOGS": 2.5,
 		"RESOLVER_UDP_CONNECTION_POOL_SIZE": 64, "STREAM_QUEUE_INITIAL_CAPACITY": 128, "ORPHAN_QUEUE_INITIAL_CAPACITY": 32,
@@ -761,5 +766,100 @@ func cottenOptions(s map[string]any) map[string]any {
 		}
 		o["MTU_GROUP_GAP_RATIO"] = 0.25
 	}
+	fine, _ := s["cottenMaxOptions"].(map[string]any)
+	if !legacy {
+		cottenFine(o, fine, transport, domain, labels, cmax)
+	}
 	return o
+}
+
+// cottenFine adds the profile's cottenMaxOptions: two for encrypted resolvers in any mode, the rest for CottenMAX.
+func cottenFine(o, m map[string]any, transport, domain string, labels int, cmax bool) {
+	num := func(key string, fallback int) int {
+		if _, ok := m[key]; !ok {
+			return fallback
+		}
+		n, err := strconv.ParseFloat(strings.TrimSpace(fmt.Sprint(m[key])), 64)
+		if err != nil {
+			return fallback
+		}
+		return int(n)
+	}
+	on := func(key string) bool { return truthy(fmt.Sprint(m[key])) }
+	words := func(text string) []string {
+		return strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' || r == ' ' || r == '\t' })
+	}
+	switch transport {
+	case "dot", "doh", "doh3", "doq":
+		if n := num("dnsPaddingBlockSize", 0); n > 0 {
+			o["DNS_PADDING_BLOCK_SIZE"] = n
+		}
+		if transport == "doh3" && on("doh3FallbackToDoh") {
+			o["RESOLVER_HTTP3_FALLBACK"] = true
+		}
+	}
+	if !cmax {
+		return
+	}
+	// The server takes eight domains at most, its spare ones included.
+	var all []string
+	names := func(text string) (out []string) {
+		for _, d := range words(text) {
+			if d = strings.ToLower(strings.TrimSuffix(d, ".")); d != "" && !slices.Contains(all, d) {
+				all, out = append(all, d), append(out, d)
+			}
+		}
+		return out
+	}
+	primary := names(domain)
+	standby := names(str(m["standbyDomains"]))
+	standby = standby[:min(len(standby), max(8-len(primary), 0))]
+	if len(standby) > 0 {
+		o["STANDBY_DOMAINS"] = standby
+	}
+	// The first HELLO carries 55 base32 characters under the reserved subtree: a long domain needs a longer name.
+	hello, jitter := 101, 0
+	if on("labelCountJitter") {
+		jitter = 3
+	}
+	for i, d := range append(slices.Clone(primary), standby...) {
+		n := len("cottenmax-v1."+d) + 1 + 55 + 54/labels + jitter
+		if i == 0 || n > hello {
+			hello = n
+		}
+	}
+	safe := max(num("safeQName", 101), hello)
+	o["COTTENMAX_SAFE_QNAME"] = safe
+	o["COTTENMAX_MAX_QNAME"] = max(num("maxQName", 253), safe)
+	for key, from := range map[string]struct {
+		name     string
+		fallback int
+	}{
+		"COTTENMAX_FAILOVER_AFTER_MILLISECONDS": {"failoverAfterMs", 3000},
+		"COTTENMAX_MAX_ANSWER":                  {"maxAnswer", 1232},
+		"COTTENMAX_MAX_PATH_WINDOW":             {"maxPathWindow", 256},
+		"COTTENMAX_MAX_INFLIGHT":                {"maxInflight", 256},
+		"COTTENMAX_FEC_DATA_SHARDS":             {"fecDataShards", 4},
+		"COTTENMAX_FEC_PARITY_SHARDS":           {"fecParityShards", 1},
+		"COTTENMAX_SESSION_IDLE_MILLISECONDS":   {"sessionIdleMs", 90000},
+		"COTTENMAX_HOLD_MILLISECONDS":           {"holdMs", 500},
+	} {
+		o[key] = num(from.name, from.fallback)
+	}
+	o["COTTENMAX_FEC_DOWNLOAD_ENABLED"] = on("fecDownloadEnabled")
+	o["QNAME_LABEL_COUNT_JITTER"] = on("labelCountJitter")
+	if on("qnameLossGuard") {
+		o["COTTENMAX_QNAME_LOSS_GUARD"] = true
+	}
+	o["RESOLVER_DISCOVERY_ENABLED"] = on("discoveryEnabled")
+	if on("discoveryEnabled") {
+		o["RESOLVER_DISCOVERY_COUNTRY"] = strings.ToLower(strings.TrimSpace(str(m["discoveryCountry"])))
+		o["RESOLVER_DISCOVERY_SAMPLE_RANGES"] = num("discoverySampleRanges", 0)
+		o["RESOLVER_DISCOVERY_WANT"] = num("discoveryWant", 16)
+		o["RESOLVER_DISCOVERY_CONCURRENCY"] = num("discoveryConcurrency", 16)
+		o["RESOLVER_DISCOVERY_PACE_MILLISECONDS"] = num("discoveryPaceMs", 20)
+		if list := words(str(m["discoveryCandidates"])); len(list) > 0 {
+			o["RESOLVER_DISCOVERY_CANDIDATES"] = list
+		}
+	}
 }

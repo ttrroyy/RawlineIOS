@@ -102,7 +102,7 @@ struct AutoSelectView: View {
                         } else {
                             Text("—").foregroundStyle(.secondary)
                         }
-                        if member.name == model.now { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        if member.name == model.now { ChoiceMark(true, size: 18) }
                     }
                 }
                 Button(model.testing ? "Проверяю…" : "Проверить все сейчас") {

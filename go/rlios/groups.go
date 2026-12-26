@@ -14,6 +14,10 @@ type proxySet struct {
 	outbounds, endpoints       []any
 	xrayIn, xrayOut, xrayRules []any
 	carriers                   []CarrierSpec
+	// warps are the tags the WARPs in the set answer under, by identity (warp_wrap.go).
+	warps map[string]string
+	// withoutWarp is the identity an auto selector leaves out: the WARP it runs behind.
+	withoutWarp string
 }
 
 // add puts profile p in the set under tag. detour, when set, is the tag p dials through.
@@ -225,6 +229,9 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 	for i, m := range p.Members {
 		if len(m.Members) > 0 && m.Type != "chain" { // a balancer's server may dial through another
 			return errors.New("groups cannot be nested")
+		}
+		if s.withoutWarp != "" && warpKeys(m)[s.withoutWarp] {
+			continue // addMain: the WARP around this group; the others keep their numbers
 		}
 		t := tag + "-" + strconv.Itoa(i)
 		if err := s.add(m, t, detour); err != nil {

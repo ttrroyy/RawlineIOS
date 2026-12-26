@@ -81,7 +81,8 @@ enum WarpCheck {
 
     private final class Result { var latency: Int? }
 
-    static func run(_ warp: String, through server: StoredProfile?, settings: VPNSettings) async -> Outcome {
+    /// `wanted` is asked right before the test starts: the window may be gone by then.
+    static func run(_ warp: String, through server: StoredProfile?, settings: VPNSettings, wanted: () -> Bool = { true }) async -> Outcome {
         if let own = StoredProfile.fromParserOutput("[" + warp + "]", group: nil).first, ProfileStore.heldByTunnel(own) { return .busy }
         var json = warp
         if let server {
@@ -96,6 +97,7 @@ enum WarpCheck {
             guard let data = try? JSONSerialization.data(withJSONObject: chain) else { return .failed }
             json = String(decoding: data, as: UTF8.self)
         }
+        guard wanted() else { return .failed }
         let result = Result()
         var kept: URLTestCallback?
         let timeout = Int32(max(8, min(30, settings.testTimeout)) * 1000)
@@ -103,7 +105,7 @@ enum WarpCheck {
             let callback = URLTestCallback(onResult: { _, ms in if ms >= 0 { result.latency = ms } }, onDone: { done.resume() })
             kept = callback
             var error: NSError?
-            if !RliosURLTest("[" + json + "]", settings.json, settings.testURL, timeout, callback, &error) { done.resume() }
+            if !RliosWarpTest("[" + json + "]", settings.json, settings.testURL, timeout, callback, &error) { done.resume() }
         }
         _ = kept
         return result.latency.map(Outcome.connected) ?? .failed
@@ -170,7 +172,7 @@ final class WarpMaker: ObservableObject {
             guard error == nil, !profile.isEmpty else { continue }
             status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title)…") }
                 ?? String(localized: "Проверяю подключение: \(title)…")
-            let outcome = await WarpCheck.run(profile, through: server, settings: settings)
+            let outcome = await WarpCheck.run(profile, through: server, settings: settings, wanted: { run == mine })
             guard run == mine else { return nil }
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
@@ -197,7 +199,8 @@ final class WarpMaker: ObservableObject {
         guard running else { return }
         run += 1
         (running, status) = (false, nil)
-        RliosStopURLTests()
+        // Only this check: a ping or a speed test on another screen goes on.
+        RliosStopWarpTest()
     }
 }
 
@@ -408,7 +411,7 @@ struct WarpAddView: View {
                                         Text(item.about).font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 8)
-                                    if kind == item.id { Image(systemName: "checkmark") }
+                                    ChoiceMark(kind == item.id)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -425,10 +428,8 @@ struct WarpAddView: View {
                             TextField(WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)), text: $name)
                                 .multilineTextAlignment(.trailing)
                         }
-                        Picker("Группа", selection: $group) {
-                            Text("Список серверов").tag("")
-                            ForEach(store.db.subscriptions) { Text(verbatim: $0.name).tag($0.id.uuidString) }
-                        }
+                        ChoiceRow("Группа", selection: $group,
+                                  options: [(Text("Список серверов"), "")] + store.db.subscriptions.map { (Text(verbatim: $0.name), $0.id.uuidString) })
                     } footer: {
                         Text("Можно выбрать и подписку: при её обновлении WARP останется в группе.")
                     }.mobileRow()
@@ -530,7 +531,7 @@ private struct WarpServerPicker: View {
                         HStack {
                             Text("Напрямую, без сервера")
                             Spacer()
-                            if choice == nil { Image(systemName: "checkmark") }
+                            ChoiceMark(choice == nil)
                         }
                         .contentShape(Rectangle())
                     }
@@ -544,7 +545,7 @@ private struct WarpServerPicker: View {
                                 Text(verbatim: ProtocolLabel.of(profile)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if choice == profile.id { Image(systemName: "checkmark") }
+                            ChoiceMark(choice == profile.id)
                         }
                         .contentShape(Rectangle())
                     }

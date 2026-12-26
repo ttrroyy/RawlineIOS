@@ -63,7 +63,7 @@ struct GroupBuilderView: View {
                             if let i = picked.firstIndex(of: profile.id) { picked.remove(at: i) } else { picked.append(profile.id) }
                         } label: {
                             HStack {
-                                Image(systemName: picked.contains(profile.id) ? "checkmark.circle.fill" : "circle")
+                                ChoiceMark(picked.contains(profile.id), many: true)
                                 Text(profile.name).foregroundStyle(.primary)
                                 Spacer()
                                 Text(profile.type.uppercased()).font(.caption).foregroundStyle(.secondary)

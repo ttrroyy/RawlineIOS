@@ -27,6 +27,8 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var testRun = 0
     /// Moves on when an update changed the routing the selected server runs under: a running tunnel reloads.
     @Published private(set) var routeChanges = 0
+    /// Moves on when the running tunnel's server was deleted: the tunnel stops.
+    @Published private(set) var stops = 0
     /// Servers whose ping is under way: each shows its spinner until its own result comes.
     @Published private(set) var pinging: Set<UUID> = []
     /// Subscriptions being fetched: their refresh arrows turn meanwhile.
@@ -85,8 +87,16 @@ final class ProfileStore: ObservableObject {
 
     func delete(at offsets: IndexSet, in list: [StoredProfile]) {
         let ids = Set(offsets.map { list[$0].id })
+        stopIfRunning(ids)
         db.profiles.removeAll { ids.contains($0.id) }
         persist()
+    }
+
+    /// The server the tunnel runs through is being deleted: the tunnel goes down with it, as on Android, or it would run
+    /// on through a server that is no longer in the list.
+    private func stopIfRunning(_ ids: Set<UUID>) {
+        guard let running = VPNController.runningID(among: db.profiles), ids.contains(running) else { return }
+        stops += 1
     }
 
     /// Drops what a test found unfit, except the server the tunnel runs through now. Returns how many went.
@@ -146,7 +156,7 @@ final class ProfileStore: ObservableObject {
             return
         }
         if let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? ""), !trimmed.contains("\n"),
-           url.path.count > 1 || url.query != nil && !Self.isProxyLink(trimmed) {
+           url.path.count > 1 || (url.query != nil && !Self.isProxyLink(trimmed)) {
             await addSubscription(url: trimmed)
             return
         }
@@ -174,8 +184,9 @@ final class ProfileStore: ObservableObject {
         return error == nil
     }
 
-    /// Saves the editor's result: a new profile (`replacing` nil) or an edited one, which keeps its id
-    /// and drops out of its subscription so the next update does not overwrite it.
+    /// Saves the editor's result: a new profile (`replacing` nil) or an edited one, which keeps its id and its place in
+    /// the subscription. The provider's own version comes back with the next update, as in the other Rawline apps; a
+    /// server to keep as edited is moved to another group.
     func saveEdited(profileJSON: String, replacing old: StoredProfile?, group: String? = nil, local: Bool? = nil) throws {
         var error: NSError?
         let config = RliosBuildConfigJSON(profileJSON, settings.json, &error)
@@ -355,6 +366,9 @@ final class ProfileStore: ObservableObject {
             for i in fresh.indices where fresh[i].type == "urltest" && checked.contains(fresh[i].id) {
                 fresh[i].json = StoredProfile.groupJSON(fresh[i].json, stallCheck: true)
             }
+            // Those known to be in a wrong country do not come back until the test below.
+            let (fitting, unfit) = ExitCountries.fitting(fresh, sub.countries, keeping: VPNController.runningID(among: db.profiles))
+            fresh = fitting
             db.profiles.removeAll { $0.group == sub.id.uuidString }
             db.profiles.append(contentsOf: fresh + own)
             // The selected server, its id kept, stays selected when the provider still lists it.
@@ -374,8 +388,10 @@ final class ProfileStore: ObservableObject {
             if sub.useRoute != false, (sub.route ?? "") != route, selected?.group == sub.id.uuidString { routeChanges += 1 }
             let count = fresh.count, filtered = await applyCountries(sub.id)
             switch filtered {
-            case .some(0): message = String(localized: "\(sub.name): \(count) серверов")
-            case .some(let out): message = String(localized: "\(sub.name): \(count - out) серверов, по стране убрано \(out)")
+            case .some(0) where unfit == 0: message = String(localized: "\(sub.name): \(count) серверов")
+            case .some(let tested):
+                let out = tested + unfit
+                message = String(localized: "\(sub.name): \(count - tested) серверов, по стране убрано \(out)")
             case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
             }
         } catch {
@@ -493,6 +509,7 @@ final class ProfileStore: ObservableObject {
     }
 
     func removeSubscription(_ sub: Subscription) {
+        stopIfRunning(Set(db.profiles.filter { $0.group == sub.id.uuidString }.map(\.id)))
         db.subscriptions.removeAll { $0.id == sub.id }
         db.profiles.removeAll { $0.group == sub.id.uuidString }
         persist()

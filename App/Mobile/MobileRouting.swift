@@ -106,8 +106,7 @@ struct MobileRoutingView: View {
                 reload()
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: current ? "checkmark.circle.fill" : "circle").font(.system(size: 22))
-                        .foregroundStyle(current ? palette.accent : palette.muted)
+                    ChoiceMark(current)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(profile.map(\.name) ?? String(localized: "По умолчанию")).font(.geologica(16, .bold)).lineLimit(1)
                         Text(profile.map(summary) ?? String(localized: "Всё через сервер, кроме общих правил ниже"))
@@ -426,7 +425,7 @@ struct RuleSetPicker: View {
             HStack {
                 Text(name).foregroundStyle(palette.text).multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: on ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(on ? palette.accent : palette.muted)
+                ChoiceMark(on, many: true)
             }
             .contentShape(Rectangle())
         }

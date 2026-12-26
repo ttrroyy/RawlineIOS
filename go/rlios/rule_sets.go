@@ -164,7 +164,7 @@ func startFromBundled(ruleSets []any, bundled []string) {
 // pendingGuards are the lists that must match everything until they are downloaded: an empty one would send traffic
 // meant for the server past it. These are the lists of a rule to a server while the rest goes direct, and of
 // "everything but this list goes direct" (Rawline's protectPendingRuleSets). One that another rule needs as it is, a
-// refusal among them, stays empty.
+// refusal among them, stays empty. final is "" when the rest is refused: a list to a server needs no guard then.
 func pendingGuards(rules []any, final string) map[string]bool {
 	guarded, plain := map[string]bool{}, map[string]bool{}
 	for _, item := range rules {
@@ -200,6 +200,57 @@ func matchUntilLoaded(ruleSets []any, guarded map[string]bool) {
 			rs["initial_path"] = matchRuleSetSource
 		}
 	}
+}
+
+// splitDirectDNSLists gives the DNS rules to the direct server lists of their own where the shared one matches
+// everything until it is loaded: every name would be asked past the server until then.
+func splitDirectDNSLists(ruleSets []any, dns map[string]any) []any {
+	waiting := map[string]map[string]any{}
+	for _, item := range ruleSets {
+		rs := item.(map[string]any)
+		if p := rs["initial_path"]; p == matchRuleSetBinary || p == matchRuleSetSource {
+			waiting[str(rs["tag"])] = rs
+		}
+	}
+	direct := map[string]bool{}
+	servers, _ := dns["servers"].([]any)
+	for _, item := range servers {
+		if server, _ := item.(map[string]any); server != nil && server["type"] != "fakeip" && str(server["detour"]) == "" {
+			direct[str(server["tag"])] = true
+		}
+	}
+	rules, _ := dns["rules"].([]any)
+	made := map[string]bool{}
+	for _, item := range rules {
+		rule, _ := item.(map[string]any)
+		if server := str(rule["server"]); server != "" && !direct[server] {
+			continue
+		}
+		tags := ruleSetTags(rule["rule_set"])
+		own := make([]string, len(tags))
+		for i, tag := range tags {
+			own[i] = tag
+			rs := waiting[tag]
+			if rs == nil {
+				continue
+			}
+			own[i] = tag + "-dns"
+			if made[tag] {
+				continue
+			}
+			made[tag] = true
+			alone := copyMap(rs)
+			alone["tag"], alone["initial_path"] = own[i], emptyRuleSetBinary
+			if rs["initial_path"] == matchRuleSetSource {
+				alone["initial_path"] = emptyRuleSetSource
+			}
+			ruleSets = append(ruleSets, alone)
+		}
+		if len(tags) > 0 {
+			rule["rule_set"] = own
+		}
+	}
+	return ruleSets
 }
 
 func ruleSetTags(v any) []string {
