@@ -589,9 +589,8 @@ func (s *Session) windowOpened() {
     arq_streams(carriers)
     # olcRTC has a profile for a packet tunnel extension; its command line client never turns it on.
     entry = carriers / "olcrtc/cmd/rawline-olcrtc/rlios_entry.go"
-    replace(entry, "\trunMu.Lock()\n\tdefer runMu.Unlock()\n",
-            "\trunMu.Lock()\n\tdefer runMu.Unlock()\n\tphone.UseConstrainedBuffers()\n")
-    replace(entry, "\t\"sync\"\n)\n", "\t\"sync\"\n\n\tphone \"RawlineCore/carriers/olcrtc/pkg/olcrtc/client\"\n)\n")
+    replace(entry, "\tdefer runMu.Unlock()\n", "\tdefer runMu.Unlock()\n\tphone.UseConstrainedBuffers()\n")
+    replace(entry, "\t\"time\"\n)\n", "\t\"time\"\n\n\tphone \"RawlineCore/carriers/olcrtc/pkg/olcrtc/client\"\n)\n")
 
 
 ARQ_HELD = """package arq
