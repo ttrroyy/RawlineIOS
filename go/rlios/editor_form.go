@@ -301,7 +301,7 @@ func carrierFromForm(kind string, form, was map[string]any) (map[string]any, err
 			c["server_public_key"] = c["pubkey"]
 		}
 	case "aivpn":
-		if text := str(c["dns"]); text != "" {
+		if text := strings.Trim(str(c["dns"]), " ,\n\t"); text != "" {
 			var list []any
 			for _, d := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
 				ip := net.ParseIP(d)

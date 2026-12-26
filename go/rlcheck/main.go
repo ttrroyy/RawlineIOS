@@ -279,6 +279,14 @@ func main() {
 		"vmess://" + base64.StdEncoding.EncodeToString([]byte(`{"v":"2","ps":"mux","add":"vm.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","net":"ws","path":"/w","tls":"tls","sni":"sni.example.com","rawlineExtra":"mux=true&mux_protocol=h2mux&mux_max_connections=4&mux_min_streams=2&mux_padding=true&brutal_enabled=true&brutal_up_mbps=20&brutal_down_mbps=50&globalPadding=true&authenticatedLength=true"}`)),
 		"mierus://user:pw@m.example.com?protocol=TCP&port=8964&traffic-pattern=CCoQAQ",
 		wireguardWarp,
+		// What a link may set besides the usual, down to the values Xray refuses as written.
+		"vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=xhttp&security=reality&sni=a.example.com&fp=edge&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sid=ab&path=%2Fown&headers=X-A%7Cb%7CHost%7Ch.example.com&x_padding_bytes=100-1000&no_grpc_header=1&sc_max_each_post_bytes=500000&sc_min_posts_interval_ms=10-20&max_connections=2-3&max_reuse_times=5&max_request_times=600-900&max_reusable_secs=1800-3000&keep_alive_period=30&extra=" +
+			url.QueryEscape(`{"path":"/theirs","noSSEHeader":"true","sessionPlacement":"header","sessionKey":"X-S"}`),
+		"vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=ws&security=tls&sni=a.example.com&vcn=b.example.com&fp=chrome_psk&headers=X-A%7Cb%7CHost%7Ch.example.com&heartbeat_period=15&ed=2048",
+		"vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=httpupgrade&security=tls&sni=a.example.com&vcn=b.example.com&fp=hellonobody&headers=X-A%7Cb&ed=2048&path=%2Fu",
+		"awg://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&jc=4&jmin=40&jmax=70&i1=%3Cb+0x0102%3E%3Ct%3E&keepalive=22-30",
+		"wireguard://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&keepalive=22-30",
+		"ssh://root:pw@ssh.example.com:2222?host_key_algorithms=" + b64("ssh-ed25519") + "-" + b64("rsa-sha2-256"),
 	}
 	failed := 0
 	for _, link := range links {
@@ -421,6 +429,18 @@ func main() {
 		"openfluxkey": func() (rlios.Profile, error) {
 			rlios.RegisterCarrier("openfluxkey", func() rlios.Carrier { return linkedCarrier{} })
 			return rlios.ParseLink("openflux://import?data=" + base64.RawURLEncoding.EncodeToString([]byte(`{"transport":"yandex","doc_url":"https://docs.example.com/d"}`)))
+		},
+		"openvpn with every directive": func() (rlios.Profile, error) {
+			profiles, err := rlios.ParseText(ovpnSample() + "topology subnet\nroute 192.168.1.0 255.255.255.0 10.8.0.1\nroute-ipv6 fd00::/64\nroute-metric 5\n" +
+				"route-nopull\npull-filter ignore \"route-ipv6\"\nredirect-gateway def1 ipv6 bypass-dhcp\nblock-ipv6\nkeepalive 10 60\nreneg-sec 3600\n" +
+				"reneg-bytes 1000000\nreneg-pkts 1000\ntls-timeout 2\nhand-window 60\nmssfix 1300 mtu\nfragment 1300\nreplay-window 128 30\ntun-mtu 1400\n" +
+				"remote-cert-eku \"TLS Web Server Authentication\"\nremote-cert-ku 0xa0 88\nns-cert-type server\ntls-cert-profile preferred\n" +
+				"tls-cipher TLS-ECDHE-RSA-WITH-AES-256-GCM-SHA384:TLS-RSA-WITH-RC4-128-SHA\ntls-groups X25519:secp256r1\nexplicit-exit-notify 2\n" +
+				"auth-retry interact\nstatic-challenge \"Code\" 1\n")
+			if err != nil {
+				return rlios.Profile{}, err
+			}
+			return profiles[0], nil
 		},
 		"openvpn": func() (rlios.Profile, error) {
 			profiles, err := rlios.ParseText(ovpnSample())

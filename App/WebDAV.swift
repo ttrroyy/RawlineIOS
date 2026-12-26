@@ -80,10 +80,14 @@ enum WebDAVClient {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             let from = task.originalRequest?.url, to = request.url
-            let same = from?.host?.lowercased() == to?.host?.lowercased() && from?.scheme?.lowercased() == to?.scheme?.lowercased()
-                && from?.port == to?.port
-            completionHandler(same ? request : nil)
+            completionHandler(WebDAVClient.sameServer(from, to) ? request : nil)
         }
+    }
+
+    /// One scheme, host and port; ":443" of https and ":80" of http are the same as none.
+    static func sameServer(_ a: URL?, _ b: URL?) -> Bool {
+        func port(_ url: URL?) -> Int? { url?.port ?? ["https": 443, "http": 80][url?.scheme?.lowercased() ?? ""] }
+        return a?.host?.lowercased() == b?.host?.lowercased() && a?.scheme?.lowercased() == b?.scheme?.lowercased() && port(a) == port(b)
     }
 
     static func check(_ response: URLResponse, allow: Set<Int> = []) throws {
@@ -121,13 +125,10 @@ enum WebDAVClient {
         let (data, response) = try await send(request(folder.appendingPathComponent("/"), method: "PROPFIND",
                                                                                config: config, body: body, depth: "1"))
         try check(response)
-        let hrefs = HrefParser.parse(data)
-        return hrefs.compactMap { href -> WebDAVEntry? in
+        return ListingParser.parse(data).compactMap { href -> WebDAVEntry? in
             // Only files of the same server: the login goes with every download (Basic auth), so a listing
             // must not point it at another host.
-            guard let url = URL(string: href, relativeTo: folder)?.absoluteURL,
-                  url.scheme?.lowercased() == folder.scheme?.lowercased(), url.host?.lowercased() == folder.host?.lowercased(),
-                  url.port == folder.port else { return nil }
+            guard let url = URL(string: href, relativeTo: folder)?.absoluteURL, sameServer(url, folder) else { return nil }
             let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
             let lower = name.lowercased()
             guard lower.hasSuffix(".thrbackup") || lower.hasSuffix(".rwlbackup") || (lower.hasPrefix("rawline-ios") && lower.hasSuffix(".json")),
@@ -139,20 +140,28 @@ enum WebDAVClient {
     static func download(_ entry: WebDAVEntry, config: WebDAVConfig) async throws -> URL {
         let (temp, response) = try await URLSession.shared.download(for: request(entry.url, method: "GET", config: config), delegate: SameServer())
         try check(response)
+        // A copy of thousands of servers takes a few megabytes.
+        if let size = try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 256 << 20 {
+            try? FileManager.default.removeItem(at: temp)
+            throw VKError(String(localized: "Файл слишком большой"))
+        }
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-" + UUID().uuidString + "-" + entry.name)
         try FileManager.default.moveItem(at: temp, to: target)
         return target
     }
 }
 
-/// The d:href values of a PROPFIND multistatus.
-private final class HrefParser: NSObject, XMLParserDelegate {
+/// The addresses of the files in a PROPFIND multistatus: folders are left out, whatever they are called.
+private final class ListingParser: NSObject, XMLParserDelegate {
     private var hrefs: [String] = []
     private var text = ""
     private var inHref = false
+    /// Of the d:response being read: its own address (an error or a property may name others) and whether it is a folder.
+    private var href: String?
+    private var folder = false
 
     static func parse(_ data: Data) -> [String] {
-        let delegate = HrefParser()
+        let delegate = ListingParser()
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
         parser.delegate = delegate
@@ -162,7 +171,13 @@ private final class HrefParser: NSObject, XMLParserDelegate {
 
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
                 attributes: [String: String] = [:]) {
-        if name == "href" { inHref = true; text = "" }
+        guard namespaceURI == "DAV:" else { return }
+        switch name {
+        case "response": (href, folder) = (nil, false)
+        case "href" where href == nil: (inHref, text) = (true, "")
+        case "collection": folder = true
+        default: break
+        }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
@@ -170,9 +185,12 @@ private final class HrefParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
-        if name == "href" {
+        guard namespaceURI == "DAV:" else { return }
+        if name == "href", inHref {
             inHref = false
-            hrefs.append(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            href = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if name == "response", let href, !folder {
+            hrefs.append(href)
         }
     }
 }
@@ -233,6 +251,7 @@ struct WebDAVView: View {
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
+        guard !busy else { return }
         persist()
         busy = true
         Task {

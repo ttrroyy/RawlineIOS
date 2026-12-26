@@ -6,6 +6,7 @@ package rlios
 // that dials through another of the config is a chain of the two. The config's own routing and DNS are not taken.
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,7 +241,89 @@ func flatXray(out map[string]any) map[string]any {
 		}
 		out["settings"] = settings
 	}
+	if stream, ok := out["streamSettings"].(map[string]any); ok {
+		out["streamSettings"] = xrayAcceptedStream(stream)
+	}
 	return withModernXDNS(withMultiplex(out))
+}
+
+// realityFingerprints: REALITY servers since Xray 26.7 refuse a hello without X25519MLKEM768, which these presets lack;
+// the closest browser that sends it works with old and new servers alike (RawlineMobile's REALITY_MODERN_FINGERPRINT).
+// The last two Xray itself refuses there.
+var realityFingerprints = map[string]string{"ios": "safari", "edge": "chrome", "qq": "chrome", "360": "chrome", "android": "chrome",
+	"unsafe": "chrome", "hellogolang": "chrome"}
+
+// xrayAcceptedStream puts right what Xray, or a REALITY server, would refuse in a stream: a profile from a link, a
+// config or the editor alike, the download leg included.
+func xrayAcceptedStream(stream map[string]any) map[string]any {
+	stream = copyMap(stream)
+	if reality, ok := stream["realitySettings"].(map[string]any); ok {
+		if now := realityFingerprints[strings.ToLower(str(reality["fingerprint"]))]; now != "" {
+			reality = copyMap(reality)
+			reality["fingerprint"] = now
+			stream["realitySettings"] = reality
+		}
+	}
+	for _, k := range []string{"xhttpSettings", "splithttpSettings", "wsSettings", "httpupgradeSettings"} {
+		s, ok := stream[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		s = copyMap(s)
+		stream[k] = s
+		if k == "xhttpSettings" || k == "splithttpSettings" {
+			xhttpNames(s)
+			if extra, ok := s["extra"].(map[string]any); ok {
+				extra = copyMap(extra)
+				s["extra"] = extra
+				xhttpNames(extra)
+				hostOfHeaders(extra, s)
+			}
+		}
+		hostOfHeaders(s, s)
+	}
+	return stream
+}
+
+// hostOfHeaders moves a Host header to the host field: Xray refuses it among the headers.
+func hostOfHeaders(from, to map[string]any) {
+	headers, ok := from["headers"].(map[string]any)
+	if !ok {
+		return
+	}
+	headers = copyMap(headers)
+	for name, v := range headers {
+		if strings.EqualFold(strings.TrimSpace(name), "host") {
+			if str(to["host"]) == "" {
+				to["host"] = strings.TrimSpace(str(v))
+			}
+			delete(headers, name)
+		}
+	}
+	from["headers"] = headers
+}
+
+// xhttpNames gives an XHTTP block's fields the names and types Xray reads: the session's keys were renamed, and some
+// panels write the switches as text or numbers.
+func xhttpNames(s map[string]any) {
+	for before, now := range map[string]string{"sessionPlacement": "sessionIDPlacement", "sessionKey": "sessionIDKey"} {
+		if v, ok := s[before]; ok {
+			if s[now] == nil {
+				s[now] = v
+			}
+			delete(s, before)
+		}
+	}
+	for _, k := range []string{"noGRPCHeader", "noSSEHeader", "xPaddingObfsMode"} {
+		if v, ok := s[k]; ok {
+			if _, isBool := v.(bool); !isBool {
+				s[k] = truthy(fmt.Sprint(v))
+			}
+		}
+	}
+	if leg, ok := s["downloadSettings"].(map[string]any); ok {
+		s["downloadSettings"] = xrayAcceptedStream(leg)
+	}
 }
 
 // withMultiplex moves a VLESS or VMess outbound's "mux" to settings.multiplex, where Xray reads it now (it ignores
@@ -290,7 +373,8 @@ func withMultiplex(out map[string]any) map[string]any {
 	}
 	stream, _ := out["streamSettings"].(map[string]any)
 	// Xray refuses "skip" on XDRIVE, where nothing may leave the mux.
-	if v := str(mux["xudpProxyUDP443"]); v != "" && (v != "skip" || str(stream["network"]) != "xdrive") {
+	network := normalizeXrayNetwork(firstNonEmpty(str(stream["method"]), str(stream["network"])))
+	if v := str(mux["xudpProxyUDP443"]); v != "" && (v != "skip" || network != "xdrive") {
 		multiplex["xudpProxyUDP443"] = v
 	}
 	settings["multiplex"], out["settings"] = multiplex, settings

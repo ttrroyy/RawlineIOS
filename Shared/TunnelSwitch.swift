@@ -34,11 +34,14 @@ enum TunnelSwitch {
             try manager.connection.startVPNTunnel()
         } else {
             // With it on, iOS would start the tunnel again at once.
+            var refused: Error?
             if manager.isOnDemandEnabled {
                 manager.isOnDemandEnabled = false
-                try? await manager.saveToPreferences()
+                do { try await manager.saveToPreferences() } catch { refused = error }
             }
             manager.connection.stopVPNTunnel()
+            // Not saved, the rule holds and brings the tunnel back: no success to report (as VPNController.endTunnel).
+            if let refused { throw refused }
         }
     }
 }

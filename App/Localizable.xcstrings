@@ -2920,6 +2920,16 @@
           }
         }
       }
+    },
+    "%@: по стране убрано %lld, остальные серверы тоже не подходят под фильтр, но оставлены": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %lld removed by country; the other servers do not fit the filter either, but were kept"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

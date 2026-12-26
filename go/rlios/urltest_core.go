@@ -101,6 +101,8 @@ const (
 	relayTestTimeoutMs = 10000
 )
 
+const testTimedOut = "test timed out"
+
 func needsCarrier(p Profile) bool {
 	var one proxySet
 	if err := one.add(p, ProbeTag(0), ""); err != nil {
@@ -130,14 +132,18 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 			failed[i] = reason
 			mu.Unlock()
 		})
-		if len(failed) > 0 && again < 3 && run.live() && testGate.stops.Load() != stops {
-			indices = slices.Sorted(maps.Keys(failed))
-			continue
-		}
+		over := again >= 3 || !run.live() || testGate.stops.Load() == stops
 		for i, reason := range failed {
-			report(i, -1, reason)
+			// A test out of its own time was stopped by nobody else.
+			if over || reason == testTimedOut {
+				report(i, -1, reason)
+				delete(failed, i)
+			}
 		}
-		return
+		if len(failed) == 0 {
+			return
+		}
+		indices = slices.Sorted(maps.Keys(failed))
 	}
 }
 
@@ -267,7 +273,7 @@ func measureURLGroup(profiles []Profile, indices []int, settings Settings, nativ
 			}
 			for j := range indices {
 				if _, skip := skipped[j]; !skip && first(j) {
-					emit(j, -1, "test timed out")
+					emit(j, -1, testTimedOut)
 				}
 			}
 		}

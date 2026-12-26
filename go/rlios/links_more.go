@@ -201,6 +201,20 @@ func parseMieru(link string) (Profile, error) {
 	return Profile{Name: fragmentName(link, ""), Type: "mieru", Outbound: out}, nil
 }
 
+// sshLinkList reads a link's list: Rawline writes every item in base64 and joins them with "-", others write plain text
+// with commas. A plain key or algorithm has dashes of its own, so all the parts must be base64 of readable text.
+func sshLinkList(raw string) []string {
+	var items []string
+	for _, part := range strings.Split(strings.ReplaceAll(raw, " ", "+"), "-") {
+		item, ok := decodeBase64(part)
+		if !ok || strings.TrimSpace(item) == "" || strings.ContainsFunc(item, func(r rune) bool { return r < ' ' || r > '~' }) {
+			return splitList(raw)
+		}
+		items = append(items, strings.TrimSpace(item))
+	}
+	return items
+}
+
 func parseSSH(link string) (Profile, error) {
 	u, err := parseURL(link)
 	if err != nil {
@@ -234,10 +248,10 @@ func parseSSH(link string) (Profile, error) {
 	if pass := q.Get("private_key_passphrase"); pass != "" {
 		out["private_key_passphrase"] = pass
 	}
-	if hk := splitList(q.Get("host_key")); len(hk) > 0 {
+	if hk := sshLinkList(q.Get("host_key")); len(hk) > 0 {
 		out["host_key"] = hk
 	}
-	if alg := splitList(q.Get("host_key_algorithms")); len(alg) > 0 {
+	if alg := sshLinkList(q.Get("host_key_algorithms")); len(alg) > 0 {
 		out["host_key_algorithms"] = alg
 	}
 	if cv := strings.TrimSpace(q.Get("client_version")); cv != "" {

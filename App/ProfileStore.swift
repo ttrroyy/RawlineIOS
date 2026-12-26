@@ -392,6 +392,8 @@ final class ProfileStore: ObservableObject {
             case .some(let tested):
                 let out = tested + unfit
                 message = String(localized: "\(sub.name): \(count - tested) серверов, по стране убрано \(out)")
+            case .none where unfit > 0:
+                message = String(localized: "\(sub.name): по стране убрано \(unfit), остальные серверы тоже не подходят под фильтр, но оставлены")
             case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
             }
         } catch {

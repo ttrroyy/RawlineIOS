@@ -13,7 +13,11 @@ import (
 func parseNaive(link string) (Profile, error) {
 	scheme, rest, _ := strings.Cut(link, "://")
 	// A password may hold a raw "@": only the last one ends the user info.
-	if at := strings.LastIndex(strings.SplitN(rest, "/", 2)[0], "@"); at > 0 {
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if at := strings.LastIndex(rest[:end], "@"); at > 0 {
 		user := rest[:at]
 		if strings.Count(user, "@") > 0 {
 			rest = strings.ReplaceAll(user, "@", "%40") + rest[at:]

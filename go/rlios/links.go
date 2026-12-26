@@ -603,16 +603,15 @@ func parseVMess(link string) (Profile, error) {
 		q[key] = values
 	}
 	q.Set("security", "tls")
-	q.Set("sni", str("sni"))
-	q.Set("alpn", str("alpn"))
-	q.Set("fp", str("fp"))
-	q.Set("cs", str("cs"))
-	for _, key := range []string{"pcs", "ech", "disable_sni"} {
+	// An empty field says nothing about what the extra query names.
+	for _, key := range []string{"sni", "alpn", "fp", "cs", "pcs", "ech", "disable_sni"} {
 		if v := str(key); v != "" {
 			q.Set(key, v)
 		}
 	}
-	q.Set("allowInsecure", firstNonEmpty(str("insecure"), str("allowInsecure")))
+	if v := firstNonEmpty(str("insecure"), str("allowInsecure")); v != "" {
+		q.Set("allowInsecure", v)
+	}
 	// Only "tls" turns it on here: an sni with an empty tls is a plain server in v2rayN's format.
 	if strings.EqualFold(strings.TrimSpace(str("tls")), "tls") {
 		out["tls"] = tlsOptions(q, server, true)
@@ -1137,7 +1136,7 @@ func parseWireGuard(link string) (Profile, error) {
 	} else if raw, ok := decodeBase64(q.Get("reserved")); ok && len(raw) == 3 {
 		peer["reserved"] = []int{int(raw[0]), int(raw[1]), int(raw[2])}
 	}
-	if ka, _ := strconv.Atoi(first(q, "keepalive", "persistent_keepalive_interval")); ka > 0 {
+	if ka := keepaliveInterval(first(q, "keepalive", "persistent_keepalive", "persistent_keepalive_interval")); ka != nil {
 		peer["persistent_keepalive_interval"] = ka
 	}
 	out := map[string]any{"type": "wireguard", "address": addresses, "private_key": privateKey, "peers": []any{peer}}
@@ -1155,7 +1154,11 @@ func parseWireGuard(link string) (Profile, error) {
 		}
 	}
 	for k, field := range awgTextKeys {
-		if v := strings.TrimSpace(q.Get(k)); v != "" {
+		v := strings.TrimSpace(q.Get(k))
+		if len(k) == 2 && k[0] == 'i' {
+			v = strings.ReplaceAll(v, "+", " ") // "<b 0x…><t>": spaces in the packets, written as pluses, and no plus
+		}
+		if v != "" {
 			awg[field] = v
 		}
 	}
@@ -1339,12 +1342,12 @@ func parseJSON(text string) ([]Profile, error) {
 			continue
 		}
 		if protocol, ok := obj["protocol"].(string); ok && obj["type"] == nil {
-			if !xrayProxyProtocols[protocol] {
+			// Xray takes a protocol in any case.
+			if protocol = strings.ToLower(protocol); !xrayProxyProtocols[protocol] {
 				continue
 			}
 			name, _ := obj["tag"].(string)
-			delete(obj, "tag")
-			profiles = append(profiles, Profile{Name: firstNonEmpty(name, protocol), Type: protocol, Xray: obj, Supported: true, Note: "Xray"})
+			profiles = append(profiles, Profile{Name: firstNonEmpty(name, protocol), Type: protocol, Xray: withoutDialer(obj), Supported: true, Note: "Xray"})
 			continue
 		}
 		if p, ok := ownProfile(obj); ok {

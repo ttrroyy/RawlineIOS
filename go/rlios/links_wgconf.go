@@ -33,6 +33,25 @@ func parseSsrc(v string) uint32 {
 	return uint32(n)
 }
 
+var keepaliveRange = regexp.MustCompile(`^([0-9]{1,5})\s*-\s*([0-9]{1,5})$`)
+
+// keepaliveInterval is a peer's keepalive as the core takes it: a number of seconds, or AmneziaWG's range "22-30".
+// nil for none.
+func keepaliveInterval(value string) any {
+	value = strings.TrimSpace(value)
+	if n, err := strconv.Atoi(value); err == nil && n > 0 && n <= 65535 {
+		return n
+	}
+	if m := keepaliveRange.FindStringSubmatch(value); m != nil {
+		from, _ := strconv.Atoi(m[1])
+		to, _ := strconv.Atoi(m[2])
+		if from > 0 && from <= to && to <= 65535 {
+			return m[1] + "-" + m[2]
+		}
+	}
+	return nil
+}
+
 func splitTarget(target string) (string, int, bool) {
 	i := strings.LastIndex(target, ":")
 	if i <= 0 {
@@ -136,8 +155,8 @@ func parseWGConf(text, name string) (Profile, error) {
 		case key == "presharedkey" || key == "preshared_key" || key == "psk":
 			peer["pre_shared_key"] = value
 		case key == "persistentkeepalive" || key == "persistent_keepalive":
-			if n, err := strconv.Atoi(value); err == nil && n > 0 {
-				peer["persistent_keepalive_interval"] = n
+			if v := keepaliveInterval(value); v != nil {
+				peer["persistent_keepalive_interval"] = v
 			}
 		case key == "endpoint":
 			if host, port, ok := splitTarget(value); ok {
@@ -215,7 +234,7 @@ func parsePhobosSocks(conf, name string) (Profile, error) {
 	out := map[string]any{"type": "phobos"}
 	for _, line := range strings.Split(conf, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
@@ -244,6 +263,10 @@ func parsePhobosSocks(conf, name string) (Profile, error) {
 			case "media-ssrc":
 				if n := parseSsrc(value); n > 0 {
 					out["media_ssrc"] = n
+				}
+			case "media-pt", "media-clock":
+				if n, err := strconv.Atoi(value); err == nil && n > 0 {
+					out[strings.ReplaceAll(key, "-", "_")] = n
 				}
 			}
 		case "socks5":

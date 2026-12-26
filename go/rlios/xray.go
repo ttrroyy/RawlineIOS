@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -165,49 +166,48 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		}
 	case "xhttp":
 		x := map[string]any{}
-		if host != "" {
-			x["host"] = host
-		}
-		if path != "" {
-			x["path"] = path
-		}
-		if mode := q.Get("mode"); mode != "" {
-			x["mode"] = mode
-		}
 		if extra := q.Get("extra"); extra != "" {
-			var e map[string]any
-			if err := json.Unmarshal([]byte(extra), &e); err != nil {
+			if err := json.Unmarshal([]byte(extra), &x); err != nil {
 				return nil, fmt.Errorf("xhttp extra: %w", err)
 			}
-			for k, v := range e {
+			if x == nil { // "null"
+				x = map[string]any{}
+			}
+		}
+		// The link's own host, path and mode stand above those in extra, as in Xray.
+		for k, v := range map[string]string{"host": host, "path": path, "mode": q.Get("mode")} {
+			if v != "" {
 				x[k] = v
 			}
 		}
+		xhttpLinkOptions(x, q)
 		stream["xhttpSettings"] = x
 	case "ws":
 		w := map[string]any{}
-		if ed := q.Get("ed"); ed != "" && ed != "0" && !strings.Contains(path, "ed=") {
-			// Xray reads the early data's size from the path.
-			sep := "?"
-			if strings.Contains(path, "?") {
-				sep = "&"
-			}
-			path = firstNonEmpty(path, "/") + sep + "ed=" + url.QueryEscape(ed)
-		}
+		path = pathWithEarlyData(path, q.Get("ed"))
 		if path != "" {
 			w["path"] = path
 		}
 		if host != "" {
 			w["host"] = host
 		}
+		if headers := xrayLinkHeaders(q); headers != nil {
+			w["headers"] = headers
+		}
+		if n, err := strconv.ParseUint(strings.TrimSpace(q.Get("heartbeat_period")), 10, 31); err == nil && n > 0 {
+			w["heartbeatPeriod"] = int(n)
+		}
 		stream["wsSettings"] = w
 	case "httpupgrade":
 		h := map[string]any{}
-		if path != "" {
+		if path = pathWithEarlyData(path, q.Get("ed")); path != "" {
 			h["path"] = path
 		}
 		if host != "" {
 			h["host"] = host
+		}
+		if headers := xrayLinkHeaders(q); headers != nil {
+			h["headers"] = headers
 		}
 		stream["httpupgradeSettings"] = h
 	case "grpc":
@@ -283,14 +283,14 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 		stream["security"] = "tls"
 		stream["tlsSettings"] = t
 	case "reality":
-		if fp == "" || fp == "unsafe" || fp == "hellogolang" {
-			fp = "chrome"
+		if fp == "" {
+			fp = "chrome" // flatXray replaces those REALITY servers refuse
 		}
 		r := map[string]any{"publicKey": realityKey(q), "fingerprint": fp}
 		if sni != "" {
 			r["serverName"] = sni
 		}
-		if sid := first(q, "sid", "shortId"); sid != "" {
+		if sid := strings.TrimSpace(first(q, "sid", "shortId")); sid != "" {
 			r["shortId"] = sid
 		}
 		if spx := first(q, "spx", "spiderX"); spx != "" {
@@ -317,14 +317,100 @@ func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
 	return stream, nil
 }
 
+// pathWithEarlyData: Xray reads the early data's size from the path.
+func pathWithEarlyData(path, ed string) string {
+	if n, err := strconv.Atoi(strings.TrimSpace(ed)); err != nil || n <= 0 || strings.Contains(path, "ed=") {
+		return path
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return firstNonEmpty(path, "/") + sep + "ed=" + strings.TrimSpace(ed)
+}
+
+// xrayLinkHeaders reads a link's headers, name|value|name|value; nil without any.
+func xrayLinkHeaders(q url.Values) map[string]any {
+	parts := strings.Split(q.Get("headers"), "|")
+	if len(parts)%2 != 0 {
+		return nil
+	}
+	headers := map[string]any{}
+	for i := 0; i < len(parts); i += 2 {
+		if name := strings.TrimSpace(parts[i]); name != "" {
+			headers[name] = parts[i+1]
+		}
+	}
+	return headers
+}
+
+var xrayRange = regexp.MustCompile(`^[0-9]{1,9}(-[0-9]{1,9})?$`)
+
+// xhttpLinkOptions reads the XHTTP settings Rawline writes into a link by themselves (RawlineMobile's
+// xrayXHTTP.parseFromLink); a value Xray would refuse is left out.
+func xhttpLinkOptions(x map[string]any, q url.Values) {
+	if headers := xrayLinkHeaders(q); headers != nil {
+		x["headers"] = headers
+	}
+	ranges := func(to map[string]any, names map[string]string) {
+		for name, field := range names {
+			// Xray takes no "0" for the padding: it cannot be turned off.
+			if v := strings.TrimSpace(q.Get(name)); xrayRange.MatchString(v) && (field != "xPaddingBytes" || v[0] != '0') {
+				to[field] = v
+			}
+		}
+	}
+	ranges(x, map[string]string{"x_padding_bytes": "xPaddingBytes", "sc_max_each_post_bytes": "scMaxEachPostBytes",
+		"sc_min_posts_interval_ms": "scMinPostsIntervalMs"})
+	if q.Has("no_grpc_header") {
+		x["noGRPCHeader"] = truthy(q.Get("no_grpc_header"))
+	}
+	own, _ := x["xmux"].(map[string]any)
+	xmux := map[string]any{}
+	for k, v := range own {
+		xmux[k] = v
+	}
+	ranges(xmux, map[string]string{"max_concurrency": "maxConcurrency", "max_connections": "maxConnections",
+		"max_reuse_times": "cMaxReuseTimes", "max_request_times": "hMaxRequestTimes", "max_reusable_secs": "hMaxReusableSecs"})
+	if n, err := strconv.ParseInt(strings.TrimSpace(q.Get("keep_alive_period")), 10, 64); err == nil {
+		xmux["hKeepAlivePeriod"] = n
+	}
+	if len(xmux) > 0 {
+		x["xmux"] = xmux
+	}
+}
+
+// xrayFingerprints is every name Xray knows (its tls.GetFingerprint): any other stops the whole core.
+var xrayFingerprints = func() map[string]bool {
+	names := map[string]bool{}
+	for _, name := range strings.Fields(`chrome firefox safari ios android edge 360 qq random randomized randomizednoalpn unsafe
+		hellofirefox_120 hellofirefox_148 hellochrome_120 hellochrome_131 hellochrome_133 hellochrome_155 helloios_13
+		helloios_14 helloedge_106 hellosafari_26_3 hello360_11_0 helloqq_11_1
+		hellogolang hellorandomized hellorandomizedalpn hellorandomizednoalpn hellofirefox_auto
+		hellofirefox_55 hellofirefox_56 hellofirefox_63 hellofirefox_65 hellofirefox_99 hellofirefox_102
+		hellofirefox_105 hellochrome_auto hellochrome_58 hellochrome_62 hellochrome_70 hellochrome_72
+		hellochrome_83 hellochrome_87 hellochrome_96 hellochrome_100 hellochrome_102 hellochrome_106_shuffle
+		helloios_auto helloios_11_1 helloios_12_1 helloandroid_11_okhttp helloedge_85 helloedge_auto
+		hellosafari_16_0 hellosafari_auto hello360_auto hello360_7_5 helloqq_auto hellochrome_100_psk
+		hellochrome_112_psk_shuf hellochrome_114_padding_psk_shuf hellochrome_115_pq hellochrome_115_pq_psk
+		hellochrome_120_pq`) {
+		names[name] = true
+	}
+	return names
+}()
+
 // xrayFingerprint is fp for Xray; "none" (not one of its names) is no fingerprint.
 func xrayFingerprint(raw string) string {
 	fp := strings.ToLower(strings.TrimSpace(raw))
-	if singBoxFingerprints[fp] || strings.HasPrefix(fp, "hello") || fp == "unsafe" || fp == "randomizednoalpn" {
+	if xrayFingerprints[fp] {
 		return fp
 	}
-	return ""
+	return singBoxOnlyFingerprints[fp]
 }
+
+// singBoxOnlyFingerprints: sing-box's names for a preset Xray calls otherwise.
+var singBoxOnlyFingerprints = map[string]string{"chrome_psk": "chrome", "chrome_psk_shuffle": "chrome",
+	"chrome_padding_psk_shuffle": "chrome", "chrome_pq": "chrome", "chrome_pq_psk": "chrome"}
 
 // kcpLegacyMasks carries an mKCP link's seed and header type into finalmask, where Xray has them now: its
 // kcpSettings still parse both and use neither (RawlineMobile's xrayKcpLegacyMasks).

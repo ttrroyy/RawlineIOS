@@ -232,7 +232,7 @@ func jsonNamed(body, name string) string {
 	var v map[string]any
 	numbers := json.NewDecoder(strings.NewReader(text))
 	numbers.UseNumber()
-	if !ok || numbers.Decode(&v) != nil {
+	if !ok || numbers.Decode(&v) != nil || v == nil { // "null" decodes without an error
 		return ""
 	}
 	if profile, ok := v["profile"].(map[string]any); ok {

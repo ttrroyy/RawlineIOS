@@ -31,6 +31,8 @@ func looksLikeOvpn(text string) bool {
 var ovpnServerOnly = map[string]bool{"server": true, "server-bridge": true, "client-config-dir": true, "ifconfig-pool": true,
 	"dh": true, "push": true, "client-to-client": true, "duplicate-cn": true}
 
+var errOvpnPKCS12 = errors.New("PKCS#12 bundles are not supported: export the certificate and key as PEM")
+
 func ovpnTokens(line string) []string {
 	var out []string
 	var cur strings.Builder
@@ -94,7 +96,9 @@ func parseOvpn(text string) (Profile, error) {
 	tls := map[string]any{}
 	var remotes []map[string]any
 	defaultPort, network, name := 1194, "", ""
-	needsCredentials, hasCredentials, note := false, false, ""
+	needsCredentials, hasCredentials := false, false
+	more := &ovpnReader{out: out, tls: tls}
+	direction := ""
 
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
@@ -160,13 +164,19 @@ func parseOvpn(text string) (Profile, error) {
 						if n := ovpnNetwork(a[1]); n != "" {
 							r["network"] = n
 						}
+					} else if len(a) > 1 && (a[0] == "port" || a[0] == "rport") {
+						if p, err := strconv.Atoi(a[1]); err == nil && p > 0 && p < 65536 && (r["server_port"] == nil || r["server_port"] == 0) {
+							r["server_port"] = p
+						}
 					}
 				}
 				if r["server"] != nil {
 					remotes = append(remotes, r)
 				}
 			case "pkcs12":
-				return Profile{}, errors.New("PKCS#12 bundles are not supported: export the certificate and key as PEM")
+				return Profile{}, errOvpnPKCS12
+			default: // <crl-verify> among them: the core reads a revocation list from a file only
+				more.note("<" + tag + "> is not supported")
 			}
 			continue
 		}
@@ -208,15 +218,15 @@ func parseOvpn(text string) (Profile, error) {
 		case "auth-user-pass":
 			needsCredentials = true
 		case "key-direction":
-			if d := ovpnKeyDirection(value); d != "" {
-				out["key_direction"] = d
-			}
+			direction = firstNonEmpty(ovpnKeyDirection(value), direction)
+		case "pkcs12":
+			return Profile{}, errOvpnPKCS12
 		case "tls-auth", "tls-crypt", "tls-crypt-v2", "ca", "cert", "key", "secret", "crl-verify":
 			if value != "" && value != "[inline]" {
 				return Profile{}, fmt.Errorf("%s points to a file (%s): inline it as <%s>…</%s>", key, value, key, key)
 			}
-			if key == "tls-auth" && len(a) > 2 {
-				out["key_direction"] = ovpnKeyDirection(a[2])
+			if (key == "tls-auth" || key == "secret") && len(a) > 2 {
+				direction = firstNonEmpty(ovpnKeyDirection(a[2]), direction)
 			}
 		case "remote-cert-tls":
 			tls["remote_certificate_tls"] = value
@@ -273,16 +283,17 @@ func parseOvpn(text string) (Profile, error) {
 			if err := ovpnPeerFingerprint(tls, value); err != nil && key == "peer-fingerprint" {
 				return Profile{}, err
 			} else if err != nil {
-				note = "verify-hash with SHA-1 is not checked"
+				more.note("verify-hash with SHA-1 is not checked")
 			}
-		case "topology":
-			out["topology"] = value
 		case "setenv":
 			if value == "FRIENDLY_NAME" && len(a) > 2 {
 				name = a[2]
 			}
+		default:
+			more.read(a)
 		}
 	}
+	more.finish()
 	if len(remotes) == 0 {
 		return Profile{}, errors.New("no remote in the OpenVPN config")
 	}
@@ -320,10 +331,11 @@ func parseOvpn(text string) (Profile, error) {
 	}
 	// key-direction binds to the control-channel wrap in TLS mode, to the secret in static-key mode
 	// (RawlineMobile OpenVpn.kt): the core reads tls.control_wrap.direction for <tls-auth>.
-	if d, ok := out["key_direction"]; ok && out["mode"] != "static_key" {
-		delete(out, "key_direction")
-		if wrap, ok := tls["control_wrap"].(map[string]any); ok && wrap["type"] == "tls_auth" {
-			wrap["direction"] = d
+	if direction != "" {
+		if wrap, _ := tls["control_wrap"].(map[string]any); wrap["type"] == "tls_auth" {
+			wrap["direction"] = direction
+		} else if out["mode"] == "static_key" {
+			out["key_direction"] = direction
 		}
 	}
 	if len(tls) > 0 {
@@ -332,7 +344,7 @@ func parseOvpn(text string) (Profile, error) {
 	if name == "" {
 		name = fmt.Sprintf("OpenVPN %v", remotes[0]["server"])
 	}
-	p := Profile{Name: name, Type: "openvpn", Outbound: out, Endpoint: true, Note: note}
+	p := Profile{Name: name, Type: "openvpn", Outbound: out, Endpoint: true, Note: strings.Join(more.notes, "; ")}
 	if needsCredentials && !hasCredentials {
 		p.Note = "needs username and password: add them in the editor"
 	}

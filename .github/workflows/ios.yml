@@ -223,8 +223,9 @@ jobs:
           set -euo pipefail
           mkdir -p Resources/sb-dashboard
           # One fixed commit of gh-pages, not whatever is there on the day of a signed build.
-          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/b914f8933c8ed311c4fb6a0618921ebc43bc1155 \
-            | tar -xz --strip-components=1 -C Resources/sb-dashboard
+          curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/b914f8933c8ed311c4fb6a0618921ebc43bc1155 -o "$RUNNER_TEMP/dashboard.tar.gz"
+          echo "e996d4e184dd27206f1e09164598ff74f69062d455c15bc417115e74b0aa3ba1  $RUNNER_TEMP/dashboard.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/dashboard.tar.gz" --strip-components=1 -C Resources/sb-dashboard
           find Resources/sb-dashboard -type f -name '.*' -delete
           test -s Resources/sb-dashboard/index.html
           du -sh Resources/sb-dashboard

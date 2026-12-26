@@ -61,6 +61,46 @@ type deployRun struct {
 	stopping bool
 	conn     net.Conn
 	client   *ssh.Client
+	// leftovers are this run's files under /tmp of the VPS, secrets among them; installing: the installer reads them.
+	leftovers  []string
+	installing bool
+}
+
+// tidy removes the leftovers. A stopped run has no connection any more, so it makes a short one of its own.
+func (r *deployRun) tidy() {
+	if len(r.leftovers) == 0 {
+		return
+	}
+	command := "rm -rf"
+	for _, path := range r.leftovers {
+		command += " " + shellQuote(path)
+	}
+	r.leftovers = nil
+	command = rootCommand(command) // the installer may have added files of its own as root
+	if r.ctx.Err() == nil {
+		if _, _, err := r.exec(command, 30*time.Second, true, nil); err == nil || r.installing {
+			return // the link is lost, but the installer may still be at work on the VPS with these files
+		}
+	}
+	if r.s["hostKey"] == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	again := &deployRun{ctx: ctx, cancel: cancel, l: silentListener{}, s: r.s, trust: make(chan bool), answer: make(chan int)}
+	stop := context.AfterFunc(ctx, func() { // connect waits longer than this one may
+		again.mu.Lock()
+		defer again.mu.Unlock()
+		if again.conn != nil {
+			_ = again.conn.Close()
+		}
+	})
+	defer stop()
+	if again.connect() != nil {
+		return
+	}
+	defer again.client.Close()
+	_, _, _ = again.exec(command, 15*time.Second, true, nil)
 }
 
 var (
@@ -292,6 +332,9 @@ func (r *deployRun) exec(command string, timeout time.Duration, quiet bool, stdi
 
 // upload writes a file as the SSH user (Android's SFTP put + chmod).
 func (r *deployRun) upload(path string, data []byte, mode os.FileMode) error {
+	if strings.HasPrefix(path, "/tmp/") && strings.Count(path, "/") == 2 { // mrtt's go with their folder
+		r.leftovers = append(r.leftovers, path)
+	}
 	code, out, err := r.exec(uploadCommand(path, mode), 10*time.Minute, true, bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -444,6 +487,7 @@ func (r *deployRun) run(uninstall bool) (string, error) {
 		return "", err
 	}
 	defer r.client.Close()
+	defer r.tidy()
 	switch r.s["kind"] {
 	case "olcrtc":
 		return r.olcrtc(uninstall)
@@ -565,6 +609,7 @@ func (r *deployRun) qwdttOrCsqtt(uninstall bool) (string, error) {
 	if kind == "qwdtt" && !uninstall {
 		command = qwdttGuardedInstall(installer)
 	}
+	r.installing = true
 	code, out, err := r.exec(rootCommand(command), 30*time.Minute, false, nil)
 	if err != nil {
 		return "", err
@@ -623,9 +668,7 @@ func (r *deployRun) mrtt(uninstall bool) (string, error) {
 	if err != nil || !regexp.MustCompile(`^/tmp/mrtt-deploy\.[A-Za-z0-9]{8}$`).MatchString(dir) {
 		return "", errors.New("Не удалось создать временную папку на VPS")
 	}
-	defer func() {
-		_, _, _ = r.exec(rootCommand("rm -rf "+shellQuote(dir)), 30*time.Second, true, nil)
-	}()
+	r.leftovers = append(r.leftovers, dir)
 	upload := [][2]string{{"deploy.sh", "deploy.sh"}}
 	if !uninstall {
 		upload = append(upload, [2]string{"mrtt-server", "mrtt-server-linux-" + arch})
@@ -649,6 +692,7 @@ func (r *deployRun) mrtt(uninstall bool) (string, error) {
 		}
 	}
 	env := mrttEnvironment(s, dir)
+	r.installing = true
 	if uninstall {
 		r.update(30, "Удаление через deploy.sh")
 		code, _, err := r.exec(rootCommand(env+" bash "+shellQuote(dir+"/deploy.sh")+" uninstall"), 10*time.Minute, false, nil)
@@ -714,6 +758,7 @@ func (r *deployRun) freeturn(uninstall bool) (string, error) {
 		quoted[i] = shellQuote(a)
 	}
 	// The answer holds the client's keys: only the script's log lines reach the console.
+	r.installing = true
 	code, out, err := r.exec(rootCommand(prepare+strings.Join(quoted, " ")), 30*time.Minute, true, nil)
 	if err != nil {
 		return "", err

@@ -83,31 +83,22 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 			return err
 		}
 	}
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp("", c.kind+"-*.json")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-		return err
+	file := ""
+	if c.launch == nil { // with it nothing reads a file, and its secrets have no business on disk
+		var err error
+		if file, err = c.writeConfig(cfg); err != nil {
+			return err
+		}
 	}
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
 	finished := make(chan struct{})
 	c.access.Lock()
-	c.control, c.finished, c.file = stdinW, finished, f.Name()
+	c.control, c.finished, c.file = stdinW, finished, file
 	c.access.Unlock()
 	args := launchArgs
 	if c.launch == nil {
-		args = c.args(f.Name())
+		args = c.args(file)
 	} else {
 		go func() { _, _ = io.WriteString(stdinW, first+"\n") }()
 	}
@@ -162,6 +153,26 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 	}
 }
 
+func (c *programCarrier) writeConfig(cfg map[string]any) (string, error) {
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp("", c.kind+"-*.json")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
 // Send writes one control line (CAPTCHA_RESULT|..., PAUSE, RESUME, SCREEN_OFF, ...).
 func (c *programCarrier) Send(line string) error {
 	c.access.Lock()
@@ -182,7 +193,9 @@ func (c *programCarrier) Close() error {
 	if control == nil {
 		return nil
 	}
-	defer os.Remove(file)
+	if file != "" {
+		defer os.Remove(file)
+	}
 	go func() { _, _ = io.WriteString(control, "STOP\n") }()
 	var err error
 	select {

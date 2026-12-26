@@ -221,12 +221,19 @@ func splitDirectDNSLists(ruleSets []any, dns map[string]any) []any {
 	}
 	rules, _ := dns["rules"].([]any)
 	made := map[string]bool{}
-	for _, item := range rules {
+	for i, item := range rules {
 		rule, _ := item.(map[string]any)
-		if server := str(rule["server"]); server != "" && !direct[server] {
+		tags := ruleSetTags(rule["rule_set"])
+		server := str(rule["server"])
+		if server == "" && i+1 < len(rules) {
+			// The AAAA guard of the rule after it (dnsRoute) goes by the same lists as that one.
+			if next, _ := rules[i+1].(map[string]any); slices.Equal(tags, ruleSetTags(next["rule_set"])) {
+				server = str(next["server"])
+			}
+		}
+		if server != "" && !direct[server] {
 			continue
 		}
-		tags := ruleSetTags(rule["rule_set"])
 		own := make([]string, len(tags))
 		for i, tag := range tags {
 			own[i] = tag

@@ -55,7 +55,8 @@ enum ExitCountries {
         guard !fresh.isEmpty else { return }
         var all = known
         // Some of the old ones go, not all: each would be tested anew.
-        for key in all.keys.filter({ fresh[$0] == nil }).prefix(max(0, all.count + fresh.count - most)) { all[key] = nil }
+        let old = all.keys.filter { fresh[$0] == nil }
+        for key in old.prefix(max(0, old.count + fresh.count - most)) { all[key] = nil }
         all.merge(fresh) { $1 }
         UserDefaults.standard.set(all, forKey: store)
     }

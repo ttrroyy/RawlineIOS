@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -128,9 +129,43 @@ func SharesRemoteSession(firstJSON, secondJSON string) bool {
 	case "sstp":
 		return same("server", "username") && str(x["server_port"]) == str(y["server_port"])
 	case "openfluxkey":
-		return same("doc_url")
+		return meets(fluxDocuments(x), fluxDocuments(y))
 	case "openflux":
-		return str(x["transports"]) != "" && str(x["transports"]) == str(y["transports"])
+		return meets(fluxCarriers(x), fluxCarriers(y))
 	}
 	return false
+}
+
+func meets(a, b []string) bool {
+	return slices.ContainsFunc(a, func(s string) bool { return slices.Contains(b, s) })
+}
+
+// fluxDocuments is every document an OpenFlux Key profile works through.
+func fluxDocuments(cfg map[string]any) []string {
+	list, _ := cfg["doc_urls"].([]any)
+	var out []string
+	for _, d := range append([]any{cfg["doc_url"]}, list...) {
+		if s := strings.TrimSpace(str(d)); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// fluxCarriers is every carrier of an OpenFlux profile: its type with the address or document it uses.
+func fluxCarriers(cfg map[string]any) []string {
+	list, _ := cfg["transports"].([]any)
+	var out []string
+	for _, item := range list {
+		t, _ := item.(map[string]any)
+		kind := strings.ToLower(str(t["type"]))
+		place := str(t["url"])
+		if kind == "direct" {
+			place = str(t["dial"])
+		}
+		if place = strings.TrimSpace(place); place != "" {
+			out = append(out, kind+" "+place)
+		}
+	}
+	return out
 }

@@ -63,8 +63,17 @@ struct StatusWidget: Widget {
 
 struct StatusView: View {
     let entry: StatusEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        if family == .accessoryCircular {
+            CircularStatus(on: entry.on).modifier(WidgetBackground(padded: false))
+        } else {
+            square.modifier(WidgetBackground())
+        }
+    }
+
+    private var square: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: entry.on ? "lock.shield.fill" : "lock.open")
                 .font(.title2)
@@ -76,7 +85,27 @@ struct StatusView: View {
                     .toggleStyle(WidgetToggleStyle())
             }
         }
-        .modifier(WidgetBackground())
+    }
+}
+
+/// The lock screen's circle has room for the sign alone; from iOS 17 a tap on it switches the tunnel.
+private struct CircularStatus: View {
+    let on: Bool
+
+    var body: some View {
+        if #available(iOSApplicationExtension 17.0, *) {
+            Button(intent: TunnelToggleIntent(value: !on)) { sign }.buttonStyle(.plain)
+        } else {
+            sign
+        }
+    }
+
+    private var sign: some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            Image(systemName: on ? "lock.shield.fill" : "lock.open").font(.title2)
+        }
+        .accessibilityLabel(on ? Text("Подключено") : Text("Отключено"))
     }
 }
 
@@ -99,11 +128,13 @@ private struct WidgetToggleStyle: ToggleStyle {
 }
 
 private struct WidgetBackground: ViewModifier {
+    var padded = true
+
     func body(content: Content) -> some View {
         if #available(iOSApplicationExtension 17.0, *) {
             content.containerBackground(.fill.tertiary, for: .widget)
         } else {
-            content.padding()
+            content.padding(padded ? 16 : 0)
         }
     }
 }

@@ -23,8 +23,7 @@ extension ProfileStore {
     func exportBackup() -> URL? {
         let backup = IOSBackup(database: db, settings: settings, routeProfiles: RouteProfileStore.shared.profiles,
                                currentRoute: RouteProfileStore.shared.currentID)
-        let stamp = ISO8601DateFormatter().string(from: Date()).prefix(10)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-ios-\(stamp).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-ios-\(Self.backupStamp()).json")
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -103,16 +102,33 @@ extension ProfileStore {
             message = String(localized: "Не удалось создать базу резервной копии")
             return nil
         }
-        let stamp = ISO8601DateFormatter().string(from: Date()).prefix(10)
-        let url = temp.appendingPathComponent("rawline-ios-\(stamp).rwlbackup")
+        let url = temp.appendingPathComponent("rawline-ios-\(Self.backupStamp()).rwlbackup")
         var error: NSError?
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         if !RliosWriteBackup(dbURL.path, url.path, UIDevice.current.identifierForVendor?.uuidString ?? "", UIDevice.current.name,
                              version, true, false, &error) {
             message = error?.localizedDescription
+            try? FileManager.default.removeItem(at: url)
             return nil
         }
+        // As the JSON copy: servers' keys are unreadable while the device is locked.
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
         return url
+    }
+
+    /// The date and time for a copy's name: a second one of the same day does not replace the first on the server.
+    private static func backupStamp() -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyyMMdd-HHmmss"
+        return format.string(from: Date())
+    }
+
+    /// What a server is, whatever the order its JSON was written in.
+    private nonisolated static func identity(_ profile: StoredProfile) -> String {
+        let object = try? JSONSerialization.jsonObject(with: Data(profile.json.utf8))
+        let json = object.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .sortedKeys) }
+        return [profile.name, profile.group ?? "", json.map { String(decoding: $0, as: UTF8.self) } ?? profile.json].joined(separator: "\n")
     }
 
     /// A file from the importer: a backup is restored, anything else is imported as text. Returns false
@@ -182,6 +198,12 @@ extension ProfileStore {
         func text(_ stmt: OpaquePointer, _ i: Int32) -> String {
             sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? ""
         }
+        var sound = false
+        rows("PRAGMA quick_check(1)") { sound = text($0, 0) == "ok" }
+        guard sound else {
+            message = String(localized: "Резервная копия повреждена")
+            return
+        }
         // Groups with a URL are subscriptions; their profiles stay with them until the next update.
         var subscriptions: [Int64: Subscription] = [:]
         rows("SELECT id, name, url FROM groups") { stmt in
@@ -210,6 +232,9 @@ extension ProfileStore {
             if parsed.isEmpty { skipped += 1 }
             added.append(contentsOf: parsed)
         }
+        // The same copy restored again adds nothing twice.
+        var present = Set(db.profiles.map(Self.identity))
+        added = added.filter { present.insert(Self.identity($0)).inserted }
         let existing = Set(db.subscriptions.map(\.id))
         var next = db
         var seen = Set<UUID>()
