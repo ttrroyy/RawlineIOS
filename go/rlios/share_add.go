@@ -267,10 +267,38 @@ func ownProfile(obj map[string]any) (Profile, bool) {
 	if json.Unmarshal(text, &p) != nil || p.Outbound == nil && p.Xray == nil && p.Carrier == nil && len(p.Members) == 0 {
 		return Profile{}, false
 	}
-	for _, m := range p.Members {
-		if m.Config != nil {
+	return ownServer(p, 0)
+}
+
+// ownServer checks such a profile, which may be anybody's: servers only, without what is of the device it comes from.
+func ownServer(p Profile, depth int) (Profile, bool) {
+	if p.Config != nil || depth > 2 { // a group holds chains, a chain holds servers
+		return Profile{}, false
+	}
+	if p.Outbound != nil {
+		if p.Carrier == nil && !proxyTypes[str(p.Outbound["type"])] {
 			return Profile{}, false
 		}
+		p.Outbound = copyMap(p.Outbound)
+		for _, k := range []string{"bind_interface", "inet4_bind_address", "inet6_bind_address"} {
+			delete(p.Outbound, k)
+		}
+		if p.Outbound["type"] == "openconnect" {
+			withoutWrappers(p.Outbound)
+		}
+	}
+	if p.Xray != nil {
+		if p.Carrier == nil && !xrayProxyProtocols[strings.ToLower(str(p.Xray["protocol"]))] {
+			return Profile{}, false
+		}
+		p.Xray = xrayFromStored(p.Xray)
+	}
+	for i, m := range p.Members {
+		member, ok := ownServer(m, depth+1)
+		if !ok {
+			return Profile{}, false
+		}
+		p.Members[i] = member
 	}
 	return p, true
 }

@@ -1336,6 +1336,7 @@ func parseJSON(text string) ([]Profile, error) {
 		}
 		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true, insecureAssumed: assumed}
 	}
+	dialing := xrayDialing(items)
 	for _, item := range items {
 		obj, ok := item.(map[string]any)
 		if !ok {
@@ -1366,6 +1367,15 @@ func parseJSON(text string) ([]Profile, error) {
 			continue
 		}
 		if protocol, ok := obj["protocol"].(string); ok && obj["type"] == nil {
+			if dialing != nil {
+				// One dials through another: read together, as a config's are, in the place of the first.
+				if len(dialing) > 0 {
+					list, _ := xrayConfigProfiles(map[string]any{"outbounds": dialing})
+					profiles = append(profiles, list...)
+					dialing = dialing[:0]
+				}
+				continue
+			}
 			// Xray takes a protocol in any case.
 			if protocol = strings.ToLower(protocol); !xrayProxyProtocols[protocol] {
 				continue

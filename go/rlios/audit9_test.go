@@ -1,6 +1,7 @@
 package rlios
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -85,6 +86,47 @@ func TestForeignPrograms(t *testing.T) {
 func TestRevocationListFile(t *testing.T) {
 	list, err := ParseText(ovpnSample + "crl-verify crl.pem\n")
 	if err != nil || !strings.Contains(list[0].Note, "crl-verify is not supported") {
+		t.Error(list, err)
+	}
+}
+
+// Outbounds copied as a bare list keep the way they dial, as those of a whole config do.
+func TestBareListsKeepChains(t *testing.T) {
+	for _, text := range []string{
+		`[{"protocol":"socks","tag":"exit","settings":{"address":"exit.example","port":1080},"streamSettings":{"sockopt":{"dialerProxy":"entry","interface":"eth0"}}},
+			{"protocol":"freedom","tag":"direct"},{"protocol":"socks","tag":"entry","settings":{"address":"entry.example","port":1080}}]`,
+		`[{"type":"socks","tag":"entry","server":"entry.example","server_port":1080},{"type":"socks","tag":"exit","server":"exit.example","server_port":1080,"detour":"entry"}]`,
+	} {
+		list, err := ParseText(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := list[len(list)-1]
+		if last.Type != "chain" || last.Name != "exit" || len(last.Members) != 2 || last.Members[0].Name != "entry" {
+			t.Error(text, list)
+		}
+		if out, _ := json.Marshal(last); strings.Contains(string(out), "eth0") {
+			t.Error(string(out))
+		}
+	}
+	// Without the server it dials through it would show the user's address.
+	list, err := ParseText(`{"protocol":"socks","tag":"exit","settings":{"address":"exit.example","port":1080},"proxySettings":{"tag":"entry"}}`)
+	if err != nil || len(list) != 1 || list[0].Supported {
+		t.Error(list, err)
+	}
+}
+
+func TestOwnFormatIsChecked(t *testing.T) {
+	for _, outbound := range []string{`{"type":"extracore","extra_core_path":"/bin/sh"}`, `{"type":"direct"}`} {
+		one := `{"name":"x","type":"socks","supported":true,"outbound":` + outbound + `}`
+		for _, text := range []string{one, `{"name":"c","type":"chain","supported":true,"members":[` + one + `,` + one + `]}`} {
+			if list, err := ParseText(text); err == nil {
+				t.Error(text, list)
+			}
+		}
+	}
+	list, err := ParseText(`{"name":"x","type":"socks","supported":true,"outbound":{"type":"socks","server":"a.example","server_port":1,"bind_interface":"eth0"}}`)
+	if err != nil || len(list) != 1 || list[0].Outbound["bind_interface"] != nil {
 		t.Error(list, err)
 	}
 }

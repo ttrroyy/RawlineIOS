@@ -121,6 +121,23 @@ func streamWithoutDialer(stream map[string]any) map[string]any {
 	return stream
 }
 
+// xrayDialing are the Xray outbounds of a list when one of them dials through another outbound, nil when none does.
+func xrayDialing(items []any) (list []any) {
+	found := false
+	for _, item := range items {
+		obj, _ := item.(map[string]any)
+		if _, whole := obj["outbounds"].([]any); whole || obj["type"] != nil || str(obj["protocol"]) == "" || strings.EqualFold(str(obj["protocol"]), "fedarisha") {
+			continue
+		}
+		list = append(list, obj)
+		found = found || xrayDialer(obj) != ""
+	}
+	if !found {
+		return nil
+	}
+	return list
+}
+
 // xrayConfigProfiles reads one whole Xray config; ok is false when cfg is not one.
 func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 	list, _ := cfg["outbounds"].([]any)
@@ -167,7 +184,7 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 			name = remarks + " · " + label
 		}
 		server := func(name string, out map[string]any) Profile {
-			return Profile{Name: name, Type: strings.ToLower(str(out["protocol"])), Xray: withoutDialer(out), Supported: true, Note: "Xray"}
+			return Profile{Name: name, Type: strings.ToLower(str(out["protocol"])), Xray: withoutDialer(xrayFromStored(out)), Supported: true, Note: "Xray"}
 		}
 		profiles = append(profiles, throughFront(server(name, out), xrayDialer(out), func(tag string) (frontHop, bool) {
 			hop := byTag[tag]

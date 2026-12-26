@@ -55,7 +55,7 @@ func TestXrayFingerprints(t *testing.T) {
 
 func TestXrayOutboundAlone(t *testing.T) {
 	list, err := ParseText(`{"protocol":"VLESS","tag":"a","settings":{"address":"a.example","port":1,"id":"u"},"streamSettings":{"network":"raw","sockopt":{"dialerProxy":"gone"}}}`)
-	if err != nil || len(list) != 1 || list[0].Type != "vless" || list[0].Name != "a" || get(list[0].Xray, "streamSettings", "sockopt", "dialerProxy") != nil {
+	if err != nil || len(list) != 1 || list[0].Type != "vless" || list[0].Name != "a" || list[0].Supported || get(list[0].Xray, "streamSettings", "sockopt", "dialerProxy") != nil {
 		t.Error(list, err)
 	}
 }
