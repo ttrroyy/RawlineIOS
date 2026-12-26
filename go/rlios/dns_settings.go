@@ -288,6 +288,10 @@ func applyDNSSettings(dns map[string]any, settings Settings, throughXray bool) (
 		// After the rules, as the answers they give are real ones: a direct site keeps its own address.
 		all = append(all, map[string]any{"query_type": []string{"A", "AAAA"}, "server": tagDNSFake})
 	}
+	if !settings.IPv6 {
+		// First of all, the user's own addresses included: no name gets an IPv6 one, as on the desktop and Android.
+		all = append([]any{map[string]any{"query_type": []string{"AAAA"}, "action": "predefined"}}, all...)
+	}
 	dns["servers"], dns["rules"], dns["final"] = servers, all, final
 
 	if d.NoCache {

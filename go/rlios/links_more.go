@@ -227,7 +227,7 @@ func parseSSH(link string) (Profile, error) {
 		out["password"] = password
 	}
 	if key := q.Get("private_key"); key != "" {
-		if decoded, ok := decodeBase64(key); ok {
+		if decoded, ok := decodeBase64(strings.ReplaceAll(key, " ", "+")); ok { // a bare plus reads as a space
 			out["private_key"] = decoded
 		}
 	}

@@ -107,7 +107,16 @@ func tlsOptions(q url.Values, server string, forceEnabled bool) map[string]any {
 		tls["certificate_sha256"] = pins
 	}
 	// A CA of one's own: PEM, its lines joined by commas.
-	if ca := splitList(q.Get("tls_certificate")); tls["certificate_sha256"] == nil && strings.Contains(strings.Join(ca, ""), "BEGIN CERTIFICATE") {
+	ca := splitList(q.Get("tls_certificate"))
+	for i, line := range ca {
+		// Links write a space as "+" and a plus as one, too: the marks hold spaces, the base64 only pluses.
+		if strings.HasPrefix(line, "-----") {
+			ca[i] = strings.ReplaceAll(line, "+", " ")
+		} else {
+			ca[i] = strings.ReplaceAll(line, " ", "+")
+		}
+	}
+	if tls["certificate_sha256"] == nil && len(ca) > 0 && strings.Contains(ca[0], "BEGIN CERTIFICATE") {
 		tls["certificate"] = ca
 	}
 	fp := linkFingerprint(q)

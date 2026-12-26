@@ -242,3 +242,36 @@ func TestDirectFreeTurnNeedsNoAccount(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// With IPv6 off no name gets an IPv6 address, one of the user's own included.
+func TestNoIPv6First(t *testing.T) {
+	text := buildText(t, func(s *Settings) {
+		s.IPv6 = false
+		s.DNS = DNSSettings{FakeIP: true, Hosts: []string{"fd00::5 nas.lan"}}
+	})
+	if !strings.Contains(text, `"rules":[{"action":"predefined","query_type":["AAAA"]},`) {
+		t.Error(text)
+	}
+}
+
+// "Block the rest" stays so when a list of a rule to the server is lost.
+func TestLostListKeepsTheBlock(t *testing.T) {
+	was := dataDir
+	defer SetDataDir(was)
+	SetDataDir(t.TempDir())
+	text := buildText(t, func(s *Settings) {
+		s.RouteProfile = &ProviderRoute{DefaultBlock: true, GeoSiteURL: "https://geo.example/geosite.dat",
+			Rules: []RouteRule{{Action: "proxy", RuleSet: []string{"geosite-only-theirs"}}, {Action: "direct", DomainSuffix: []string{"a.com"}}}}
+	})
+	wantAll(t, text, `{"action":"reject"}]`, `"final":"direct"`)
+}
+
+func TestSSHKeysInLinks(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString([]byte("\xfb\xef\xbe\xff\xff\xffkey"))
+	for _, written := range []string{url.QueryEscape(key), key} {
+		p := mustParse(t, "ssh://root@h.example:22?private_key="+written+"&host_key=ssh-ed25519%20AA%2BB%2FC")
+		if p.Outbound["private_key"] != "\xfb\xef\xbe\xff\xff\xffkey" || !reflect.DeepEqual(p.Outbound["host_key"], []string{"ssh-ed25519 AA+B/C"}) {
+			t.Error(p.Outbound)
+		}
+	}
+}
