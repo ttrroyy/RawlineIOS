@@ -107,17 +107,14 @@ func tlsOptions(q url.Values, server string, forceEnabled bool) map[string]any {
 		tls["certificate_sha256"] = pins
 	}
 	// A CA of one's own: PEM, its lines joined by commas.
-	ca := splitList(q.Get("tls_certificate"))
-	for i, line := range ca {
-		// Links write a space as "+" and a plus as one, too: the marks hold spaces, the base64 only pluses.
-		if strings.HasPrefix(line, "-----") {
-			ca[i] = strings.ReplaceAll(line, "+", " ")
-		} else {
-			ca[i] = strings.ReplaceAll(line, " ", "+")
-		}
-	}
+	ca := linkPEM(q.Get("tls_certificate"))
 	if tls["certificate_sha256"] == nil && len(ca) > 0 && strings.Contains(ca[0], "BEGIN CERTIFICATE") {
 		tls["certificate"] = ca
+	}
+	// The client's own; one without the other is refused.
+	cert, key := linkPEM(q.Get("tls_client_certificate")), linkPEM(q.Get("tls_client_key"))
+	if len(cert) > 0 && len(key) > 0 && strings.Contains(cert[0], "BEGIN CERTIFICATE") && strings.Contains(key[0], "PRIVATE KEY-----") {
+		tls["client_certificate"], tls["client_key"] = cert, key
 	}
 	fp := linkFingerprint(q)
 	if pbk != "" {
@@ -179,6 +176,23 @@ func certificatePins(text string) []string {
 		out = append(out, base64.StdEncoding.EncodeToString(raw))
 	}
 	return out
+}
+
+// linkPEM reads PEM text whose lines a link joins by commas. Links write a space as "+" and a plus as one, too: the
+// marks hold spaces, the base64 only pluses.
+func linkPEM(text string) []string {
+	lines := splitList(text)
+	for i, line := range lines {
+		var out strings.Builder
+		at := 0
+		for _, mark := range pemMark.FindAllStringIndex(line, -1) {
+			out.WriteString(strings.ReplaceAll(line[at:mark[0]], " ", "+"))
+			out.WriteString(strings.ReplaceAll(line[mark[0]:mark[1]], "+", " "))
+			at = mark[1]
+		}
+		lines[i] = out.String() + strings.ReplaceAll(line[at:], " ", "+")
+	}
+	return lines
 }
 
 var pemMark = regexp.MustCompile(`-----[A-Z0-9 _+]*-----`)

@@ -59,6 +59,10 @@ enum VKWebSession {
         }.map(Cookie.init)
     }
 
+    private static func bare(_ domain: String) -> String {
+        domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    }
+
     static func signedIn(_ cookies: [Cookie]) -> Bool { cookies.contains { $0.name == "remixsid" && $0.value.count >= 8 } }
 
     /// A fresh sign-in: its token and whose it is; nil when the service does not confirm it.
@@ -88,7 +92,11 @@ enum VKWebSession {
         // The service may have renewed the session in its answers, also when it gave no token. A refusal never
         // drops the session itself.
         var latest = own(config.httpCookieStorage?.cookies ?? [])
-        if !signedIn(latest) { latest = latest.filter { $0.name != "remixsid" } + cookies.filter { $0.name == "remixsid" } }
+        // By domain: "DELETED", an empty value or an expired one is such a refusal.
+        latest.removeAll { $0.name == "remixsid" && !signedIn([$0]) }
+        latest += cookies.filter { saved in
+            signedIn([saved]) && !latest.contains { $0.name == saved.name && bare($0.domain) == bare(saved.domain) }
+        }
         return Renewal(token: token, lasting: lasting, cookies: latest)
     }
 

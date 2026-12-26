@@ -29,9 +29,16 @@ func normalizeXrayNetwork(network string) string {
 		return "xhttp"
 	case "mkcp":
 		return "kcp"
+	case "websocket":
+		return "ws"
 	default:
 		return n
 	}
+}
+
+// xrayNetwork is a stream's transport: "method" is its name since Xray 26, and an empty one is no choice.
+func xrayNetwork(stream map[string]any) string {
+	return normalizeXrayNetwork(firstNonEmpty(strings.TrimSpace(str(stream["method"])), str(stream["network"])))
 }
 
 // vlessNeedsXray mirrors OutboundFactory.useXrayVless (RawlineMobile) for the iOS preference.

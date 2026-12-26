@@ -416,9 +416,9 @@ func clashHysteria(p map[string]any, q url.Values, ports string) {
 
 // clashTransport maps network + ws/grpc/h2/http/xhttp opts to share-link parameters.
 func clashTransport(p map[string]any, q url.Values) {
-	network := strings.ToLower(clashString(p, "network"))
+	network := normalizeXrayNetwork(clashString(p, "network"))
 	switch network {
-	case "", "tcp":
+	case "", "raw":
 		return
 	case "ws":
 		q.Set("type", "ws")

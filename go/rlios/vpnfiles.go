@@ -312,6 +312,13 @@ func parseOvpn(text string) (Profile, error) {
 			r["network"] = network
 		}
 	}
+	for _, r := range remotes {
+		// OpenVPN's own rule, too: it cuts datagrams only, and the core refuses it beside a TCP server.
+		if out["fragment"] != nil && strings.HasPrefix(str(r["network"]), "tcp") {
+			delete(out, "fragment")
+			more.note("fragment is not applied over TCP")
+		}
+	}
 	if len(remotes) == 1 {
 		for k, v := range remotes[0] {
 			out[k] = v
@@ -346,7 +353,7 @@ func parseOvpn(text string) (Profile, error) {
 	}
 	p := Profile{Name: name, Type: "openvpn", Outbound: out, Endpoint: true, Note: strings.Join(more.notes, "; ")}
 	if needsCredentials && !hasCredentials {
-		p.Note = "needs username and password: add them in the editor"
+		p.Note = strings.Join(append([]string{"needs username and password: add them in the editor"}, more.notes...), "; ")
 	}
 	return p, nil
 }

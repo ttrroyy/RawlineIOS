@@ -211,7 +211,7 @@ func chainTCPOnly(members []Profile) bool {
 
 func xrayOverUDP(settings any) bool {
 	stream, _ := settings.(map[string]any)
-	switch normalizeXrayNetwork(str(stream["network"])) {
+	switch xrayNetwork(stream) {
 	case "kcp", "quic", "hysteria":
 		return true
 	case "xhttp":

@@ -99,6 +99,7 @@ func fromStored(in map[string]any) (map[string]any, error) {
 		if peers, _ := out["peers"].([]any); len(peers) > 0 {
 			out["peers"] = routedPeers(peers)
 		}
+		amneziaTexts(out)
 	case "masque-client":
 		// Its name since sing-box 1.15.0-beta.5; the form has the older one.
 		if off, ok := out["disable_capsule_context_id"].(bool); ok {
@@ -234,11 +235,47 @@ func storedTLS(in map[string]any, typ string, quic bool) map[string]any {
 	if typ == "trusttunnel" && quic {
 		delete(tls, "utls")
 	}
-	// REALITY dials with a browser's hello only, and TrustTunnel's own client has Chrome's.
-	if (tls["reality"] != nil || typ == "trusttunnel" && !quic) && tls["utls"] == nil {
+	if typ == "trusttunnel" && !quic && tls["utls"] == nil { // its own client has Chrome's
 		tls["utls"] = map[string]any{"enabled": true, "fingerprint": "chrome"}
 	}
+	return completeReality(tls)
+}
+
+// completeReality turns on a REALITY that has a key and no word on whether it is on, and gives it a browser's hello,
+// the only one it dials with.
+func completeReality(tls map[string]any) map[string]any {
+	reality, ok := tls["reality"].(map[string]any)
+	if !ok {
+		return tls
+	}
+	tls = copyMap(tls)
+	if reality["enabled"] == nil && str(reality["public_key"]) != "" {
+		reality = copyMap(reality)
+		reality["enabled"], tls["reality"] = true, reality
+	}
+	utls, _ := tls["utls"].(map[string]any)
+	if reality["enabled"] == true && utls["enabled"] != true {
+		tls["utls"] = map[string]any{"enabled": true, "fingerprint": firstNonEmpty(str(utls["fingerprint"]), "chrome")}
+	}
 	return tls
+}
+
+// amneziaTexts writes AmneziaWG's headers as the texts the core takes: other apps save them as numbers, up to 2^32.
+func amneziaTexts(out map[string]any) {
+	awg, ok := out["amnezia_wg"].(map[string]any)
+	if !ok {
+		return
+	}
+	awg = copyMap(awg)
+	for _, k := range []string{"h1", "h2", "h3", "h4"} {
+		switch v := awg[k].(type) {
+		case float64:
+			awg[k] = strconv.FormatInt(int64(v), 10)
+		case int, int64, uint64, json.Number:
+			awg[k] = fmt.Sprint(v)
+		}
+	}
+	out["amnezia_wg"] = awg
 }
 
 // storedOpenConnect joins the address, stored in parts, into the URL the core takes.

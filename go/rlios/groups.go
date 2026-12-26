@@ -105,8 +105,11 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		delete(tls, "utls")
 		delete(tls, "reality")
 		out["tls"] = tls
+	} else if ok && out["type"] != "openvpn-client" && out["type"] != "openconnect" {
+		out["tls"] = completeReality(tls)
 	}
 	if out["type"] == "wireguard" {
+		amneziaTexts(out)
 		delete(out, "dns") // the profile's own, not the core's: tunnelResolvers
 		out["peers"] = routedPeers(out["peers"])
 	}

@@ -257,6 +257,9 @@ var realityFingerprints = map[string]string{"ios": "safari", "edge": "chrome", "
 // config or the editor alike, the download leg included.
 func xrayAcceptedStream(stream map[string]any) map[string]any {
 	stream = copyMap(stream)
+	if strings.TrimSpace(str(stream["method"])) == "" {
+		delete(stream, "method") // Xray takes an empty one for a name it does not know
+	}
 	if reality, ok := stream["realitySettings"].(map[string]any); ok {
 		if now := realityFingerprints[strings.ToLower(str(reality["fingerprint"]))]; now != "" {
 			reality = copyMap(reality)
@@ -373,7 +376,7 @@ func withMultiplex(out map[string]any) map[string]any {
 	}
 	stream, _ := out["streamSettings"].(map[string]any)
 	// Xray refuses "skip" on XDRIVE, where nothing may leave the mux.
-	network := normalizeXrayNetwork(firstNonEmpty(str(stream["method"]), str(stream["network"])))
+	network := xrayNetwork(stream)
 	if v := str(mux["xudpProxyUDP443"]); v != "" && (v != "skip" || network != "xdrive") {
 		multiplex["xudpProxyUDP443"] = v
 	}

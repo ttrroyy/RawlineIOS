@@ -286,6 +286,8 @@ func main() {
 		"vless://11111111-2222-3333-4444-555555555555@x.example.com:443?type=httpupgrade&security=tls&sni=a.example.com&vcn=b.example.com&fp=hellonobody&headers=X-A%7Cb&ed=2048&path=%2Fu",
 		"awg://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&jc=4&jmin=40&jmax=70&i1=%3Cb+0x0102%3E%3Ct%3E&keepalive=22-30",
 		"wireguard://YNXtAzepDqRv9H52osJVDQnznT5AL11eVK3Esi4aaV4=@1.2.3.4:443?publickey=Z1XXLsKYkYxuiYjJIkRvtIKFepCYHTgON+GwPq7SOV4=&address=10.8.0.2/32&keepalive=22-30",
+		"ss://" + b64("aes-256-gcm:secret@ss.example.com:8388?mux=true&mux_protocol=h2mux"),
+		"trojan://pw@t.example.com:443?security=tls&sni=t.example.com&mux=true&mux_max_connections=4",
 		"ssh://root:pw@ssh.example.com:2222?host_key_algorithms=" + b64("ssh-ed25519") + "-" + b64("rsa-sha2-256"),
 	}
 	failed := 0
@@ -431,7 +433,7 @@ func main() {
 			return rlios.ParseLink("openflux://import?data=" + base64.RawURLEncoding.EncodeToString([]byte(`{"transport":"yandex","doc_url":"https://docs.example.com/d"}`)))
 		},
 		"openvpn with every directive": func() (rlios.Profile, error) {
-			profiles, err := rlios.ParseText(ovpnSample() + "topology subnet\nroute 192.168.1.0 255.255.255.0 10.8.0.1\nroute-ipv6 fd00::/64\nroute-metric 5\n" +
+			profiles, err := rlios.ParseText(strings.Replace(ovpnSample(), "443 tcp", "443", 1) + "topology subnet\nroute 192.168.1.0 255.255.255.0 10.8.0.1\nroute-ipv6 fd00::/64\nroute-metric 5\n" +
 				"route-nopull\npull-filter ignore \"route-ipv6\"\nredirect-gateway def1 ipv6 bypass-dhcp\nblock-ipv6\nkeepalive 10 60\nreneg-sec 3600\n" +
 				"reneg-bytes 1000000\nreneg-pkts 1000\ntls-timeout 2\nhand-window 60\nmssfix 1300 mtu\nfragment 1300\nreplay-window 128 30\ntun-mtu 1400\n" +
 				"remote-cert-eku \"TLS Web Server Authentication\"\nremote-cert-ku 0xa0 88\nns-cert-type server\ntls-cert-profile preferred\n" +

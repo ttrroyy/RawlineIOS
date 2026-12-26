@@ -513,6 +513,9 @@ func parseVLESSWith(link string, realityToXray bool) (Profile, error) {
 	if transport != nil {
 		out["transport"] = transport
 	}
+	if mux := linkMultiplex(q); mux != nil {
+		out["multiplex"] = mux
+	}
 	return p, nil
 }
 
@@ -674,6 +677,9 @@ func parseTrojan(link string) (Profile, error) {
 	if t != nil {
 		out["transport"] = t
 	}
+	if mux := linkMultiplex(q); mux != nil {
+		out["multiplex"] = mux
+	}
 	return Profile{Name: fragmentName(link, ""), Type: "trojan", Outbound: out}, nil
 }
 
@@ -699,6 +705,9 @@ func parseShadowsocks(link string) (Profile, error) {
 			return Profile{}, errors.New("bad server info")
 		}
 		m, pw, _ := strings.Cut(decoded[:at], ":")
+		if query != "" && strings.Contains(decoded[at:], "?") {
+			query = "&" + query[1:] // options inside and beside the base64
+		}
 		body = url.UserPassword(m, pw).String() + decoded[at:] + query
 	}
 	u, err := parseURL("ss://" + body)
@@ -742,6 +751,9 @@ func parseShadowsocks(link string) (Profile, error) {
 		}
 		out["plugin"] = name
 		out["plugin_opts"] = opts
+	}
+	if mux := linkMultiplex(u.Query()); mux != nil {
+		out["multiplex"] = mux
 	}
 	return Profile{Name: name, Type: "shadowsocks", Outbound: out}, nil
 }
