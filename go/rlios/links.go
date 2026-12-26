@@ -799,6 +799,18 @@ func parseHysteria2(link string) (Profile, error) {
 					obfs[k] = n
 				}
 			}
+			// The core's own are 512 and 1200, and it refuses a least above the most.
+			least, most := 512, 1200
+			if n, ok := obfs["min_packet_size"].(int); ok {
+				least = n
+			}
+			if n, ok := obfs["max_packet_size"].(int); ok {
+				most = n
+			}
+			if least > most {
+				delete(obfs, "min_packet_size")
+				delete(obfs, "max_packet_size")
+			}
 			out["obfs"] = obfs
 		default:
 			// A password alone, or an unknown name, is salamander: the only one there was.

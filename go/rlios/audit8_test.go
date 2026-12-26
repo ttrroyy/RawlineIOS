@@ -104,6 +104,16 @@ func TestSmallLinkFixes(t *testing.T) {
 	}
 }
 
+func TestGeckoSizes(t *testing.T) {
+	const link = "hysteria2://pw@h.example:443?obfs=gecko&obfs-password=x&min_packet_size="
+	if o := mustParse(t, link+"1300").Outbound["obfs"]; !reflect.DeepEqual(o, map[string]any{"type": "gecko", "password": "x"}) {
+		t.Error(o)
+	}
+	if o := mustParse(t, link+"1300&max_packet_size=1400").Outbound; get(o, "obfs", "min_packet_size") != 1300 {
+		t.Error(o)
+	}
+}
+
 func TestSharedFluxCarrier(t *testing.T) {
 	flux := func(transports string) string {
 		return `{"type":"openflux","carrier":{"transports":` + transports + `}}`
