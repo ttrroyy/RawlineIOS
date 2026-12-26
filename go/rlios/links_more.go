@@ -120,7 +120,7 @@ func parseSnell(link string) (Profile, error) {
 	}
 	version := 4
 	if v := q.Get("version"); v != "" {
-		if version, err = strconv.Atoi(v); err != nil || version < 1 || version > 6 {
+		if version, err = strconv.Atoi(v); err != nil || version != 4 && version != 6 { // the core has no client for the rest
 			return Profile{}, fmt.Errorf("unsupported version %q", v)
 		}
 	}

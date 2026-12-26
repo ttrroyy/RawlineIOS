@@ -203,3 +203,11 @@ func TestRuleGroupWithWarpInUse(t *testing.T) {
 		t.Error(warps, set.withoutWarp)
 	}
 }
+
+func TestSnellVersions(t *testing.T) {
+	for version, ok := range map[string]bool{"3": false, "4": true, "5": false, "6": true} {
+		if _, err := ParseLink("snell://psk@s.example:6333?version=" + version); (err == nil) != ok {
+			t.Error(version, err)
+		}
+	}
+}
