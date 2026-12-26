@@ -77,13 +77,43 @@ func (s *proxySet) noteWarps(p Profile, tag string) {
 	}
 	if p.Type == "urltest" {
 		for i, m := range p.Members {
-			if key := exitWarpKey(m); key != "" && key != s.withoutWarp && s.warps[key] == "" {
-				s.warps[key] = tag + "-" + strconv.Itoa(i)
+			if s.withoutWarp == "" || !warpKeys(m)[s.withoutWarp] { // addURLTest left those out
+				s.noteWarps(m, tag+"-"+strconv.Itoa(i))
 			}
 		}
-	} else if key := exitWarpKey(p); key != "" && s.warps[key] == "" {
+		return
+	}
+	if key := exitWarpKey(p); key != "" && s.warps[key] == "" {
 		s.warps[key] = tag
 	}
+	if p.Type != "chain" {
+		return
+	}
+	// What goes to a hop in the middle leaves through that hop, by way of those before it (addChain's tags).
+	for i, hop := range p.Members[:max(len(p.Members)-1, 0)] {
+		if key := exitWarpKey(hop); key != "" && s.warps[key] == "" {
+			s.warps[key] = tag + "-hop" + strconv.Itoa(i)
+		}
+	}
+}
+
+// warpToSkip is the WARP of an auto-select group that runs already, for the group to do without; "" when there is none
+// or nothing would be left.
+func (s *proxySet) warpToSkip(p Profile) string {
+	if p.Type != "urltest" {
+		return ""
+	}
+	for key := range warpKeys(p) {
+		if s.warps[key] == "" {
+			continue
+		}
+		for _, m := range p.Members {
+			if !warpKeys(m)[key] {
+				return key
+			}
+		}
+	}
+	return ""
 }
 
 // addMain puts the selected server in the set, behind WARP when the settings say so; the result is the tag of the

@@ -130,6 +130,8 @@ func TestOneWarpIdentity(t *testing.T) {
 		"chain through it":   {group("chain", server, warp("a")), tagProxy, map[string]string{"a": tagProxy}},
 		"selector":           {group("urltest", warp("a"), server, warp("b")), tagNoWarp, map[string]string{"a": tagProxy, "b": tagNoWarp + "-2"}},
 		"selector of it":     {group("urltest", warp("a"), warp("a")), tagProxy, map[string]string{"a": tagProxy + "-0"}},
+		"in the middle":      {group("chain", server, warp("b"), server), tagNoWarp, map[string]string{"b": tagNoWarp + "-hop1"}},
+		"selector of chains": {group("urltest", server, group("chain", warp("b"), server)), tagNoWarp, map[string]string{"b": tagNoWarp + "-1-hop0"}},
 		"another rule first": {server, tagNoWarp, map[string]string{"c": "route-1"}},
 	} {
 		settings := DefaultSettings()

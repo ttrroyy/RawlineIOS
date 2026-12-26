@@ -176,3 +176,30 @@ func TestOpenVPNMoreDirectives(t *testing.T) {
 		t.Error(list, err)
 	}
 }
+
+// A rule to an auto-select group with the WARP that runs already goes on without that server.
+func TestRuleGroupWithWarpInUse(t *testing.T) {
+	warp := Profile{Name: "w", Type: "masque", Supported: true, Endpoint: true, Outbound: map[string]any{"type": "masque", "private_key": "a"}}
+	server := parseOne(t, "trojan://pw@main.example.com:443?security=tls&sni=main.example.com#main")
+	other := parseOne(t, "trojan://pw@other.example.com:443?security=tls&sni=other.example.com#other")
+	settings := DefaultSettings()
+	settings.Warp = &warp
+	settings.RouteServers = map[string]RouteServer{"g": {Profile: Profile{Name: "g", Type: "urltest", Supported: true, Members: []Profile{warp, other}}}}
+	var set proxySet
+	if _, err := set.addMain(server, settings); err != nil {
+		t.Fatal(err)
+	}
+	route := &ProviderRoute{GlobalProxy: true, Rules: []RouteRule{{Name: "one", Action: "proxy", DomainSuffix: []string{"a.com"}, Server: "g"}}}
+	if _, err := set.addRouteServers(server, route, settings); err != nil || route.Rules[0].outbound != "route-1" {
+		t.Fatal(err, route.Rules[0].outbound)
+	}
+	warps := 0
+	for _, item := range append(append([]any{}, set.outbounds...), set.endpoints...) {
+		if str(item.(map[string]any)["private_key"]) == "a" {
+			warps++
+		}
+	}
+	if warps != 1 || set.withoutWarp != "" {
+		t.Error(warps, set.withoutWarp)
+	}
+}

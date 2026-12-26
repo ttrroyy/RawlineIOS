@@ -50,7 +50,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 			}
 		}
 		// In a set of its own first, so its transports get this server's accounts and not the main one's.
-		var one proxySet
+		one := proxySet{withoutWarp: s.warpToSkip(server.Profile)}
 		tag := RouteServerTag(len(names))
 		if err := one.add(server.Profile, tag, ""); err != nil {
 			return nil, fmt.Errorf("правило «%s»: %w", r.Name, err)
@@ -68,7 +68,9 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		s.xrayOut = append(s.xrayOut, one.xrayOut...)
 		s.xrayRules = append(s.xrayRules, one.xrayRules...)
 		s.carriers = append(s.carriers, one.carriers...)
+		s.withoutWarp = one.withoutWarp
 		s.noteWarps(server.Profile, tag)
+		s.withoutWarp = ""
 		tags[r.Server], r.outbound = tag, tag
 		running = append(running, server.Profile)
 		names = append(names, name)
