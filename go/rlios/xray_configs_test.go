@@ -12,7 +12,7 @@ func TestXrayConfigList(t *testing.T) {
 		return `{"tag":"` + tag + `","protocol":"vless","settings":{"vnext":[{"address":"` + host + `","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"tcp"` + extra + `}}`
 	}
 	text := `[{"remarks":"NL","outbounds":[` + server("proxy", "a.example", `,"sockopt":{"dialerProxy":"fragment"}`) + `,{"tag":"fragment","protocol":"freedom"}]},
-	{"remarks":"Auto","outbounds":[` + server("p1", "b.example", "") + "," + server("p2", "c.example", `,"sockopt":{"dialerProxy":"hop"}`) + "," + server("hop", "d.example", "") + `],"routing":{"balancers":[{"tag":"b","selector":["p"]}]}},
+	{"remarks":"Auto","outbounds":[` + server("p1", "b.example", "") + "," + server("p2", "c.example", `,"sockopt":{"dialerProxy":"hop"}`) + "," + server("hop", "d.example", "") + `],"routing":{"balancers":[{"tag":"b","selector":["p"]}],"rules":[{"type":"field","network":"tcp,udp","balancerTag":"b"}]}},
 	{"remarks":"empty","outbounds":[{"protocol":"freedom"}]}]`
 	profiles, err := parseJSON(text)
 	if err != nil || len(profiles) != 2 {

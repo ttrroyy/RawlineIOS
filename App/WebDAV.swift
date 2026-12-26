@@ -56,8 +56,11 @@ enum WebDAVClient {
     static func request(_ url: URL, method: String, config: WebDAVConfig, body: Data? = nil, depth: String? = nil) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = method
-        let token = Data("\(config.user):\(WebDAVConfig.password)".utf8).base64EncodedString()
-        request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
+        let password = WebDAVConfig.password
+        // A server that is open to everyone may refuse an empty login.
+        if !config.user.isEmpty || !password.isEmpty {
+            request.setValue("Basic " + Data("\(config.user):\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
         if let depth { request.setValue(depth, forHTTPHeaderField: "Depth") }
         if let body {
             request.httpBody = body
@@ -67,8 +70,27 @@ enum WebDAVClient {
         return request
     }
 
+    static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request, delegate: SameServer())
+    }
+
+    /// The login and the backup go only to the server the user named: a redirect to another one, or from https to
+    /// http, is not followed and its answer is shown as the error.
+    private final class SameServer: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            let from = task.originalRequest?.url, to = request.url
+            let same = from?.host?.lowercased() == to?.host?.lowercased() && from?.scheme?.lowercased() == to?.scheme?.lowercased()
+                && from?.port == to?.port
+            completionHandler(same ? request : nil)
+        }
+    }
+
     static func check(_ response: URLResponse, allow: Set<Int> = []) throws {
         guard let http = response as? HTTPURLResponse else { throw VKError("WebDAV: нет ответа") }
+        if (300..<400).contains(http.statusCode) {
+            throw VKError(String(localized: "WebDAV: сервер отправляет на другой адрес. Укажите в настройках его окончательный адрес."))
+        }
         guard (200..<300).contains(http.statusCode) || allow.contains(http.statusCode) else {
             throw VKError("WebDAV: HTTP \(http.statusCode)")
         }
@@ -79,7 +101,7 @@ enum WebDAVClient {
         guard var url = URL(string: config.server.trimmingCharacters(in: .whitespaces)) else { throw VKError("WebDAV: неверный адрес") }
         for segment in config.path.split(separator: "/") where !segment.isEmpty {
             url.appendPathComponent(String(segment))
-            let (_, response) = try await URLSession.shared.data(for: request(url, method: "MKCOL", config: config))
+            let (_, response) = try await send(request(url, method: "MKCOL", config: config))
             try check(response, allow: [405])
         }
     }
@@ -88,7 +110,7 @@ enum WebDAVClient {
         guard let folder = config.folder else { throw VKError("WebDAV: неверный адрес") }
         try await ensureFolder(config)
         let data = try Data(contentsOf: file)
-        let (_, response) = try await URLSession.shared.data(for: request(folder.appendingPathComponent(file.lastPathComponent),
+        let (_, response) = try await send(request(folder.appendingPathComponent(file.lastPathComponent),
                                                                            method: "PUT", config: config, body: data))
         try check(response)
     }
@@ -96,7 +118,7 @@ enum WebDAVClient {
     static func list(config: WebDAVConfig) async throws -> [WebDAVEntry] {
         guard let folder = config.folder else { throw VKError("WebDAV: неверный адрес") }
         let body = Data(#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/></d:prop></d:propfind>"#.utf8)
-        let (data, response) = try await URLSession.shared.data(for: request(folder.appendingPathComponent("/"), method: "PROPFIND",
+        let (data, response) = try await send(request(folder.appendingPathComponent("/"), method: "PROPFIND",
                                                                                config: config, body: body, depth: "1"))
         try check(response)
         let hrefs = HrefParser.parse(data)
@@ -115,7 +137,7 @@ enum WebDAVClient {
     }
 
     static func download(_ entry: WebDAVEntry, config: WebDAVConfig) async throws -> URL {
-        let (temp, response) = try await URLSession.shared.download(for: request(entry.url, method: "GET", config: config))
+        let (temp, response) = try await URLSession.shared.download(for: request(entry.url, method: "GET", config: config), delegate: SameServer())
         try check(response)
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-" + UUID().uuidString + "-" + entry.name)
         try FileManager.default.moveItem(at: temp, to: target)

@@ -168,6 +168,24 @@ func certificatePins(text string) []string {
 	return out
 }
 
+var pemMark = regexp.MustCompile(`-----[A-Z0-9 _+]*-----`)
+
+// echConfigBody is an ECH config as standard base64, which PEM and Xray take: links write it URL-safe too, configs as
+// whole PEM text or its lines joined by commas (Rawline's NormalizeConfig). "" when it is none.
+func echConfigBody(config string) string {
+	config = pemMark.ReplaceAllString(strings.ReplaceAll(config, `\n`, "\n"), "")
+	raw, ok := decodeBase64(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(",\"'[]", r) {
+			return -1
+		}
+		return r
+	}, config))
+	if !ok || raw == "" {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString([]byte(raw))
+}
+
 // echOptions reads ech: off (empty, 0, false), on (1, true: the config comes from DNS), a query name
 // ("name", "name+https://resolver") or a config in base64. The resolver has no place in sing-box.
 func echOptions(q url.Values) map[string]any {
@@ -193,12 +211,11 @@ func echOptions(q url.Values) map[string]any {
 	}
 	ech := map[string]any{"enabled": true}
 	if config != "" {
-		raw, ok := decodeBase64(config)
-		if !ok {
+		body := echConfigBody(config)
+		if body == "" {
 			return nil
 		}
-		// PEM takes standard base64 only; links also carry the URL-safe one.
-		ech["config"] = []string{"-----BEGIN ECH CONFIGS-----", base64.StdEncoding.EncodeToString([]byte(raw)), "-----END ECH CONFIGS-----"}
+		ech["config"] = []string{"-----BEGIN ECH CONFIGS-----", body, "-----END ECH CONFIGS-----"}
 	}
 	if name != "" {
 		ech["query_server_name"] = name

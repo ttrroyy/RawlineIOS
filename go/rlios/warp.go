@@ -75,3 +75,29 @@ func warpHostPort(endpoint string, defaultPort int) string {
 	}
 	return net.JoinHostPort(strings.Trim(endpoint, "[]"), strconv.Itoa(defaultPort))
 }
+
+// WarpRegistration: how the app reaches Cloudflare's registration where it is blocked. Hosts holds one domain per line,
+// tried in order; empty is the core's own list.
+type WarpRegistration struct {
+	Hosts          string `json:"hosts"`
+	Fragment       bool   `json:"fragment"`
+	RecordFragment bool   `json:"record_fragment"`
+	FallbackDelay  string `json:"fallback_delay"`
+}
+
+// hosts trims the lines as the core and Rawline's page do: no scheme, no path, each once.
+func (r WarpRegistration) hosts() (out []string) {
+	seen := map[string]bool{}
+	for _, line := range strings.Split(r.Hosts, "\n") {
+		host := strings.ToLower(strings.TrimSpace(line))
+		host = strings.TrimPrefix(strings.TrimPrefix(host, "https://"), "http://")
+		if end := strings.IndexAny(host, "/?#"); end >= 0 {
+			host = host[:end]
+		}
+		if host != "" && !seen[host] {
+			seen[host] = true
+			out = append(out, host)
+		}
+	}
+	return out
+}

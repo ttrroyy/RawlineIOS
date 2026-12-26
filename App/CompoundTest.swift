@@ -85,13 +85,14 @@ final class CompoundTest: ObservableObject {
                 passed = Array(passed.prefix(Self.serviceMost))
             }
             let (wanted, tested) = (Set(plan.ids), passed)
+            let json = await Self.json(tested)
             let error = await wait { finish in
                 let callback = CompoundServiceCallback(onResult: { [weak self] index, open in
                     guard tested.indices.contains(index) else { return }
                     self?.set(tested[index].id) { $0.services = wanted.isSubset(of: open) }
                 }, onDone: { finish("") })
                 self.callback = callback
-                let (json, settings, ids) = (Self.json(tested), store.settings.json, plan.ids.joined(separator: ","))
+                let (settings, ids) = (store.settings.json, plan.ids.joined(separator: ","))
                 return {
                     var error: NSError?
                     return RliosServiceTestOnly(json, settings, ids, callback, &error) ? nil : error?.localizedDescription ?? "?"
@@ -105,6 +106,7 @@ final class CompoundTest: ObservableObject {
         if plan.speed, !Task.isCancelled, !passed.isEmpty {
             step = String(localized: "Тест скорости")
             let tested = passed
+            let json = await Self.json(tested)
             let error = await wait { finish in
                 let callback = CompoundSpeedCallback(onResult: { [weak self] index, download, failure in
                     guard tested.indices.contains(index) else { return }
@@ -113,7 +115,7 @@ final class CompoundTest: ObservableObject {
                     if failure.isEmpty { store.show(text, for: tested[index].id) }
                 }, onDone: { finish("") })
                 self.callback = callback
-                let (json, settings) = (Self.json(tested), store.settings.json)
+                let settings = store.settings.json
                 return {
                     var error: NSError?
                     return RliosSpeedTest(json, settings, false, callback, &error) ? nil : error?.localizedDescription ?? "?"
@@ -143,7 +145,7 @@ final class CompoundTest: ObservableObject {
         change(&rows[i])
     }
 
-    private static func json(_ list: [StoredProfile]) -> String { "[" + list.map(\.json).joined(separator: ",") + "]" }
+    private static func json(_ list: [StoredProfile]) async -> String { "[" + (await VPNController.testJSON(list)).joined(separator: ",") + "]" }
 
     /// Runs one of the core's tests off the main thread and waits for its end; the error it could not start with.
     /// `prepare` makes the callback, which ends the wait through its argument, and returns the start.

@@ -71,6 +71,17 @@ final class MAXAccountStore: ObservableObject {
         if let key { try? FileManager.default.removeItem(at: MaxRenewal.file(key: key, in: Self.renewals)) }
     }
 
+    /// Files whose account is gone (removed while the Keychain or the file was not to be had). Only once every slot
+    /// has been read: an account still locked away must not lose its session.
+    func sweepRenewals() {
+        guard (try? reload()) != nil else { return }
+        let owned = Set(linkedSlots.compactMap { bindings[$0]?.renewKey }.map { MaxRenewal.file(key: $0, in: Self.renewals).lastPathComponent })
+        for file in (try? FileManager.default.contentsOfDirectory(at: Self.renewals, includingPropertiesForKeys: nil)) ?? []
+        where file.lastPathComponent.hasPrefix("renewed-") && !owned.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     private static func account(_ slot: Int) -> String { slot == 1 ? "max-account" : "max-account-max-\(slot)" }
 
     func save(_ binding: Binding, slot: Int) throws {

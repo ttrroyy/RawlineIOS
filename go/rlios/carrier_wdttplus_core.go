@@ -28,21 +28,20 @@ func init() {
 }
 
 // wdttPlusAccount serves a bound VK/MAX account's TURN on loopback to the client, as RawlineMobile's
-// TurnAccountHelper does with `libqwdtt.so -turn-account-config`; the client finds it through the environment
-// (Rawline desktop's prepare_wdttplus_account.py patch). One WDTT Plus runs per tunnel, so the variables are its own.
+// TurnAccountHelper does with `libqwdtt.so -turn-account-config`; the client finds it through
+// SetTurnAccount (carrierpatch.turn_account in place of the environment of prepare_wdttplus_account.py).
 func wdttPlusAccount(ctx context.Context, cfg map[string]any) (func(), error) {
 	account, ok := cfg["turn_account"].(map[string]any)
 	if !ok {
 		// Hashes only: no helper of another transport may stand in for them.
-		clearTurnAccountEnv()
-		return func() {}, nil
+		return wdttplus.SetTurnAccount("", ""), nil
 	}
 	data, _ := json.Marshal(account)
 	address, key, err := qwdtt.ServeAccountTURN(ctx, data)
 	if err != nil {
 		return nil, fmt.Errorf("Аккаунт не выдал TURN для WDTT Plus: %w", err)
 	}
-	return setTurnAccountEnv(address, key), nil
+	return wdttplus.SetTurnAccount(address, key), nil
 }
 
 func wdttPlusLaunch(cfg map[string]any) ([]string, string, error) {

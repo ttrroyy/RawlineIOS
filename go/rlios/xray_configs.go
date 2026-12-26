@@ -17,27 +17,16 @@ var splitBalancers atomic.Bool
 // SetSplitBalancers: configs with a balancer are imported as separate servers from now on.
 func SetSplitBalancers(on bool) { splitBalancers.Store(on) }
 
-// mainBalancer is the balancer most of the traffic goes to: that of the last rule without conditions, else of the last
-// rule with one, else the first.
+// mainBalancer is the balancer everything goes to: that of the first rule without conditions (RawlineMobile's
+// XrayBalancers.pool). nil when a balancer serves only some sites, or a rule before it already takes everything:
+// such a config is its servers one by one.
 func mainBalancer(cfg map[string]any) map[string]any {
 	routing, _ := cfg["routing"].(map[string]any)
 	list, _ := routing["balancers"].([]any)
-	byTag := map[string]map[string]any{}
-	var main map[string]any
-	for _, item := range list {
-		if b, ok := item.(map[string]any); ok {
-			byTag[str(b["tag"])] = b
-			if main == nil {
-				main = b
-			}
-		}
-	}
 	rules, _ := routing["rules"].([]any)
-	whole := false
 	for _, item := range rules {
 		rule, _ := item.(map[string]any)
-		b := byTag[str(rule["balancerTag"])]
-		if b == nil {
+		if rule == nil {
 			continue
 		}
 		plain := true
@@ -48,11 +37,38 @@ func mainBalancer(cfg map[string]any) map[string]any {
 				plain = false
 			}
 		}
-		if plain || !whole {
-			main, whole = b, whole || plain
+		if !plain {
+			continue
+		}
+		if tag := str(rule["balancerTag"]); tag != "" {
+			for _, item := range list {
+				if b, _ := item.(map[string]any); str(b["tag"]) == tag {
+					return b
+				}
+			}
+		}
+		if rule["inboundTag"] == nil {
+			return nil
 		}
 	}
-	return main
+	return nil
+}
+
+// balancerSelectors: a list of tag beginnings, or a single one as text.
+func balancerSelectors(balancer map[string]any) []string {
+	switch v := balancer["selector"].(type) {
+	case string:
+		return []string{v}
+	case []any:
+		var out []string
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func xrayDialer(out map[string]any) string {
@@ -68,19 +84,40 @@ func withoutDialer(out map[string]any) map[string]any {
 	out = copyMap(out)
 	delete(out, "tag")
 	delete(out, "proxySettings")
-	stream, ok := out["streamSettings"].(map[string]any)
-	if !ok {
-		return out
+	if stream, ok := out["streamSettings"].(map[string]any); ok {
+		out["streamSettings"] = streamWithoutDialer(stream)
 	}
-	sockopt, ok := stream["sockopt"].(map[string]any)
-	if !ok {
-		return out
-	}
-	stream, sockopt = copyMap(stream), copyMap(sockopt)
-	delete(sockopt, "dialerProxy")
-	delete(sockopt, "domainStrategy") // would outrank the core's resolver
-	stream["sockopt"], out["streamSettings"] = sockopt, stream
 	return out
+}
+
+// streamWithoutDialer is dialThrough undone, XHTTP's download leg included: a dialer left there names an outbound this
+// app's config does not have, and Xray refuses to start.
+func streamWithoutDialer(stream map[string]any) map[string]any {
+	stream = copyMap(stream)
+	if sockopt, ok := stream["sockopt"].(map[string]any); ok {
+		sockopt = copyMap(sockopt)
+		delete(sockopt, "dialerProxy")
+		delete(sockopt, "domainStrategy") // would outrank the core's resolver
+		stream["sockopt"] = sockopt
+	}
+	for _, k := range []string{"xhttpSettings", "splithttpSettings"} {
+		xhttp, ok := stream[k].(map[string]any)
+		if !ok {
+			continue
+		}
+		xhttp = copyMap(xhttp)
+		if extra, ok := xhttp["extra"].(map[string]any); ok {
+			xhttp["extra"] = copyMap(extra)
+		}
+		extra, _ := xhttp["extra"].(map[string]any)
+		for _, at := range []map[string]any{xhttp, extra} {
+			if leg, ok := at["downloadSettings"].(map[string]any); ok {
+				at["downloadSettings"] = streamWithoutDialer(leg)
+			}
+		}
+		stream[k] = xhttp
+	}
+	return stream
 }
 
 // xrayConfigProfiles reads one whole Xray config; ok is false when cfg is not one.
@@ -144,11 +181,7 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 	if balancer == nil || splitBalancers.Load() {
 		return profiles, ok
 	}
-	var selectors []string
-	list, _ = balancer["selector"].([]any)
-	for _, item := range list {
-		selectors = append(selectors, str(item))
-	}
+	selectors := balancerSelectors(balancer)
 	var members []Profile
 	for i, out := range shown {
 		tag := str(out["tag"])

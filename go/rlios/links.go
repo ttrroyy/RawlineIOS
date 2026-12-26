@@ -44,6 +44,9 @@ type Profile struct {
 
 	// Account: the profile runs on a bound account ("vk"), which the app adds when it connects.
 	Account string `json:"account,omitempty"`
+	// The accounts this server is tested on; only the app's requests for a test carry them (buildProbeConfig).
+	TestVK  *VKAccount  `json:"test_vk_account,omitempty"`
+	TestMAX *MAXAccount `json:"test_max_account,omitempty"`
 
 	needsAccount bool
 	// insecureAssumed: the import turned the certificate check off by itself (https_proxy_check.go).
@@ -1295,6 +1298,21 @@ func parseJSON(text string) ([]Profile, error) {
 					profiles = append(profiles, list...)
 				}
 			}
+			continue
+		}
+		if obj["type"] == nil && strings.EqualFold(str(obj["protocol"]), "fedarisha") {
+			// The S3 Bypass outbound copied on its own.
+			settings, _ := obj["settings"].(map[string]any)
+			name := str(obj["tag"])
+			if name == "proxy" {
+				name = ""
+			}
+			p, err := s3BypassProfile(name, settings)
+			if err != nil {
+				unread = err
+				continue
+			}
+			profiles = append(profiles, p)
 			continue
 		}
 		if protocol, ok := obj["protocol"].(string); ok && obj["type"] == nil {

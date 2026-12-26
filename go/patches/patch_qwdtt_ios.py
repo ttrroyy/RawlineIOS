@@ -212,6 +212,8 @@ func (c *csqttCommand) Start() error {
 	}
 	go func() {
 		_, _ = io.Copy(c.Stdout, outR)
+		// A reader that is gone must not stop the client on a full pipe.
+		_, _ = io.Copy(io.Discard, outR)
 		_ = outR.Close()
 	}()
 	started := make(chan error, 1)
@@ -243,8 +245,7 @@ func (c *csqttCommand) Start() error {
 			return
 		}
 		// The bridge's own variables, and the VK Teams TURN helper it serves (RAWLINE_TURN_ACCOUNT_URL/KEY).
-		// The TURN ones are shared with FreeTurn and WDTT Plus (TurnEnv): set under its lock, and taken away
-		// at the end only while they still hold this run's values.
+		// Taken away at the end only while they still hold this run's values.
 		set := map[string]string{}
 		TurnEnv.Lock()
 		for _, kv := range c.Env {
@@ -420,8 +421,9 @@ import (
 	"sync"
 )
 
-// TurnEnv guards RAWLINE_TURN_ACCOUNT_URL/KEY, the process-wide variables through which the CSQTT client,
-// FreeTurn and WDTT Plus find their run's TURN helper (child processes on Android, one process here).
+// TurnEnv guards RAWLINE_TURN_ACCOUNT_URL/KEY, the process-wide variables through which the CSQTT client finds its
+// run's TURN helper. FreeTurn and WDTT Plus, processes of their own on Android, keep theirs in their packages here
+// (carrierpatch.turn_account): in one process they would take each other's.
 var TurnEnv sync.Mutex
 
 var accountDNSOnce sync.Once

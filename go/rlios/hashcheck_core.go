@@ -16,7 +16,24 @@ import (
 
 var hashCheck struct {
 	sync.Mutex
-	stop *io.PipeWriter
+	stop func()
+	id   int
+}
+
+// registerHashStop makes stop what StopHashCheck calls; the result takes it back when the check is over.
+func registerHashStop(stop func()) func() {
+	hashCheck.Lock()
+	defer hashCheck.Unlock()
+	hashCheck.id++
+	id := hashCheck.id
+	hashCheck.stop = stop
+	return func() {
+		hashCheck.Lock()
+		defer hashCheck.Unlock()
+		if hashCheck.id == id {
+			hashCheck.stop = nil
+		}
+	}
 }
 
 // CheckHashes checks comma-separated VK hashes with qWDTT's -check-hashes in the app process (90 s at most
@@ -37,10 +54,9 @@ func CheckHashes(hashesCSV string, cb HashCheckCallback) {
 	_ = f.Close()
 	stdinR, stdinW := io.Pipe()
 	outR, outW := io.Pipe()
-	hashCheck.Lock()
-	hashCheck.stop = stdinW
-	hashCheck.Unlock()
+	over := registerHashStop(func() { stopHashProgram(stdinW) })
 	go func() {
+		defer over()
 		defer os.Remove(f.Name())
 		done := make(chan error, 1)
 		go func() {
@@ -58,11 +74,6 @@ func CheckHashes(hashesCSV string, cb HashCheckCallback) {
 			}
 		}
 		runErr := <-done
-		hashCheck.Lock()
-		if hashCheck.stop == stdinW {
-			hashCheck.stop = nil
-		}
-		hashCheck.Unlock()
 		_ = stdinW.Close()
 		if runErr != nil {
 			cb.OnDone("проверка прервана")
@@ -77,9 +88,12 @@ func StopHashCheck() {
 	hashCheck.Lock()
 	stop := hashCheck.stop
 	hashCheck.Unlock()
-	if stop == nil {
-		return
+	if stop != nil {
+		stop()
 	}
+}
+
+func stopHashProgram(stop *io.PipeWriter) {
 	// An io.Pipe write waits for a reader: a check that no longer reads its input must not hold the stop.
 	go func() {
 		wrote := make(chan struct{})
@@ -109,8 +123,19 @@ func CheckProfileHashes(profileJSON string, cb HashCheckCallback) {
 			return
 		}
 	}
+	outR, outW := io.Pipe()
+	stopped := make(chan struct{})
+	var once sync.Once
+	// The client's check has no stop of its own and takes up to 75 s. It ends in the background, its output dropped;
+	// the screen does not wait for it.
+	over := registerHashStop(func() {
+		once.Do(func() {
+			close(stopped)
+			_ = outR.Close()
+		})
+	})
 	go func() {
-		outR, outW := io.Pipe()
+		defer over()
 		done := make(chan error, 1)
 		go func() {
 			done <- qwdtt.ValidateCSQTTHashes(client, hashes, outW)
@@ -120,16 +145,26 @@ func CheckProfileHashes(profileJSON string, cb HashCheckCallback) {
 			cb.OnResult(int32(i), "checking", "Проверяется…", false)
 		}
 		finished := map[int]bool{}
-		scanner := bufio.NewScanner(outR)
-		scanner.Buffer(make([]byte, 64<<10), 1<<20)
-		for scanner.Scan() {
-			slots, status, message := csqttHashLine(scanner.Text(), hashes)
+		// Not a Scanner: it gives up on a line that is too long, and the client would then wait for a reader forever.
+		reader := bufio.NewReaderSize(outR, 64<<10)
+		for {
+			line, err := reader.ReadString('\n')
+			slots, status, message := csqttHashLine(strings.TrimRight(line, "\r\n"), hashes)
 			for _, i := range slots {
 				finished[i] = true
 				cb.OnResult(int32(i), status, message, true)
 			}
+			if err != nil {
+				break
+			}
 		}
-		err := <-done
+		var err error
+		select {
+		case <-stopped:
+			cb.OnDone("проверка прервана")
+			return
+		case err = <-done:
+		}
 		for i := range hashes {
 			if !finished[i] {
 				cb.OnResult(int32(i), "error", "Нет ответа проверки", true)

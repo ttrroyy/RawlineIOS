@@ -714,13 +714,16 @@ func (r *deployRun) freeturn(uninstall bool) (string, error) {
 		quoted[i] = shellQuote(a)
 	}
 	// The answer holds the client's keys: only the script's log lines reach the console.
-	_, out, err := r.exec(rootCommand(prepare+strings.Join(quoted, " ")), 30*time.Minute, true, nil)
+	code, out, err := r.exec(rootCommand(prepare+strings.Join(quoted, " ")), 30*time.Minute, true, nil)
 	if err != nil {
 		return "", err
 	}
 	data, err := freeturnData(out)
 	if err != nil {
 		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("Установщик FreeTurn завершился с кодом %d", code)
 	}
 	if uninstall {
 		s["installed"], s["config"] = "false", ""

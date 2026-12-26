@@ -114,7 +114,7 @@ func fromStored(in map[string]any) (map[string]any, error) {
 		}
 		if key := str(out["phobos_key"]); key != "" {
 			phobos := map[string]any{"type": "phobos", "key": key}
-			for _, k := range []string{"server", "server_port", "username", "password"} {
+			for _, k := range []string{"tag", "detour", assumedKey, "server", "server_port", "username", "password"} {
 				if v, ok := out[k]; ok {
 					phobos[k] = v
 				}

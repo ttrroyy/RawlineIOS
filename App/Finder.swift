@@ -95,6 +95,8 @@ final class FinderCallback: NSObject, RliosFinderCallbackProtocol {
 /// tap puts one into the profile.
 struct WarpFinderView: View {
     let profile: StoredProfile
+    /// For a WARP that is not saved yet: takes the profile with the address written in.
+    var chosen: ((String) -> Void)?
     @EnvironmentObject private var store: ProfileStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = FinderModel()
@@ -171,6 +173,10 @@ struct WarpFinderView: View {
         if let failure {
             error = failure.localizedDescription
             return
+        }
+        if let chosen {
+            dismiss()
+            return chosen(json)
         }
         do {
             try store.saveEdited(profileJSON: json, replacing: current)

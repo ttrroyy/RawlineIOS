@@ -72,23 +72,43 @@ const (
 	// What a list that has never been downloaded starts as, in the core's base path (placeRuleSets).
 	emptyRuleSetBinary = "empty-rule-set.srs"
 	emptyRuleSetSource = "empty-rule-set.json"
+	// The same for a list that must hold everything until then (matchUntilLoaded).
+	matchRuleSetBinary = "match-rule-set.srs"
+	matchRuleSetSource = "match-rule-set.json"
+	// No host has it, so "not this word in the name" is everything.
+	matchNothing = "rawline.invalid"
 )
 
-func emptyRuleSet() []byte {
+func emptyRuleSet() []byte { return binaryRuleSet([]byte{0}) }
+
+// matchRuleSet has one rule: a default one (0) with a single domain keyword (item 3), then the end (255) and "invert".
+func matchRuleSet() []byte {
+	return binaryRuleSet(slices.Concat([]byte{1, 0, 3, 1, byte(len(matchNothing))}, []byte(matchNothing), []byte{255, 1}))
+}
+
+// MatchRuleSet is that list for the check against the core's own reader (go/rlcheck).
+func MatchRuleSet() []byte { return matchRuleSet() }
+
+func binaryRuleSet(rules []byte) []byte {
 	var binary bytes.Buffer
-	binary.WriteString("SRS\x01") // sing-box common/srs: the magic, version 1, then deflated: no rules
+	binary.WriteString("SRS\x01") // sing-box common/srs: the magic, version 1, then deflated: the number of rules and them
 	w := zlib.NewWriter(&binary)
-	w.Write([]byte{0})
+	w.Write(rules)
 	w.Close()
 	return binary.Bytes()
 }
 
-// writeEmptyRuleSets puts the empty lists where remoteRuleSet's initial_path looks for them.
+// writeEmptyRuleSets puts the lists to start with where remoteRuleSet's initial_path looks for them.
 func writeEmptyRuleSets(dir string) error {
-	if err := os.WriteFile(filepath.Join(dir, emptyRuleSetBinary), emptyRuleSet(), 0o644); err != nil {
-		return err
+	for name, data := range map[string][]byte{
+		emptyRuleSetBinary: emptyRuleSet(), emptyRuleSetSource: []byte(`{"version":1,"rules":[]}`),
+		matchRuleSetBinary: matchRuleSet(), matchRuleSetSource: []byte(`{"version":1,"rules":[{"domain_keyword":["` + matchNothing + `"],"invert":true}]}`),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			return err
+		}
 	}
-	return os.WriteFile(filepath.Join(dir, emptyRuleSetSource), []byte(`{"version":1,"rules":[]}`), 0o644)
+	return nil
 }
 
 // placeRuleSets makes the lists' own files absolute: they lie in the base path, and the core looks for a relative
@@ -111,7 +131,9 @@ func placeRuleSets(core map[string]any, dir string) {
 			path := filepath.Join(dir, filepath.FromSlash(name))
 			if _, err := os.Stat(path); err != nil {
 				empty := emptyRuleSetBinary
-				if rs["format"] == "source" {
+				if name == matchRuleSetBinary || name == matchRuleSetSource {
+					empty = name
+				} else if rs["format"] == "source" {
 					empty = emptyRuleSetSource
 				}
 				path = filepath.Join(dir, empty)
@@ -137,4 +159,61 @@ func startFromBundled(ruleSets []any, bundled []string) {
 			rs["initial_path"] = bundledRuleSetDir + "/" + tag + ".srs"
 		}
 	}
+}
+
+// pendingGuards are the lists that must match everything until they are downloaded: an empty one would send traffic
+// meant for the server past it. These are the lists of a rule to a server while the rest goes direct, and of
+// "everything but this list goes direct" (Rawline's protectPendingRuleSets). One that another rule needs as it is, a
+// refusal among them, stays empty.
+func pendingGuards(rules []any, final string) map[string]bool {
+	guarded, plain := map[string]bool{}, map[string]bool{}
+	for _, item := range rules {
+		rule, _ := item.(map[string]any)
+		to, inverted := str(rule["outbound"]), rule["invert"] == true
+		for _, tag := range ruleSetTags(rule["rule_set"]) {
+			switch {
+			case to == tagDirect && inverted, to != "" && to != tagDirect && !inverted && final == tagDirect:
+				guarded[tag] = true
+			default:
+				plain[tag] = true
+			}
+		}
+	}
+	for tag := range plain {
+		delete(guarded, tag)
+	}
+	return guarded
+}
+
+// matchUntilLoaded gives the guarded lists that would start empty one that matches everything. The core replaces it
+// by itself when the download is done, and does not read it when it has the list from an earlier one.
+func matchUntilLoaded(ruleSets []any, guarded map[string]bool) {
+	for _, item := range ruleSets {
+		rs := item.(map[string]any)
+		if !guarded[str(rs["tag"])] {
+			continue
+		}
+		switch rs["initial_path"] {
+		case emptyRuleSetBinary:
+			rs["initial_path"] = matchRuleSetBinary
+		case emptyRuleSetSource:
+			rs["initial_path"] = matchRuleSetSource
+		}
+	}
+}
+
+func ruleSetTags(v any) []string {
+	switch list := v.(type) {
+	case []string:
+		return list
+	case string:
+		return []string{list}
+	case []any:
+		var out []string
+		for _, item := range list {
+			out = append(out, str(item))
+		}
+		return out
+	}
+	return nil
 }

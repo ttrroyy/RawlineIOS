@@ -219,6 +219,20 @@ final class RouteProfileStore: ObservableObject {
         if currentID == profile.id { currentID = nil }
     }
 
+    /// The servers rules use, and their successors after a subscription's update.
+    var ruleServers: Set<UUID> { Set(profiles.flatMap { $0.rules.compactMap(\.server) }) }
+
+    func replaceServers(_ next: [UUID: UUID]) {
+        guard !next.isEmpty, !ruleServers.isDisjoint(with: next.keys) else { return }
+        var changed = profiles
+        for i in changed.indices {
+            for j in changed[i].rules.indices {
+                if let old = changed[i].rules[j].server, let new = next[old] { changed[i].rules[j].server = new }
+            }
+        }
+        profiles = changed
+    }
+
     /// The profile as JSON text to share (the same object the core takes).
     static func export(_ profile: RouteProfileModel) -> String {
         let encoder = JSONEncoder()
@@ -465,12 +479,12 @@ struct RouteProfileEditor: View {
         let changed = profile != original
         RouteProfileStore.shared.upsert(profile)
         // RawlineMobile's RouteFragment (D15): the profile in effect, edited, reloads a running tunnel.
-        if changed, RouteProfileStore.shared.currentID == profile.id, vpn.isActive, let selected = store.selected, selected.supported {
+        if changed, RouteProfileStore.shared.currentID == profile.id, vpn.wantsTunnel, let selected = store.selected, selected.supported {
             let providerRoute = store.db.subscriptions.first { $0.id.uuidString == selected.group }
                 .map { $0.route != nil && $0.useRoute != false } ?? false
             if !providerRoute {
                 store.message = String(localized: "Маршрутизирующий профиль обновлён: переподключение")
-                Task { await vpn.switchTo(profile: selected, settings: store.settings) }
+                vpn.reload(store)
             }
         }
         dismiss()

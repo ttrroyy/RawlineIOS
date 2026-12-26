@@ -288,6 +288,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 				route.Rules[i].outbound = noWarp
 			}
 		}
+		route = withoutLostLists(route, settings.BundledRuleSets)
 		// Sites and addresses of one rule match either way (an app's geosite list and its IP ranges):
 		// sing-box merges them only for a one-rule rule-set, so they go as two rules.
 		route = splitCachedHappRoute(route)
@@ -459,6 +460,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if !settings.DNS.RoutingOff {
 		dnsRules = append(dnsRules, routeDNSRules(route)...)
 	}
+	guarded := pendingGuards(rules, final)
 	if settings.BlockQUIC {
 		rules = guardQUIC(rules, quicFrom, final == tagProxy)
 	}
@@ -482,6 +484,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		ruleSets = append(ruleSets, rs)
 	}
 	startFromBundled(ruleSets, settings.BundledRuleSets)
+	matchUntilLoaded(ruleSets, guarded)
 	if settings.RuleSetHours > 0 {
 		for _, rs := range ruleSets {
 			rs.(map[string]any)["update_interval"] = strconv.Itoa(settings.RuleSetHours) + "h"
@@ -605,7 +608,11 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 				skipped[i] = "one " + kind + " profile per test: test it on its own"
 				continue
 			}
-			if err := bindAccount(&one.carriers[0], settings); err != nil {
+			own := settings
+			if p.TestVK != nil || p.TestMAX != nil {
+				own.VKAccount, own.MAXAccount = p.TestVK, p.TestMAX
+			}
+			if err := bindAccount(&one.carriers[0], own); err != nil {
 				skipped[i] = err.Error()
 				continue
 			}

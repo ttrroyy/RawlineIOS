@@ -108,7 +108,7 @@ extension ProfileStore {
         var error: NSError?
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         if !RliosWriteBackup(dbURL.path, url.path, UIDevice.current.identifierForVendor?.uuidString ?? "", UIDevice.current.name,
-                             version, true, true, &error) {
+                             version, true, false, &error) {
             message = error?.localizedDescription
             return nil
         }
@@ -296,7 +296,7 @@ struct ShareTarget: Identifiable {
 enum RwlSchema {
     static let ddl = [
         "CREATE TABLE IF NOT EXISTS entity_ids (profile_last_id INTEGER NOT NULL DEFAULT 0, group_last_id INTEGER NOT NULL DEFAULT 0, route_profile_last_id INTEGER NOT NULL DEFAULT 0, otp_profile_last_id INTEGER NOT NULL DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY, type TEXT NOT NULL, name TEXT, gid INTEGER NOT NULL DEFAULT 0, latency INTEGER NOT NULL DEFAULT 0, dl_speed TEXT, ul_speed TEXT, test_country TEXT, ip_out TEXT, outbound_json TEXT NOT NULL, traffic_dl INTEGER NOT NULL DEFAULT 0, traffic_up INTEGER NOT NULL DEFAULT 0, service_checks TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), FOREIGN KEY(gid) REFERENCES groups(id) ON DELETE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS profiles (id INTEGER PRIMARY KEY, type TEXT NOT NULL, name TEXT, gid INTEGER NOT NULL DEFAULT 0, latency INTEGER NOT NULL DEFAULT 0, dl_speed TEXT, ul_speed TEXT, test_country TEXT, ip_out TEXT, outbound_json TEXT NOT NULL, traffic_dl INTEGER NOT NULL DEFAULT 0, traffic_up INTEGER NOT NULL DEFAULT 0, endpoint_json TEXT NOT NULL DEFAULT '{}', service_checks TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), FOREIGN KEY(gid) REFERENCES groups(id) ON DELETE CASCADE)",
         "ALTER TABLE profiles ADD COLUMN latency_at INTEGER NOT NULL DEFAULT 0",
         "CREATE INDEX IF NOT EXISTS idx_profiles_name ON profiles(name)",
         "CREATE TABLE IF NOT EXISTS groups (id INTEGER PRIMARY KEY, archive INTEGER NOT NULL DEFAULT 0, skip_auto_update INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', url TEXT, info TEXT, sub_last_update INTEGER NOT NULL DEFAULT 0, front_proxy_id INTEGER NOT NULL DEFAULT -1, landing_proxy_id INTEGER NOT NULL DEFAULT -1, column_width_json TEXT, profiles_json TEXT NOT NULL DEFAULT '[]', scroll_last_profile INTEGER NOT NULL DEFAULT -1, auto_clear_unavailable INTEGER NOT NULL DEFAULT 0, test_sort_by INTEGER NOT NULL DEFAULT 0, traffic_sort_by INTEGER NOT NULL DEFAULT 0, test_items_to_show INTEGER NOT NULL DEFAULT 0, type_sort_by INTEGER NOT NULL DEFAULT 0, sub_options_json TEXT NOT NULL DEFAULT '{}', sub_metadata_json TEXT NOT NULL DEFAULT '{}', sort_method INTEGER NOT NULL DEFAULT 0, sort_descending INTEGER NOT NULL DEFAULT 0, route_id INTEGER NOT NULL DEFAULT -1, import_sub_route INTEGER NOT NULL DEFAULT 0, pinned_json TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')))",

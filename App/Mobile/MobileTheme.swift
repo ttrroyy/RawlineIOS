@@ -2,15 +2,16 @@ import SwiftUI
 import UIKit
 
 /// RawlineMobile's look (MobileStyle, MobilePalette, MobileGlass): the neutral style (true black at night, white by day),
-/// grey and pastel, the Geologica font and the glass rows and cards every screen is built from.
+/// grey, pastel and winter, the Geologica font and the glass rows and cards every screen is built from.
 enum MobileStyle: String, CaseIterable, Identifiable {
-    case neutral, grey, pastel
+    case neutral, grey, pastel, winter
     var id: String { rawValue }
     var title: LocalizedStringKey {
         switch self {
         case .neutral: return "Классический"
         case .grey: return "Серый"
         case .pastel: return "Пастельный"
+        case .winter: return "Зимний"
         }
     }
 }
@@ -46,9 +47,13 @@ struct MobilePalette {
 
     var pastel: Bool { style == .pastel }
     var grey: Bool { style == .grey }
+    /// Rawline Winter: a night sky with snow falling over the app (SnowView).
+    var winter: Bool { style == .winter }
+    /// Styles that have no day of their own.
+    var alwaysDark: Bool { grey || winter }
     /// Android's "light": neither OLED nor night.
-    var light: Bool { !dark && !grey }
-    var oled: Bool { dark && !pastel && !grey }
+    var light: Bool { !dark && !alwaysDark }
+    var oled: Bool { dark && !pastel && !alwaysDark }
 
     static let lilac = rgb(0x7C, 0x6B, 0xF2)
 
@@ -56,6 +61,7 @@ struct MobilePalette {
         if pastel && light { return rgb(255, 228, 214) }
         if pastel { return rgb(22, 20, 31) }
         if grey { return rgb(35, 37, 41) }
+        if winter { return rgb(0x0D, 0x11, 0x2E) }
         return light ? .white : .black
     }
     var surface: Color {
@@ -67,18 +73,21 @@ struct MobilePalette {
         if pastel && light { return rgb(255, 247, 252) }
         if pastel { return rgb(36, 31, 51) }
         if grey { return rgb(45, 48, 53) }
+        if winter { return rgb(0x1D, 0x20, 0x40) }
         return light ? rgb(243, 243, 246) : rgb(21, 21, 24)
     }
     var text: Color {
         if pastel && light { return rgb(0x1B, 0x1C, 0x2A) }
         if pastel { return rgb(0xF4, 0xF2, 0xFA) }
         if grey { return rgb(241, 242, 244) }
+        if winter { return rgb(0xF4, 0xF6, 0xFF) }
         return light ? rgb(10, 10, 11) : rgb(245, 245, 247)
     }
     var muted: Color {
         if pastel && light { return rgb(110, 108, 136) }
         if pastel { return rgb(176, 170, 198) }
         if grey { return rgb(173, 177, 184) }
+        if winter { return rgb(0xA0, 0xA6, 0xC8) }
         return light ? rgb(105, 105, 112) : rgb(142, 142, 150)
     }
     /// The darker field inside a card.
@@ -91,6 +100,7 @@ struct MobilePalette {
         if pastel && light { return rgb(255, 250, 252, 248) }
         if pastel { return rgb(24, 20, 36, 248) }
         if grey { return rgb(35, 37, 41, 248) }
+        if winter { return rgb(0x14, 0x17, 0x34, 248) }
         return light ? rgb(250, 250, 252, 248) : rgb(0, 0, 0, 248)
     }
     var outline: Color { muted.opacity(55 / 255) }
@@ -108,7 +118,10 @@ struct MobilePalette {
     /// The glass body of a row or card: lighter at the top, one thin rim (MobileGlass).
     func glassBody(tint: Color? = nil) -> LinearGradient {
         let high: Color, low: Color
-        if let tint {
+        if winter, let tint, tint == accent {
+            // What is chosen: a plate of its own colour, not a lit glass.
+            high = rgb(0x37, 0x3B, 0x62); low = high
+        } else if let tint {
             high = tint.opacity((pastel && light ? 88 : pastel ? 96 : light ? 36 : 44) / 255)
             low = tint.opacity((pastel && light ? 48 : pastel ? 64 : light ? 20 : 26) / 255)
         } else if pastel && light {
@@ -152,14 +165,14 @@ struct MobileThemed: ViewModifier {
         let night = MobileNight(rawValue: night) ?? .system
         let dark = night.scheme.map { $0 == .dark } ?? (system == .dark)
         let palette = MobilePalette(style: MobileStyle(rawValue: style) ?? .neutral, dark: dark)
-        // Grey is always dark; otherwise the chosen theme, or the system's when it follows the system.
-        let scheme: ColorScheme? = palette.grey ? .dark : night.scheme
+        // Grey and Winter are always dark; otherwise the chosen theme, or the system's when it follows the system.
+        let scheme: ColorScheme? = palette.alwaysDark ? .dark : night.scheme
         content
             .environment(\.palette, palette)
             // The scheme goes on the window, not on each presentation: every sheet used to set its own
             // preferredColorScheme, and those fought over the window when one opened or closed, so system
             // text blinked and for a moment took the other scheme's colour on the palette's background.
-            .background(WindowScheme(scheme: scheme).frame(width: 0, height: 0).accessibilityHidden(true))
+            .background(WindowScheme(scheme: scheme, snow: palette.winter).frame(width: 0, height: 0).accessibilityHidden(true))
             .environment(\.colorScheme, scheme ?? system)
             .tint(palette.accent)
             .toggleStyle(MobileToggleStyle())
@@ -171,19 +184,25 @@ extension View {
     func mobileThemed() -> some View { modifier(MobileThemed()) }
 }
 
-/// Sets the window's interface style, which every sheet, alert, menu and the keyboard follow.
+/// Sets the window's interface style, which every sheet, alert, menu and the keyboard follow, and the snow over them.
 private struct WindowScheme: UIViewRepresentable {
     let scheme: ColorScheme?
+    let snow: Bool
 
     func makeUIView(context: Context) -> Probe { Probe() }
-    func updateUIView(_ view: Probe, context: Context) { view.style = scheme.map { $0 == .dark ? .dark : .light } ?? .unspecified }
+    func updateUIView(_ view: Probe, context: Context) {
+        view.snow = snow
+        view.style = scheme.map { $0 == .dark ? .dark : .light } ?? .unspecified
+    }
 
     final class Probe: UIView {
+        var snow = false
         var style: UIUserInterfaceStyle = .unspecified { didSet { apply() } }
         override func didMoveToWindow() { super.didMoveToWindow(); apply() }
         private func apply() {
-            guard let window, window.overrideUserInterfaceStyle != style else { return }
-            window.overrideUserInterfaceStyle = style
+            guard let window else { return }
+            SnowView.show(snow, in: window)
+            if window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
         }
     }
 }
@@ -277,14 +296,30 @@ struct PressScale: ButtonStyle {
     }
 }
 
-/// A screen's background: the palette's colour edge to edge.
+/// What lies behind every screen, edge to edge: the palette's colour, or Winter's night sky.
+struct MobileBackdrop: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        if palette.winter {
+            LinearGradient(stops: [.init(color: rgb(0x07, 0x0C, 0x20), location: 0), .init(color: rgb(0x0B, 0x0F, 0x2A), location: 0.25),
+                                   .init(color: rgb(0x0E, 0x13, 0x31), location: 0.55), .init(color: rgb(0x18, 0x15, 0x34), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        } else {
+            palette.background.ignoresSafeArea()
+        }
+    }
+}
+
+/// A screen on that background.
 struct MobileScreen<Content: View>: View {
     @Environment(\.palette) private var palette
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ZStack {
-            palette.background.ignoresSafeArea()
+            MobileBackdrop()
             content()
         }
         .foregroundStyle(palette.text)

@@ -145,7 +145,7 @@ func namedAddLink(p Profile) string {
 	var out map[string]any
 	numbers := json.NewDecoder(strings.NewReader(text))
 	numbers.UseNumber()
-	if numbers.Decode(&out) != nil || str(out["type"]) == "" {
+	if numbers.Decode(&out) != nil || str(out["type"]) == "" && str(out["protocol"]) == "" {
 		return p.Link
 	}
 	was, err := parseAddLink(p.Link)

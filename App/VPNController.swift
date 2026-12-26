@@ -25,11 +25,32 @@ final class VPNController: ObservableObject {
     private static let runningRouteKey = "running-route-servers"
     private static let routeNamesKey = "running-route-names"
 
+    /// Every save of the VPN settings and the start that follows it go one at a time, the Shortcuts' own controller
+    /// included: a save that overlaps another leaves whichever iOS wrote last.
+    private static let turn = Turnstile()
+    /// The settings are being read: a connect or a disconnect that comes first (Shortcuts, a tap at launch) waits, or it
+    /// would add a second configuration or have nothing to stop.
+    private var loading: Task<Void, Never>?
+    /// Another server on the way: the tunnel is down in between and still wanted.
+    @Published private(set) var switching = false
+
     init() {
-        Task { await load() }
+        loading = Task { [weak self] in
+            guard let self else { return }
+            await self.readManager()
+        }
     }
 
     func load() async {
+        let reading = Task { [weak self] in
+            guard let self else { return }
+            await self.readManager()
+        }
+        loading = reading
+        await reading.value
+    }
+
+    private func readManager() async {
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             manager = managers.first
@@ -84,11 +105,11 @@ final class VPNController: ObservableObject {
                 lastError = text
                 return
             }
-            let mine = switchGeneration
+            let mine = Self.generation
             connection.fetchLastDisconnectError { [weak self] error in
                 guard let text = error?.localizedDescription else { return }
                 Task { @MainActor in
-                    guard let self, self.switchGeneration == mine, !self.isActive, self.lastError == nil else { return }
+                    guard let self, Self.generation == mine, !self.isActive, self.lastError == nil else { return }
                     self.lastError = text
                 }
             }
@@ -124,7 +145,13 @@ final class VPNController: ObservableObject {
 
     /// The switch in the settings: it holds from now on when a tunnel runs, else from the next connection.
     func applyKillSwitch(_ on: Bool) async {
-        guard let manager, on ? isActive : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
+        await loading?.value
+        await Self.turn.enter()
+        defer { Self.turn.leave() }
+        guard let manager else { return }
+        try? await manager.loadFromPreferences()
+        // Looked at now: a disconnect may have come while this one waited.
+        guard on ? isActive && pendingStops == 0 : manager.isOnDemandEnabled || manager.onDemandRules != nil else { return }
         Self.setKillSwitch(on, manager)
         if on { ruleMayHold = true }
         do {
@@ -136,29 +163,43 @@ final class VPNController: ObservableObject {
 
     /// Stops the tunnel for good: with the kill switch on, iOS would start it again at once.
     private func stopTunnel() {
-        guard let manager else { return }
+        // At once where nothing brings it back; whether something does, the saved settings tell below.
+        if !ruleMayHold, stopping == nil { manager?.connection.stopVPNTunnel() }
         let before = stopping
-        guard ruleMayHold || before != nil else { return manager.connection.stopVPNTunnel() }
         pendingStops += 1
         stopping = Task { [weak self] in
             // A second press while the first one still saves: its turn comes after that.
             await before?.value
             guard let self else { return }
-            if self.ruleMayHold {
-                manager.isOnDemandEnabled = false
-                do {
-                    try await manager.saveToPreferences()
-                    self.ruleMayHold = false
-                } catch {
-                    // Not saved, the rule still holds and iOS brings the tunnel back: the user has to know.
-                    self.lastError = error.localizedDescription
-                }
-            }
-            manager.connection.stopVPNTunnel()
+            await self.loading?.value
+            await Self.turn.enter()
+            await self.endTunnel()
+            Self.turn.leave()
             self.pendingStops -= 1
-            let status = manager.connection.status
+            let status = self.manager?.connection.status ?? .invalid
             if self.pendingStops == 0, status == .disconnected || status == .invalid { self.stopping = nil }
         }
+    }
+
+    /// Waits until the stop asked for has reached iOS.
+    func stopped() async { await stopping?.value }
+
+    /// Turns the rule off when it is on and stops the tunnel. Under `turn`. The settings are read again: the widget and
+    /// the Control Center switch, processes of their own, turn the rule on too.
+    private func endTunnel() async {
+        guard let manager else { return }
+        try? await manager.loadFromPreferences()
+        if ruleMayHold || manager.isOnDemandEnabled {
+            manager.isOnDemandEnabled = false
+            do {
+                try await manager.saveToPreferences()
+                ruleMayHold = false
+            } catch {
+                // Not saved, the rule still holds and iOS brings the tunnel back: the user has to know.
+                lastError = error.localizedDescription
+            }
+        }
+        manager.connection.stopVPNTunnel()
     }
 
     /// A stop that first turns the kill switch off, until the tunnel is down. The next start waits for it, or it
@@ -191,17 +232,18 @@ final class VPNController: ObservableObject {
     func connect(profile: StoredProfile, settings: VPNSettings) async {
         // A disconnect, a server switch or another connect while this one waits (token refresh, the core's
         // build, the preferences) supersedes it: it neither writes the config nor starts the tunnel.
-        switchGeneration += 1
-        let mine = switchGeneration
+        let mine = begin()
         Self.tunnelProfileJSON = profile.json
         launching = true
         launched = false
+        switching = false
         lastError = nil
         try? FileManager.default.removeItem(at: AppGroup.startErrorFile)
+        await loading?.value
         // Pressed while the last tunnel is still going down: iOS would drop the start, so it waits for the end.
         let stopped = stopping
         await stopped?.value
-        if mine != switchGeneration { return }
+        if superseded(mine) { return }
         let notStopped = lastError // the kill switch could not be turned off
         lastError = nil
         func goingDown() -> Bool {
@@ -210,7 +252,7 @@ final class VPNController: ObservableObject {
         }
         for _ in 0..<200 where goingDown() {
             try? await Task.sleep(nanoseconds: 100_000_000)
-            if mine != switchGeneration { return }
+            if superseded(mine) { return }
         }
         if goingDown() {
             // iOS would drop the start without a word.
@@ -251,7 +293,7 @@ final class VPNController: ObservableObject {
             // Building and checking the config is the core's work (tens of milliseconds, more for Xray): off the
             // main thread, so the connect button keeps its frames while it runs.
             let (profileText, settingsText) = (profileJSON, settingsJSON)
-            guard mine == switchGeneration else { return }
+            if superseded(mine) { return }
             let config = try await Task.detached(priority: .userInitiated) { () throws -> String in
                 var error: NSError?
                 let config = RliosBuildConfigJSON(profileText, settingsText, &error)
@@ -259,13 +301,19 @@ final class VPNController: ObservableObject {
                 if !RliosCheckRunConfig(config, &error), let error { throw error }
                 return config
             }.value
-            guard mine == switchGeneration else { return }
+            await Self.turn.enter()
+            defer { Self.turn.leave() }
+            // Looked at again with the turn: what it waited for may have been a stop.
+            for _ in 0..<100 where manager?.connection.status == .disconnecting && mine == Self.generation {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if superseded(mine) { return }
             // It carries the accounts' tokens for this launch: readable only once the device has been unlocked.
             try Data(config.utf8).write(to: AppGroup.activeConfigFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             let manager = try await prepareManager(killSwitch: settings.killSwitch)
-            guard mine == switchGeneration else {
-                // Disconnected meanwhile: the kill switch just saved would start the tunnel by itself.
-                if !launching { stopTunnel() }
+            if superseded(mine) {
+                // The kill switch just saved would start the tunnel by itself, on a server no longer wanted.
+                if settings.killSwitch { await endTunnel() }
                 return
             }
             try manager.connection.startVPNTunnel()
@@ -277,7 +325,7 @@ final class VPNController: ObservableObject {
             UserDefaults.standard.set(names ?? [], forKey: Self.routeNamesKey)
         } catch {
             // One that a newer connect or a disconnect superseded has nothing to say.
-            guard mine == switchGeneration else { return }
+            if superseded(mine) { return }
             launching = false
             Self.tunnelProfileJSON = nil
             lastError = error.localizedDescription
@@ -285,7 +333,7 @@ final class VPNController: ObservableObject {
     }
 
     /// The server's JSON on the account chosen for it, and the settings its transport reads that account from.
-    private static func withAccounts(_ profile: StoredProfile) async throws -> (String, [String: Any]) {
+    static func withAccounts(_ profile: StoredProfile) async throws -> (String, [String: Any]) {
         var json = profile.json
         var accounts: [String: Any] = [:]
         // What was chosen in the server's settings: the transport takes TURN from guest calls or that account's
@@ -304,6 +352,31 @@ final class VPNController: ObservableObject {
             accounts["max_account"] = try MAXAccountStore.shared.settingsValue(slot: MAXAccountChoice.slot(for: profile))
         }
         return (json, accounts)
+    }
+
+    /// The servers as a test takes them: each on the account chosen for it, as when it connects. One whose account is
+    /// gone or refused says so instead of being measured on something else.
+    static func testJSON(_ profiles: [StoredProfile]) async -> [String] {
+        var out: [String] = []
+        for profile in profiles {
+            guard TurnChoice.takes(profile) else { out.append(profile.json); continue }
+            var problem: String?
+            var (json, accounts): (String, [String: Any]) = (profile.json, [:])
+            do { (json, accounts) = try await withAccounts(profile) } catch { problem = error.localizedDescription }
+            guard var fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { out.append(json); continue }
+            for (key, value) in accounts { fields["test_" + key] = value }
+            if let problem { fields = refused(fields, problem) }
+            out.append((try? JSONSerialization.data(withJSONObject: fields)).map { String(decoding: $0, as: UTF8.self) } ?? json)
+        }
+        return out
+    }
+
+    private static func refused(_ fields: [String: Any], _ reason: String) -> [String: Any] {
+        var fields = fields
+        fields["supported"] = false
+        fields["note"] = reason
+        if let members = fields["members"] as? [[String: Any]] { fields["members"] = members.map { refused($0, reason) } }
+        return fields
     }
 
     /// An outbound's name for the screens: the selected server for "proxy" and the parts of it, a rule's server
@@ -393,25 +466,52 @@ final class VPNController: ObservableObject {
     /// Another server while the tunnel runs (RawlineMobile restarts its service on a new selection): the tunnel
     /// stops, and once it is down it starts on the new one.
     func switchTo(profile: StoredProfile, settings: VPNSettings) async {
-        guard isActive else { return }
+        // Wanted, not only up: a choice made between two servers, when the tunnel is down, counts too.
+        guard wantsTunnel else { return }
         // Only the latest switch goes on: a quicker second tap, or the user's own disconnect, supersedes it.
-        switchGeneration += 1
-        let mine = switchGeneration
+        let mine = begin()
+        switching = true
+        launching = false
         Self.tunnelProfileJSON = nil
         stopTunnel()
         for _ in 0..<100 where status != .disconnected && status != .invalid {
             try? await Task.sleep(nanoseconds: 100_000_000)
-            if mine != switchGeneration { return }
+            if superseded(mine) { return }
         }
-        guard mine == switchGeneration else { return }
+        if superseded(mine) { return }
         guard status == .disconnected || status == .invalid else {
+            switching = false
             lastError = String(localized: "Прежнее подключение не завершилось вовремя. Подключитесь ещё раз.")
             return
         }
         await connect(profile: profile, settings: settings)
     }
 
-    private var switchGeneration = 0
+    /// The running tunnel, or the one on its way, takes what changed in the settings, the routing or the server.
+    func reload(_ store: ProfileStore) {
+        guard wantsTunnel, let selected = store.selected, selected.supported else { return }
+        Task { await switchTo(profile: selected, settings: store.settings) }
+    }
+
+    /// The latest connect, disconnect or switch in this process, and the latest one of this controller.
+    private static var generation = 0
+    private var own = 0
+
+    private func begin() -> Int {
+        Self.generation += 1
+        own = Self.generation
+        return own
+    }
+
+    /// Whether something newer took over. When that was another controller, this one has nothing on its way any more.
+    private func superseded(_ mine: Int) -> Bool {
+        guard mine != Self.generation else { return false }
+        if own == mine {
+            launching = false
+            switching = false
+        }
+        return true
+    }
 
     /// The profile with `account` set on it and on each server of its chain or auto-select group whose
     /// transport takes a VK account (VKAccountChoice.teamsTypes): the choice in the profile menu is the
@@ -420,7 +520,7 @@ final class VPNController: ObservableObject {
         var changed = false
         func set(_ any: Any) -> Any {
             guard var fields = any as? [String: Any] else { return any }
-            if VKAccountChoice.teamsTypes.contains(fields["type"] as? String ?? "") {
+            if VKAccountChoice.teamsTypes.contains(fields["type"] as? String ?? ""), !TurnChoice.direct(fields) {
                 fields["account"] = account
                 changed = true
             }
@@ -445,8 +545,9 @@ final class VPNController: ObservableObject {
     }
 
     func disconnect() {
-        switchGeneration += 1
+        _ = begin()
         launching = false
+        switching = false
         Self.tunnelProfileJSON = nil
         stopTunnel()
     }
@@ -491,6 +592,25 @@ final class VPNController: ObservableObject {
 
     var isActive: Bool {
         [.connected, .connecting, .reasserting].contains(status)
+    }
+
+    /// Up, starting or between two servers: what the user changes now must reach the tunnel.
+    var wantsTunnel: Bool { isActive || launching || switching }
+}
+
+/// One at a time, in the order of asking.
+@MainActor
+private final class Turnstile {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        guard busy else { busy = true; return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
     }
 }
 

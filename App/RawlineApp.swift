@@ -41,6 +41,9 @@ struct RawlineApp: App {
                 if phase == .active {
                     store.reloadIfUnread()
                     TransferFile.sweep()
+                    // Opened before the first unlock after a restart, the app found the Keychain closed.
+                    for slot in VKAccountStore.available { try? VKAccountStore.slot(slot).reload() }
+                    MAXAccountStore.shared.sweepRenewals()
                     let first = !opened
                     opened = true
                     Task {
@@ -52,6 +55,9 @@ struct RawlineApp: App {
                 }
                 if phase == .background, !store.db.subscriptions.isEmpty { SubscriptionRefresh.schedule() }
             }
+            // Wherever it changes, a restored backup included.
+            .onChange(of: store.settings.killSwitch) { on in Task { await vpn.applyKillSwitch(on) } }
+            .onChange(of: store.routeChanges) { _ in vpn.reload(store) }
             .onOpenURL { url in
                 // A file opened with Rawline (AirDrop, Files, "Open in"): an accounts profile goes to its
                 // confirmed import, anything else to the usual import.

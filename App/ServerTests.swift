@@ -96,9 +96,10 @@ final class ServerTestsModel: ObservableObject {
                 self?.poll?.cancel()
             })
         speedCallback = callback
-        let (server, upload) = ("[" + profile.json + "]", self.upload)
+        let upload = self.upload
         // Off the main thread: a native transport takes a while to start.
         Task.detached { [weak self] in
+            let server = "[" + (await VPNController.testJSON([profile])).joined() + "]"
             var error: NSError?
             guard !RliosSpeedTest(server, settings, upload, callback, &error) else { return }
             let text = error?.localizedDescription ?? ""
@@ -149,8 +150,8 @@ final class ServerTestsModel: ObservableObject {
                 self?.serviceCallback = nil
             })
         serviceCallback = callback
-        let server = "[" + profile.json + "]"
         Task.detached { [weak self] in
+            let server = "[" + (await VPNController.testJSON([profile])).joined() + "]"
             var error: NSError?
             guard !RliosServiceTest(server, settings, callback, &error) else { return }
             let text = error?.localizedDescription

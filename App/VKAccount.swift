@@ -117,12 +117,22 @@ final class VKAccountStore: ObservableObject {
         return true
     }
 
+    /// The token already handed out for a launch.
+    private var given: String?
+
     /// The token for a launch: a signed-in account's is renewed from its session, an imported one's serves while it lasts.
     func freshAccount() async throws -> [String: String] {
         try reload()
         guard let current = session else { throw VKError(Self.missing) }
         if let cookies = current.cookies {
-            if current.expires > Date().addingTimeInterval(60) { return ["token": current.token, "device_id": current.deviceID] }
+            if current.expires > Date().addingTimeInterval(60) {
+                // Asked for again: the first launch may have failed because the service took the token back early.
+                let first = given != current.token
+                given = current.token
+                var refused = false
+                if !first { refused = await VKWebSession.accepted(current.token) == false }
+                if !refused { return ["token": current.token, "device_id": current.deviceID] }
+            }
             let renewed = await VKWebSession.renew(cookies, agent: current.agent ?? "")
             var token = renewed.token, lasting = renewed.lasting ?? current.lasting
             if token == nil, let spare = lasting {
@@ -140,7 +150,7 @@ final class VKAccountStore: ObservableObject {
                 let status = Self.write(now, account)
                 guard status == errSecSuccess else { throw VKError(KeychainItem.failure(status)) }
                 session = now
-            } else if now.expires > Date() {
+            } else if now.expires > Date(), now.token != current.token {
                 token = now.token
             }
             guard let token else {

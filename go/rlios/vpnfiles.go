@@ -94,7 +94,7 @@ func parseOvpn(text string) (Profile, error) {
 	tls := map[string]any{}
 	var remotes []map[string]any
 	defaultPort, network, name := 1194, "", ""
-	needsCredentials, hasCredentials := false, false
+	needsCredentials, hasCredentials, note := false, false, ""
 
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
@@ -125,6 +125,15 @@ func parseOvpn(text string) (Profile, error) {
 			case "secret":
 				out["mode"] = "static_key"
 				out["static_key"] = body
+			case "peer-fingerprint":
+				for _, line := range body {
+					if line = strings.TrimSpace(line); line == "" || line[0] == '#' || line[0] == ';' {
+						continue
+					}
+					if err := ovpnPeerFingerprint(tls, line); err != nil {
+						return Profile{}, err
+					}
+				}
 			case "auth-user-pass":
 				if len(body) > 0 {
 					out["username"] = strings.TrimSpace(body[0])
@@ -237,17 +246,35 @@ func parseOvpn(text string) (Profile, error) {
 		case "auth":
 			out["auth"] = strings.ToUpper(value)
 		case "compress":
-			if value == "" {
-				value = "stub"
+			// As RawlineMobile: the core spells "compress lzo" as the same comp-lzo mode.
+			switch value = strings.ToLower(value); value {
+			case "lzo":
+				out["compression_lzo"] = "yes"
+			case "":
+				out["compression"] = "stub"
+			case "migrate":
+				out["compression"] = "none"
+			default:
+				out["compression"] = value
 			}
-			out["compression"] = value
 		case "comp-lzo":
 			if value == "" {
 				value = "adaptive"
 			}
-			out["compression_lzo"] = value
+			out["compression_lzo"] = strings.ToLower(value)
 		case "allow-compression":
-			out["allow_compression"] = value
+			out["allow_compression"] = strings.ToLower(value)
+		case "peer-fingerprint", "verify-hash":
+			if value == "[inline]" || value == "" {
+				break
+			}
+			// A file with "peer-fingerprint" names no CA: without it any server would do. "verify-hash" comes on top
+			// of a CA, and the older SHA-1 form has no place in the core.
+			if err := ovpnPeerFingerprint(tls, value); err != nil && key == "peer-fingerprint" {
+				return Profile{}, err
+			} else if err != nil {
+				note = "verify-hash with SHA-1 is not checked"
+			}
 		case "topology":
 			out["topology"] = value
 		case "setenv":
@@ -305,9 +332,26 @@ func parseOvpn(text string) (Profile, error) {
 	if name == "" {
 		name = fmt.Sprintf("OpenVPN %v", remotes[0]["server"])
 	}
-	p := Profile{Name: name, Type: "openvpn", Outbound: out, Endpoint: true}
+	p := Profile{Name: name, Type: "openvpn", Outbound: out, Endpoint: true, Note: note}
 	if needsCredentials && !hasCredentials {
 		p.Note = "needs username and password: add them in the editor"
 	}
 	return p, nil
+}
+
+// ovpnPeerFingerprint adds the SHA-256 of a trusted server certificate, which the core takes as 64 bare lowercase hex
+// digits and files write with colons.
+func ovpnPeerFingerprint(tls map[string]any, raw string) error {
+	hex := strings.ToLower(strings.Map(func(r rune) rune {
+		if r == ':' || r == ' ' || r == '-' {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(raw)))
+	if !hex64.MatchString(hex) {
+		return fmt.Errorf("the certificate fingerprint %q is not SHA-256", raw)
+	}
+	list, _ := tls["peer_fingerprint"].([]string)
+	tls["peer_fingerprint"] = append(list, hex)
+	return nil
 }

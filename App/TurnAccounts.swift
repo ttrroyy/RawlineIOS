@@ -36,7 +36,7 @@ enum TurnService: String, CaseIterable, Identifiable {
     private var names: [String] {
         switch self {
         case .teams: return ["vk teams", "teams", "вк тимс", "тимс", "myteam"]
-        case .first: return ["vk", "vkontakte", "вк", "вконтакте", "vk teams"]
+        case .first: return ["vk", "vkontakte", "вк", "вконтакте"]
         case .second: return ["max", "макс", "oneme"]
         }
     }
@@ -75,7 +75,13 @@ enum TurnChoice: Equatable {
     static let types: Set<String> = VKAccountChoice.teamsTypes
 
     static func takes(_ profile: StoredProfile) -> Bool {
-        types.contains(profile.type) || (profile.isGroup && types.contains { profile.json.contains("\"type\":\"\($0)\"") })
+        types.contains(profile.type) && !direct(((try? JSONSerialization.jsonObject(with: Data(profile.json.utf8))) as? [String: Any]) ?? [:])
+            || (profile.isGroup && types.contains { profile.json.contains("\"type\":\"\($0)\"") })
+    }
+
+    /// FreeTurn set to dial its server itself: no relay, so no account either.
+    static func direct(_ fields: [String: Any]) -> Bool {
+        fields["type"] as? String == "freeturn" && (fields["carrier"] as? [String: Any])?["provider"] as? String == "direct"
     }
 
     static func of(_ profile: StoredProfile) -> TurnChoice {
@@ -105,7 +111,7 @@ enum TurnChoice: Equatable {
         switch own(profile) {
         case "teams": return .teams
         case "vk": return VKAccountStore.linked.first.map { TurnChoice.first($0.slot) } ?? .teams
-        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? .profile
+        case "max": return MAXAccountStore.shared.linkedSlots.first.map { TurnChoice.second($0) } ?? .teams
         default: return .profile
         }
     }

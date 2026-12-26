@@ -596,9 +596,7 @@ struct MobileHomeView: View {
     }
 
     private func reloadRoute() {
-        if vpn.isActive, let selected = store.selected, selected.supported {
-            Task { await vpn.switchTo(profile: selected, settings: store.settings) }
-        }
+        vpn.reload(store)
     }
 
     @ViewBuilder private func quota(_ info: SubscriptionInfo) -> some View {
@@ -821,12 +819,11 @@ struct MobileHomeView: View {
         // The server in use, tapped again: its current connections (RawlineMobile's openConnections).
         if !changed, vpn.status == .connected { return go(.connections) }
         store.select(profile)
-        guard changed, vpn.isActive, profile.supported else { return }
-        Task { await vpn.switchTo(profile: profile, settings: store.settings) }
+        if changed, profile.supported { vpn.reload(store) }
     }
 
     private func toggle() {
-        if vpn.isActive {
+        if vpn.isActive || vpn.switching {
             vpn.disconnect()
         } else if let profile = store.selected {
             Task { await vpn.connect(profile: profile, settings: store.settings) }

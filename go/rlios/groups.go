@@ -259,6 +259,7 @@ func spreadGroups(profiles []Profile) (servers []Profile, owner []int) {
 			continue
 		}
 		for _, m := range p.Members {
+			m.TestVK, m.TestMAX = p.TestVK, p.TestMAX
 			servers, owner = append(servers, m), append(owner, i)
 		}
 	}

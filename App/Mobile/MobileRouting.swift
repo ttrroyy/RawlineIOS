@@ -93,8 +93,7 @@ struct MobileRoutingView: View {
 
     /// The profile in effect changed: a running tunnel takes it at once (RouteQuickSwitch.switchTo).
     private func reload() {
-        guard vpn.isActive, let selected = store.selected, selected.supported else { return }
-        Task { await vpn.switchTo(profile: selected, settings: store.settings) }
+        vpn.reload(store)
     }
 
     private func card(_ profile: RouteProfileModel?) -> some View {

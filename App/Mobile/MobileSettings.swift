@@ -9,7 +9,7 @@ struct MobileForm: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
-            .background(palette.background.ignoresSafeArea())
+            .background(MobileBackdrop())
             .foregroundStyle(palette.text)
             .font(.geologica(16))
     }
@@ -67,7 +67,6 @@ struct MobileSettingsView: View {
 
 struct GeneralSettingsView: View {
     @EnvironmentObject private var store: ProfileStore
-    @EnvironmentObject private var vpn: VPNController
 
     var body: some View {
         Form {
@@ -81,7 +80,6 @@ struct GeneralSettingsView: View {
             } header: { Text("При открытии приложения") }.mobileRow()
             Section {
                 Toggle("Kill switch", isOn: $store.settings.killSwitch)
-                    .onChange(of: store.settings.killSwitch) { on in Task { await vpn.applyKillSwitch(on) } }
             } footer: {
                 Text("Если VPN оборвался или iPhone перезагрузился, iOS поднимет его снова сама, пока вы не отключите его в приложении. Полной блокировки обычным приложениям iOS не даёт: в момент переподключения или смены сервера часть трафика может пройти мимо VPN.")
             }.mobileRow()
@@ -305,6 +303,7 @@ struct AppearanceView: View {
     private static let themes: [(name: String, style: MobileStyle, night: MobileNight)] = [
         ("Rawline OLED", .neutral, .dark), ("Rawline White", .neutral, .light),
         ("Rawline Pastel Dark", .pastel, .dark), ("Rawline Pastel Light", .pastel, .light), ("Rawline Grey", .grey, .dark),
+        ("Rawline Winter", .winter, .dark),
     ]
 
     private var theme: Binding<Int> {

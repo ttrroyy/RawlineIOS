@@ -5,10 +5,12 @@ package rlios
 // as rule-sets the tunnel reads (RawlineMobile's ProviderGeoAssets); the files themselves are too big to keep.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -45,4 +47,55 @@ func providerGeoSet(route *ProviderRoute, tag string) map[string]any {
 		return nil
 	}
 	return map[string]any{"type": "local", "tag": tag, "format": "binary", "path": name}
+}
+
+// lostList: the provider's file does not have the list the rule names, and no public catalogue does.
+func lostList(route *ProviderRoute, tag string, bundled []string) bool {
+	link, _, _ := providerGeoSource(route, tag)
+	if link == "" || dataDir == "" {
+		return false
+	}
+	path := filepath.Join(dataDir, filepath.FromSlash(providerGeoName(link, tag)))
+	info, err := os.Stat(path)
+	if err != nil {
+		return ruleSetLink(tag) == "" && !slices.Contains(bundled, tag)
+	}
+	empty := emptyRuleSet()
+	if info.Size() != int64(len(empty)) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(data, empty)
+}
+
+// withoutLostLists takes the lists that cannot be had out of the rules (RawlineMobile's ProviderGeoAssets.dropLost). A
+// rule left without sites and addresses goes, or it would match everything, and an inverted one goes whole. When
+// sites meant for the server lost their list and the rest goes direct, the rest goes through the server too: they
+// must not leave past it unnoticed.
+func withoutLostLists(route *ProviderRoute, bundled []string) *ProviderRoute {
+	out := *route
+	out.Rules = nil
+	proxy := false
+	for _, r := range route.Rules {
+		kept := make([]string, 0, len(r.RuleSet))
+		for _, tag := range r.RuleSet {
+			if r.Disabled || !lostList(route, tag, bundled) {
+				kept = append(kept, tag)
+			}
+		}
+		if len(kept) != len(r.RuleSet) {
+			r.RuleSet = kept
+			// Of "everything but this list goes direct" nothing is known now either.
+			proxy = proxy || r.Action == "direct" && r.Invert || r.Action != "direct" && r.Action != "block"
+			sites := len(r.Domain) + len(r.DomainSuffix) + len(r.DomainKeyword) + len(r.DomainRegex) + len(r.IPCIDR) + len(kept)
+			if r.Invert || sites == 0 && !r.IPIsPrivate {
+				continue
+			}
+		}
+		out.Rules = append(out.Rules, r)
+	}
+	if proxy {
+		out.GlobalProxy = true
+	}
+	return &out
 }

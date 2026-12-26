@@ -6,7 +6,11 @@ import SwiftUI
 /// (RawlineMobile's group settings and subscription info).
 struct SubscriptionView: View {
     @EnvironmentObject private var store: ProfileStore
+    @EnvironmentObject private var vpn: VPNController
     @State var sub: Subscription
+    /// As it was when this screen read it: only what was changed here is written, or an update that ran meanwhile
+    /// would lose what the provider has just sent.
+    @State private var read: Subscription?
     @State private var filterError: String?
     @State private var url = ""
     @State private var urlError: String?
@@ -115,6 +119,7 @@ struct SubscriptionView: View {
         .mobileForm()
         .navigationTitle(sub.name)
         .onAppear {
+            if read == nil { read = sub }
             url = sub.url
             minutes = sub.updateMinutes.map(String.init) ?? ""
             timeout = sub.timeoutSeconds.map(String.init) ?? ""
@@ -123,7 +128,7 @@ struct SubscriptionView: View {
     }
 
     private func reload() {
-        if let fresh = store.db.subscriptions.first(where: { $0.id == sub.id }) { sub = fresh }
+        if let fresh = store.db.subscriptions.first(where: { $0.id == sub.id }) { (sub, read) = (fresh, fresh) }
     }
 
     private func save() {
@@ -148,7 +153,17 @@ struct SubscriptionView: View {
             sub.include = saved?.include
             sub.exclude = saved?.exclude
         }
-        store.updateSubscription(sub)
+        guard let before = read, var next = store.db.subscriptions.first(where: { $0.id == sub.id }) else { return }
+        func keep<Value: Equatable>(_ field: WritableKeyPath<Subscription, Value>) {
+            if sub[keyPath: field] != before[keyPath: field] { next[keyPath: field] = sub[keyPath: field] }
+        }
+        keep(\.name); keep(\.url); keep(\.sortRule); keep(\.include); keep(\.exclude); keep(\.ignoreFilters); keep(\.countries)
+        keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds); keep(\.userAgent)
+        keep(\.updateMinutes); keep(\.allowInsecureRequests); keep(\.autoUpdate); keep(\.useRoute)
+        let rerouted = next.route != nil && (sub.useRoute != false) != (before.useRoute != false)
+        store.updateSubscription(next)
+        read = sub
+        if rerouted, store.selected?.group == next.id.uuidString { vpn.reload(store) }
     }
 
     static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary) }

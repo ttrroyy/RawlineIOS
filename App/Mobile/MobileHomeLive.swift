@@ -27,7 +27,7 @@ struct HomeOrb: View {
     let openAutoSelect: () -> Void
 
     private var connected: Bool { vpn.status == .connected }
-    private var connecting: Bool { [.connecting, .reasserting, .disconnecting].contains(vpn.status) }
+    private var connecting: Bool { vpn.switching || [.connecting, .reasserting, .disconnecting].contains(vpn.status) }
 
     var body: some View {
         VStack(spacing: 6) {

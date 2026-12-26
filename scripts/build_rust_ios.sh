@@ -114,6 +114,8 @@ framework() { # <target> <platform> <dir>
 </dict>
 </plist>
 PLIST
+  # Checked before the framework goes into the cache, not only in the finished app.
+  python3 "$ROOT/scripts/check_macho_align.py" "$fw/$NAME"
   # The entry point the extension looks up with dlsym.
   nm -gU "$fw/$NAME" | grep -q " _rlios_" || { echo "$NAME exports no rlios entry point" >&2; exit 1; }
 }

@@ -2220,6 +2220,606 @@
           }
         }
       }
+    },
+    "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare did not register WARP: its server did not answer or refused. Connect to a working server and try again. If Cloudflare is blocked on your network, turn on “TLS fragmentation” in the advanced settings."
+          }
+        }
+      }
+    },
+    "Rawline зарегистрирует WARP в Cloudflare и откроет через него страницу. Если подключиться не получится, ничего не добавится.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rawline registers WARP with Cloudflare and opens a page through it. If it does not connect, nothing is added."
+          }
+        }
+      }
+    },
+    "Rawline зарегистрирует в Cloudflare новое устройство WARP. Вы принимаете условия использования Cloudflare WARP?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rawline will register a new WARP device with Cloudflare. Do you accept the Cloudflare WARP terms of service?"
+          }
+        }
+      }
+    },
+    "WARP не добавлен. %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP was not added. %@"
+          }
+        }
+      }
+    },
+    "WebDAV: сервер отправляет на другой адрес. Укажите в настройках его окончательный адрес.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WebDAV: the server redirects to another address. Enter its final address in the settings."
+          }
+        }
+      }
+    },
+    "Вид": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kind"
+          }
+        }
+      }
+    },
+    "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On, but no WARP is chosen: the connection will not start. Choose a WARP below or add a new one."
+          }
+        }
+      }
+    },
+    "Добавить WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add WARP"
+          }
+        }
+      }
+    },
+    "Пускать весь трафик через WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send all traffic through WARP"
+          }
+        }
+      }
+    },
+    "Какой WARP использовать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP to use"
+          }
+        }
+      }
+    },
+    "Не выбран": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not chosen"
+          }
+        }
+      }
+    },
+    "Сайты увидят адрес Cloudflare вместо адреса вашего сервера. Отдельные сайты можно пустить мимо: в правилах маршрутизации выберите «В обход WARP».": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sites see Cloudflare's address instead of your server's. Single sites can go past it: choose “Bypass WARP” in a routing rule."
+          }
+        }
+      }
+    },
+    "Мои WARP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My WARPs"
+          }
+        }
+      }
+    },
+    "Пока ни одного. Нажмите «Добавить WARP»: Rawline зарегистрирует его в Cloudflare, проверит подключение и только после этого добавит.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None yet. Tap “Add WARP”: Rawline registers it with Cloudflare, checks the connection and only then adds it."
+          }
+        }
+      }
+    },
+    "Это обычные профили: к WARP можно подключиться и отдельно, поставить его в цепочку после сервера или выбрать в правиле маршрутизации.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These are ordinary profiles: you can connect to a WARP on its own, put it in a chain after a server or choose it in a routing rule."
+          }
+        }
+      }
+    },
+    "Дополнительно": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced"
+          }
+        }
+      }
+    },
+    "Нужно, только если Cloudflare не отвечает при добавлении WARP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needed only when Cloudflare does not answer while a WARP is being added."
+          }
+        }
+      }
+    },
+    "Домены регистрации": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registration domains"
+          }
+        }
+      }
+    },
+    "Фрагментация TLS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TLS fragmentation"
+          }
+        }
+      }
+    },
+    "Фрагментация записей TLS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TLS record fragmentation"
+          }
+        }
+      }
+    },
+    "Задержка": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delay"
+          }
+        }
+      }
+    },
+    "Проверить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check"
+          }
+        }
+      }
+    },
+    "Найти адрес": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find an address"
+          }
+        }
+      }
+    },
+    "Удалить WARP?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this WARP?"
+          }
+        }
+      }
+    },
+    "Через этот WARP сейчас идёт весь трафик. Удалить его и выключить WARP?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All traffic goes through this WARP now. Delete it and turn WARP off?"
+          }
+        }
+      }
+    },
+    "Удалить этот WARP? Цепочки и правила, где он используется, перестанут работать.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this WARP? Chains and rules that use it will stop working."
+          }
+        }
+      }
+    },
+    "сервер": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "server"
+          }
+        }
+      }
+    },
+    "Сейчас: вы → %@ → сайт. WARP не участвует.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now: you → %@ → site. WARP is not used."
+          }
+        }
+      }
+    },
+    "Сейчас: вы → %@ → WARP «%@» → сайт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now: you → %@ → WARP “%@” → site"
+          }
+        }
+      }
+    },
+    "Проверяю…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking…"
+          }
+        }
+      }
+    },
+    "напрямую: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "directly: %@"
+          }
+        }
+      }
+    },
+    "через «%@»: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "through “%@”: %@"
+          }
+        }
+      }
+    },
+    "не подключается": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "does not connect"
+          }
+        }
+      }
+    },
+    "занят туннелем": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in use by the tunnel"
+          }
+        }
+      }
+    },
+    "Подобрать автоматически": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose automatically"
+          }
+        }
+      }
+    },
+    "Попробует все три вида и добавит первый, который подключился.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tries all three kinds and adds the first one that connects."
+          }
+        }
+      }
+    },
+    "Самый быстрый, но в некоторых сетях его блокируют.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The fastest one, but some networks block it."
+          }
+        }
+      }
+    },
+    "Тот же WireGuard с маскировкой: помогает, когда обычный блокируют.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The same WireGuard in disguise: helps where the plain one is blocked."
+          }
+        }
+      }
+    },
+    "Похож на обычный HTTPS, работает и там, где не проходит UDP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looks like ordinary HTTPS and works even where UDP does not pass."
+          }
+        }
+      }
+    },
+    "Регистрирую WARP в Cloudflare…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registering WARP with Cloudflare…"
+          }
+        }
+      }
+    },
+    "Проверяю подключение: %@…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the connection: %@…"
+          }
+        }
+      }
+    },
+    "Проверяю подключение через «%@»: %@…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the connection through “%@”: %@…"
+          }
+        }
+      }
+    },
+    "Не удалось собрать настройки WARP. Повторите ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not put the WARP settings together. Try again."
+          }
+        }
+      }
+    },
+    "Сервер «%@» сейчас занят туннелем, проверить WARP через него нельзя. Отключите VPN или выберите другой сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The tunnel is using the server “%@” now, so WARP cannot be checked through it. Turn the VPN off or choose another server."
+          }
+        }
+      }
+    },
+    "Через сервер «%@» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP does not connect through the server “%@”: the server is down, does not pass UDP or blocks Cloudflare. Choose another server or another kind of WARP."
+          }
+        }
+      }
+    },
+    "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. Найдите рабочий адрес или подключайте WARP через свой сервер.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP does not connect directly: this Cloudflare address does not answer on your network. Find a working address or connect WARP through your server."
+          }
+        }
+      }
+    },
+    "Подключать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        }
+      }
+    },
+    "Напрямую, без сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Directly, without a server"
+          }
+        }
+      }
+    },
+    "Добавить и готовую цепочку «сервер → WARP»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also add a ready chain “server → WARP”"
+          }
+        }
+      }
+    },
+    "Группа": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
+    },
+    "Список серверов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server list"
+          }
+        }
+      }
+    },
+    "Можно выбрать и подписку: при её обновлении WARP останется в группе.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A subscription can be chosen too: the WARP stays in it when it updates."
+          }
+        }
+      }
+    },
+    "Проверить и добавить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check and add"
+          }
+        }
+      }
+    },
+    "Найти рабочий адрес": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a working address"
+          }
+        }
+      }
+    },
+    "Принимаю": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept"
+          }
+        }
+      }
+    },
+    "Открыть условия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the terms"
+          }
+        }
+      }
+    },
+    "По одному домену в строке. Rawline пробует их по порядку и берёт первый, который принял регистрацию. Пусто: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One domain per line. Rawline tries them in order and uses the first one that accepts the registration. Empty: %@."
+          }
+        }
+      }
+    },
+    "Отвечает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answers"
+          }
+        }
+      }
+    },
+    "Не отвечает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No answer"
+          }
+        }
+      }
+    },
+    "Зимний": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Winter"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

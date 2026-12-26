@@ -4,8 +4,6 @@ import SwiftUI
 /// WARP identities of their own (RawlineMobile's WarpProfiles): ordinary WireGuard and MASQUE profiles, for chains
 /// and as the target of routing rules.
 enum WarpProfiles {
-    static let modes: [(id: String, title: String)] = [("wireguard", "WARP WireGuard"), ("amnezia", "WARP AmneziaWG"), ("masque", "WARP MASQUE")]
-
     /// Cloudflare's own key and address (the key up to its first slash, which JSON may escape).
     private static let marks = ["bmXOC+F1FxEMF9dyiK2H5", ".cloudflareclient.com"]
 
@@ -23,6 +21,15 @@ enum WarpProfiles {
 
     static func modeName(_ profile: StoredProfile) -> String {
         profile.type == "masque" ? "MASQUE" : profile.json.contains("\"amnezia_wg\"") || profile.json.contains("\"jc\"") ? "AmneziaWG" : "WireGuard"
+    }
+
+    /// Where it connects: the endpoint of its peer or of its server.
+    static func address(_ profile: StoredProfile) -> String {
+        guard let outbound = ProfileFormFields.object(profile.json)?["outbound"] as? [String: Any] else { return "" }
+        let peer = (outbound["peers"] as? [[String: Any]])?.first
+        guard let host = peer?["address"] as? String ?? outbound["server"] as? String, !host.isEmpty else { return "" }
+        let port = (peer?["port"] ?? outbound["server_port"]) as? Int
+        return (host.contains(":") ? "[\(host)]" : host) + (port.map { ":\($0)" } ?? "")
     }
 
     static func nextName(_ taken: [String]) -> String {
@@ -62,117 +69,450 @@ struct WarpMark: View {
     }
 }
 
-/// RawlineMobile's «Отдельные WARP»: makes one (its name, mode, group and, if wanted, the chain through a server) and
-/// lists those there are.
+/// Opens a page through a WARP, directly or behind a server, in the app process. What does not connect here is never put
+/// into the list.
+@MainActor
+enum WarpCheck {
+    enum Outcome: Equatable {
+        case connected(Int), failed
+        /// The running tunnel holds the session of the WARP or of the server.
+        case busy
+    }
+
+    private final class Result { var latency: Int? }
+
+    static func run(_ warp: String, through server: StoredProfile?, settings: VPNSettings) async -> Outcome {
+        if let own = StoredProfile.fromParserOutput("[" + warp + "]", group: nil).first, ProfileStore.heldByTunnel(own) { return .busy }
+        var json = warp
+        if let server {
+            if ProfileStore.heldByTunnel(server) { return .busy }
+            guard let first = await VPNController.testJSON([server]).first else { return .failed }
+            var error: NSError?
+            json = RliosNewGroupJSON("chain", "WARP", "[" + first + "," + warp + "]", &error)
+            guard error == nil, var chain = ProfileFormFields.object(json) else { return .failed }
+            // The server's account is the whole chain's.
+            let fields = ProfileFormFields.object(first) ?? [:]
+            for key in ["test_vk_account", "test_max_account"] { chain[key] = fields[key] }
+            guard let data = try? JSONSerialization.data(withJSONObject: chain) else { return .failed }
+            json = String(decoding: data, as: UTF8.self)
+        }
+        let result = Result()
+        var kept: URLTestCallback?
+        let timeout = Int32(max(8, min(30, settings.testTimeout)) * 1000)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let callback = URLTestCallback(onResult: { _, ms in if ms >= 0 { result.latency = ms } }, onDone: { done.resume() })
+            kept = callback
+            var error: NSError?
+            if !RliosURLTest("[" + json + "]", settings.json, settings.testURL, timeout, callback, &error) { done.resume() }
+        }
+        _ = kept
+        return result.latency.map(Outcome.connected) ?? .failed
+    }
+
+    static func text(_ outcome: Outcome) -> String {
+        switch outcome {
+        case .connected(let ms): return String(localized: "\(ms) мс")
+        case .failed: return String(localized: "не подключается")
+        case .busy: return String(localized: "занят туннелем")
+        }
+    }
+}
+
+/// Makes a new WARP: registers it, checks it for real and only then hands it over. One window registers a device once
+/// per kind of tunnel, however often the user tries again.
+@MainActor
+final class WarpMaker: ObservableObject {
+    @Published private(set) var running = false
+    @Published private(set) var status: String?
+    @Published private(set) var problem: String?
+    /// A registered WARP that did not connect directly: the address search can start from it.
+    @Published private(set) var draft: String?
+    private var identities: [String: String] = [:]
+    private var run = 0
+
+    static let kinds: [(id: String, title: String, about: LocalizedStringKey)] = [
+        ("auto", "", "Попробует все три вида и добавит первый, который подключился."),
+        ("wireguard", "WireGuard", "Самый быстрый, но в некоторых сетях его блокируют."),
+        ("amnezia", "AmneziaWG", "Тот же WireGuard с маскировкой: помогает, когда обычный блокируют."),
+        ("masque", "MASQUE", "Похож на обычный HTTPS, работает и там, где не проходит UDP."),
+    ]
+
+    /// The profile of the first kind that opened a page; nil with `problem` set, or when the window was closed.
+    func make(_ kind: String, through server: StoredProfile?, settings: VPNSettings, registration: String) async -> String? {
+        run += 1
+        let mine = run
+        (running, problem, draft, status) = (true, nil, nil, nil)
+        defer { if run == mine { (running, status) = (false, nil) } }
+        var first: String?
+        var busy = false
+        for kind in kind == "auto" ? ["wireguard", "amnezia", "masque"] : [kind] {
+            let title = Self.kinds.first { $0.id == kind }?.title ?? kind
+            let tunnel = kind == "masque" ? "masque" : "wireguard"
+            if identities[tunnel] == nil {
+                status = String(localized: "Регистрирую WARP в Cloudflare…")
+                let answer = await Task.detached { () -> String? in
+                    var error: NSError?
+                    let identity = RliosRegisterWarpIdentity(tunnel, registration, &error)
+                    if let error { NSLog("warp registration: %@", error.localizedDescription) }
+                    return error == nil && !identity.isEmpty ? identity : nil
+                }.value
+                // Kept for the next attempt even when the window has been left meanwhile.
+                if let answer { identities[tunnel] = answer }
+                guard run == mine else { return nil }
+            }
+            guard let identity = identities[tunnel] else {
+                // Without one registration the next kind has nothing to go on either.
+                if first == nil { break }
+                continue
+            }
+            var error: NSError?
+            let profile = RliosWarpProfileJSON(kind, identity, &error)
+            guard error == nil, !profile.isEmpty else { continue }
+            status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title)…") }
+                ?? String(localized: "Проверяю подключение: \(title)…")
+            let outcome = await WarpCheck.run(profile, through: server, settings: settings)
+            guard run == mine else { return nil }
+            if case .connected = outcome { return profile }
+            if outcome == .busy { busy = true }
+            // The plain WireGuard one is what an address search starts from.
+            if first == nil { first = profile }
+        }
+        if first == nil {
+            problem = identities.isEmpty
+                ? String(localized: "Cloudflare не зарегистрировал WARP: его сервер не ответил или отказал. Подключитесь к рабочему серверу и повторите. Если Cloudflare закрыт в вашей сети, включите «Фрагментация TLS» в дополнительных настройках.")
+                : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
+        } else if let server {
+            problem = busy ? String(localized: "Сервер «\(server.name)» сейчас занят туннелем, проверить WARP через него нельзя. Отключите VPN или выберите другой сервер.")
+                : String(localized: "Через сервер «\(server.name)» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.")
+        } else {
+            draft = first
+            problem = String(localized: "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. Найдите рабочий адрес или подключайте WARP через свой сервер.")
+        }
+        return nil
+    }
+
+    func failed(_ error: Error) { problem = error.localizedDescription }
+
+    func cancel() {
+        guard running else { return }
+        run += 1
+        (running, status) = (false, nil)
+        RliosStopURLTests()
+    }
+}
+
+/// How Cloudflare's registration is reached where it is blocked (rlios.WarpRegistration).
+enum WarpRegistration {
+    static let defaults = "api.cloudflareclient.com\napi.devices.cloudflare.com"
+
+    static func json() -> String {
+        let store = UserDefaults.standard
+        let hosts = (store.string(forKey: "warp-hosts") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // The built-in list saved word for word would miss later changes to it.
+        let fields: [String: Any] = ["hosts": hosts == defaults ? "" : hosts, "fragment": store.bool(forKey: "warp-fragment"),
+                                     "record_fragment": store.bool(forKey: "warp-record-fragment"),
+                                     "fallback_delay": store.string(forKey: "warp-fragment-delay") ?? ""]
+        return (try? JSONSerialization.data(withJSONObject: fields)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+}
+
+/// Cloudflare WARP, laid out as in Rawline and RawlineMobile: everything through WARP, my WARPs, and what helps when
+/// Cloudflare does not answer.
 struct WarpView: View {
     @EnvironmentObject private var store: ProfileStore
-    @State private var name = ""
-    @State private var mode = "wireguard"
-    @State private var group = ""
-    @State private var chained = false
-    @State private var server: UUID?
+    @EnvironmentObject private var vpn: VPNController
+    @AppStorage("warp-fragment") private var fragment = false
+    @AppStorage("warp-record-fragment") private var recordFragment = false
+    @AppStorage("warp-fragment-delay") private var delay = ""
+    @State private var adding = false
+    @State private var actions: StoredProfile?
     @State private var editing: EditorTarget?
     @State private var finding: StoredProfile?
+    @State private var removing: StoredProfile?
+    @State private var results: [UUID: String] = [:]
+    @State private var checking: UUID?
 
     private var warps: [StoredProfile] { store.db.profiles.filter(WarpProfiles.isWarp) }
+    private var chosen: StoredProfile? { GlobalWarp.profile(store.settings.warpProfile, in: store.db.profiles) }
+    /// The WARP in the connection, as it is saved: any change of it restarts a running tunnel.
+    private var effective: String? { store.settings.warpAll ? chosen?.json : nil }
 
-    /// A chain's first hop: an ordinary server, not a chain or an auto selector.
-    private var servers: [StoredProfile] {
-        store.db.profiles.filter { $0.supported && !$0.isGroup && $0.type != "fullconfig" }
+    /// A chain's first hop: an ordinary server, not a chain, an auto selector or another WARP.
+    static func servers(_ store: ProfileStore) -> [StoredProfile] {
+        store.db.profiles.filter { $0.supported && !$0.isGroup && $0.type != "fullconfig" && !WarpProfiles.isWarp($0) }
+    }
+
+    static func currentServer(_ store: ProfileStore) -> StoredProfile? {
+        store.selected.flatMap { selected in servers(store).first { $0.id == selected.id } }
     }
 
     var body: some View {
         let list = warps
         Form {
             Section {
-                Toggle("Весь трафик через WARP", isOn: $store.settings.warpAll).disabled(list.isEmpty && !store.settings.warpAll)
-                if store.settings.warpAll {
-                    ChoiceRow("Профиль WARP", selection: $store.settings.warpProfile,
-                              options: list.map { (Text(verbatim: $0.name + " · " + WarpProfiles.modeName($0)), Optional($0.id)) }, fallback: Text("Выбрать"))
+                Toggle("Пускать весь трафик через WARP", isOn: Binding(get: { store.settings.warpAll }, set: turn))
+                Text(path).font(.footnote).foregroundStyle(.secondary)
+                if !list.isEmpty {
+                    ChoiceRow("Какой WARP использовать", selection: $store.settings.warpProfile,
+                              options: list.map { (Text(verbatim: $0.name + " · " + WarpProfiles.modeName($0)), Optional($0.id)) }, fallback: Text("Не выбран"))
                 }
-            } footer: {
-                Text(list.isEmpty ? "Сначала создайте WARP ниже."
-                     : "Сайты видят адрес Cloudflare: трафик идёт через выбранный сервер, а после него через WARP. Правило маршрутизации «В обход WARP» отправляет соединения через сервер без WARP. Применяется при следующем подключении.")
+            } header: { Text("Весь трафик через WARP") } footer: {
+                Text("Сайты увидят адрес Cloudflare вместо адреса вашего сервера. Отдельные сайты можно пустить мимо: в правилах маршрутизации выберите «В обход WARP».")
             }.mobileRow()
             Section {
-                TextField(WarpProfiles.nextName(list.map(\.name)), text: $name)
-                Picker("Вид WARP", selection: $mode) {
-                    ForEach(WarpProfiles.modes, id: \.id) { Text(verbatim: $0.title).tag($0.id) }
+                Button { adding = true } label: { Label("Добавить WARP", systemImage: "plus") }
+                if list.isEmpty {
+                    Text("Пока ни одного. Нажмите «Добавить WARP»: Rawline зарегистрирует его в Cloudflare, проверит подключение и только после этого добавит.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                Picker("Группа", selection: $group) {
-                    Text("Список серверов").tag("")
-                    ForEach(store.db.subscriptions) { Text(verbatim: $0.name).tag($0.id.uuidString) }
+                ForEach(list) { profile in
+                    Button { actions = profile } label: { row(profile) }.buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) { Button("Удалить", role: .destructive) { removing = profile } }
                 }
-                Toggle("Сразу собрать цепочку через сервер", isOn: $chained)
-                if chained {
-                    NavigationLink {
-                        WarpServerPicker(servers: servers, choice: $server)
-                    } label: {
-                        LabeledContent("Сервер", value: servers.first { $0.id == server }?.name ?? String(localized: "Выбрать"))
-                    }
-                }
-                Button {
-                    let title = name.trimmingCharacters(in: .whitespaces)
-                    let request = (title.isEmpty ? WarpProfiles.nextName(list.map(\.name)) : title, mode, group, chained ? server : nil)
-                    Task {
-                        if await store.addWarp(name: request.0, mode: request.1, group: request.2, through: request.3) { name = "" }
-                    }
-                } label: {
-                    HStack {
-                        Text("Создать WARP")
-                        Spacer()
-                        if store.registeringWarp { ProgressView() }
-                    }
-                }
-                .disabled(store.registeringWarp || (chained && !servers.contains { $0.id == server }))
-            } header: {
-                Text("Новый WARP")
-            } footer: {
-                Text("Своя регистрация в Cloudflare. Появится в выбранной группе как обычный профиль для цепочек и правил маршрутизации. Можно выбрать и подписку: при её обновлении WARP останется в группе.")
+            } header: { Text("Мои WARP") } footer: {
+                Text("Это обычные профили: к WARP можно подключиться и отдельно, поставить его в цепочку после сервера или выбрать в правиле маршрутизации.")
             }.mobileRow()
-            if !list.isEmpty {
-                Section {
-                    ForEach(list) { profile in
-                        Button { editing = EditorTarget(profile: profile) } label: {
-                            HStack(spacing: 12) {
-                                WarpMark(size: 18)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: profile.name)
-                                    Text(verbatim: details(profile)).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .leading) {
-                            Button { finding = profile } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }.tint(.blue)
-                        }
-                        .contextMenu {
-                            Button { finding = profile } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }
-                        }
+            Section {
+                NavigationLink { WarpHostsView() } label: { Text("Домены регистрации") }
+                Toggle("Фрагментация TLS", isOn: $fragment)
+                Toggle("Фрагментация записей TLS", isOn: $recordFragment)
+                if fragment {
+                    LabeledContent("Задержка") {
+                        TextField("500ms", text: $delay).multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    .onDelete { store.delete(at: $0, in: list) }
-                } header: { Text("Отдельные WARP") } footer: {
-                    Text("WARP не подключается в вашей сети? Удержите его и нажмите «Найти адрес WARP».")
-                }.mobileRow()
-            }
+                }
+            } header: { Text("Дополнительно") } footer: {
+                Text("Нужно, только если Cloudflare не отвечает при добавлении WARP.")
+            }.mobileRow()
         }
         .mobileForm()
         .navigationTitle("Cloudflare WARP")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: store.settings.warpAll) { on in
-            if on, GlobalWarp.profile(store.settings.warpProfile, in: store.db.profiles) == nil { store.settings.warpProfile = list.first?.id }
-        }
         .onChange(of: store.settings) { _ in store.saveSettings() }
-        .sheet(item: $finding) { WarpFinderView(profile: $0).environmentObject(store).mobileThemed() }
-        .sheet(item: $editing) { target in ProfileEditorView(original: target.profile).environmentObject(store).mobileThemed() }
+        .onChange(of: effective) { _ in vpn.reload(store) }
+        .sheet(isPresented: $adding) { WarpAddView().environmentObject(store).mobileThemed() }
+        .background {
+            // Each window on a view of its own: several on one view would leave only the last.
+            Color.clear.sheet(item: $actions) { profile in
+                MobileActionSheet(title: profile.name, actions: [
+                    .init(symbol: "gauge.with.dots.needle.67percent", title: "Проверить") { check(profile) },
+                    .init(symbol: "magnifyingglass", title: "Найти адрес") { finding = profile },
+                    .init(symbol: "square.and.pencil", title: "Изменить") { editing = EditorTarget(profile: profile) },
+                    .init(symbol: "trash", title: "Удалить", destructive: true) { removing = profile },
+                ]).mobileThemed()
+            }
+            Color.clear.sheet(item: $finding, onDismiss: { results = [:] }) { WarpFinderView(profile: $0).environmentObject(store).mobileThemed() }
+            Color.clear.sheet(item: $editing, onDismiss: { results = [:] }) { target in
+                ProfileEditorView(original: target.profile).environmentObject(store).mobileThemed()
+            }
+        }
+        .alert("Удалить WARP?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { profile in
+            Button("Удалить", role: .destructive) { store.delete(at: IndexSet(integer: 0), in: [profile]) }
+            Button("Отмена", role: .cancel) {}
+        } message: { profile in
+            if store.settings.warpAll, store.settings.warpProfile == profile.id {
+                Text("Через этот WARP сейчас идёт весь трафик. Удалить его и выключить WARP?")
+            } else {
+                Text("Удалить этот WARP? Цепочки и правила, где он используется, перестанут работать.")
+            }
+        }
+    }
+
+    private func row(_ profile: StoredProfile) -> some View {
+        HStack(spacing: 12) {
+            WarpMark(size: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: profile.name)
+                Text(verbatim: details(profile)).font(.caption).foregroundStyle(.secondary)
+                if let result = results[profile.id] { Text(verbatim: result).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 8)
+            if checking == profile.id { ProgressView() } else {
+                Image(systemName: "ellipsis").font(.system(size: 15)).foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var path: String {
+        let server = store.selected.map { "«\($0.name)»" } ?? String(localized: "сервер")
+        guard store.settings.warpAll else { return String(localized: "Сейчас: вы → \(server) → сайт. WARP не участвует.") }
+        guard let chosen else { return String(localized: "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый.") }
+        return String(localized: "Сейчас: вы → \(server) → WARP «\(chosen.name)» → сайт")
+    }
+
+    private func turn(_ on: Bool) {
+        if on, chosen == nil {
+            guard let first = warps.first(where: \.supported) else { adding = true; return }
+            store.settings.warpProfile = first.id
+        }
+        store.settings.warpAll = on
+    }
+
+    private func check(_ profile: StoredProfile) {
+        guard checking == nil else { return }
+        checking = profile.id
+        results[profile.id] = String(localized: "Проверяю…")
+        let settings = store.settings, server = Self.currentServer(store)
+        Task {
+            var text = String(localized: "напрямую: \(WarpCheck.text(await WarpCheck.run(profile.json, through: nil, settings: settings)))")
+            if let server {
+                let behind = WarpCheck.text(await WarpCheck.run(profile.json, through: server, settings: settings))
+                text += " · " + String(localized: "через «\(server.name)»: \(behind)")
+            }
+            results[profile.id] = text
+            checking = nil
+        }
     }
 
     private func details(_ profile: StoredProfile) -> String {
         let place = store.db.subscriptions.first { $0.id.uuidString == profile.group }?.name ?? String(localized: "Список серверов")
-        return WarpProfiles.modeName(profile) + " · " + place
+        return [WarpProfiles.modeName(profile), place, WarpProfiles.address(profile)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// «Добавить WARP»: the kind, the way it connects, its name and group; nothing is saved until a page opened through it.
+struct WarpAddView: View {
+    @EnvironmentObject private var store: ProfileStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @StateObject private var maker = WarpMaker()
+    @AppStorage("warp-terms") private var accepted = false
+    @State private var kind = "auto"
+    @State private var server: UUID?
+    @State private var chained = true
+    @State private var name = ""
+    @State private var group = ""
+    @State private var asking = false
+    @State private var finding: StoredProfile?
+    @State private var ready = false
+
+    private var title: String {
+        let typed = name.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)) : typed
+    }
+
+    var body: some View {
+        let servers = WarpView.servers(store)
+        let through = servers.first { $0.id == server }
+        NavigationStack {
+            Form {
+                Group {
+                    Section {
+                        ForEach(WarpMaker.kinds, id: \.id) { item in
+                            Button { kind = item.id } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if item.id == "auto" { Text("Подобрать автоматически") } else { Text(verbatim: item.title) }
+                                        Text(item.about).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if kind == item.id { Image(systemName: "checkmark") }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(kind == item.id ? .isSelected : [])
+                        }
+                    } header: { Text("Вид") }.mobileRow()
+                    Section {
+                        NavigationLink { WarpServerPicker(servers: servers, choice: $server) } label: {
+                            LabeledContent("Подключать", value: through?.name ?? String(localized: "Напрямую, без сервера"))
+                        }
+                        if through != nil { Toggle("Добавить и готовую цепочку «сервер → WARP»", isOn: $chained) }
+                        LabeledContent("Название") {
+                            TextField(WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)), text: $name)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        Picker("Группа", selection: $group) {
+                            Text("Список серверов").tag("")
+                            ForEach(store.db.subscriptions) { Text(verbatim: $0.name).tag($0.id.uuidString) }
+                        }
+                    } footer: {
+                        Text("Можно выбрать и подписку: при её обновлении WARP останется в группе.")
+                    }.mobileRow()
+                }
+                .disabled(maker.running)
+                Section {
+                    Button {
+                        if accepted { start() } else { asking = true }
+                    } label: {
+                        HStack {
+                            Text("Проверить и добавить")
+                            Spacer()
+                            if maker.running { ProgressView() }
+                        }
+                    }
+                    .disabled(maker.running)
+                    if let status = maker.status { Text(verbatim: status).font(.footnote).foregroundStyle(.secondary) }
+                    if let problem = maker.problem {
+                        Text("WARP не добавлен. \(problem)").font(.footnote).foregroundStyle(.red)
+                    }
+                    if let draft = maker.draft, !maker.running {
+                        Button("Найти рабочий адрес") { finding = StoredProfile.fromParserOutput("[" + draft + "]", group: nil).first }
+                    }
+                } footer: {
+                    Text("Rawline зарегистрирует WARP в Cloudflare и откроет через него страницу. Если подключиться не получится, ничего не добавится.")
+                }.mobileRow()
+            }
+            .mobileForm()
+            .navigationTitle("Добавить WARP")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .alert("Cloudflare WARP", isPresented: $asking) {
+                Button("Принимаю") { accepted = true; start() }
+                Button("Открыть условия") { openURL(URL(string: "https://www.cloudflare.com/application/terms/")!) }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("Rawline зарегистрирует в Cloudflare новое устройство WARP. Вы принимаете условия использования Cloudflare WARP?")
+            }
+            .sheet(item: $finding) { draft in
+                // Only addresses that already opened a page are offered: the chosen one needs no second check.
+                WarpFinderView(profile: draft) { save($0) }.environmentObject(store).mobileThemed()
+            }
+        }
+        .onAppear {
+            guard !ready else { return }
+            ready = true
+            server = WarpView.currentServer(store)?.id
+        }
+        .interactiveDismissDisabled(maker.running)
+        .onDisappear { maker.cancel() }
+    }
+
+    private func start() {
+        let through = WarpView.servers(store).first { $0.id == server }
+        Task {
+            guard let made = await maker.make(kind, through: through, settings: store.settings, registration: WarpRegistration.json()) else { return }
+            save(made)
+        }
+    }
+
+    private func save(_ json: String) {
+        do {
+            _ = try store.keepWarp(json, name: title, group: group, chainAfter: chained ? server : nil)
+            dismiss()
+        } catch { maker.failed(error) }
+    }
+}
+
+/// «Домены регистрации»: one per line, tried in order.
+private struct WarpHostsView: View {
+    @AppStorage("warp-hosts") private var hosts = ""
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(WarpRegistration.defaults, text: $hosts, axis: .vertical).lineLimit(3...10)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            } footer: {
+                Text("По одному домену в строке. Rawline пробует их по порядку и берёт первый, который принял регистрацию. Пусто: \(WarpRegistration.defaults.replacingOccurrences(of: "\n", with: ", ")).")
+            }.mobileRow()
+        }
+        .mobileForm()
+        .navigationTitle("Домены регистрации")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -185,6 +525,17 @@ private struct WarpServerPicker: View {
     var body: some View {
         Form {
             Section {
+                if search.isEmpty {
+                    Button { choice = nil; dismiss() } label: {
+                        HStack {
+                            Text("Напрямую, без сервера")
+                            Spacer()
+                            if choice == nil { Image(systemName: "checkmark") }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 ForEach(servers.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { profile in
                     Button { choice = profile.id; dismiss() } label: {
                         HStack {
@@ -203,7 +554,7 @@ private struct WarpServerPicker: View {
         }
         .mobileForm()
         .searchable(text: $search, prompt: "Сервер")
-        .navigationTitle("Сервер")
+        .navigationTitle("Подключать")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

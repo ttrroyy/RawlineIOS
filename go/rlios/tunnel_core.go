@@ -240,10 +240,10 @@ func (t *Tunnel) newCarrier(spec CarrierSpec) (Carrier, *transportHealth, error)
 		return nil, nil, err
 	}
 	health := newTransportHealth(spec.Kind, nil)
-	kind := spec.Kind
+	kind, redact := spec.Kind, carrierRedactor(spec.PrivateConfig())
 	if err := c.Start(context.Background(), spec, func(line string) {
 		health.accept(line)
-		t.carrierLine(kind, line)
+		t.carrierLine(kind, line, redact)
 	}); err != nil {
 		return nil, nil, err
 	}
@@ -392,7 +392,7 @@ func (t *Tunnel) stopCarriers() {
 
 // carrierLine handles a transport's output line: a VK captcha request is kept for the app
 // (PendingCaptcha), everything else goes to the log.
-func (t *Tunnel) carrierLine(kind, line string) {
+func (t *Tunnel) carrierLine(kind, line string, redact func(string) string) {
 	if strings.HasPrefix(line, "CAPTCHA_SOLVE|") {
 		t.ifaceAccess.Lock()
 		t.captcha = line
@@ -400,7 +400,9 @@ func (t *Tunnel) carrierLine(kind, line string) {
 		t.host.WriteLog(2, kind+": VK asks for a captcha; open Rawline to solve it")
 		return
 	}
-	t.host.WriteLog(2, kind+": "+line)
+	if line = redact(line); line != "" {
+		t.host.WriteLog(2, kind+": "+line)
+	}
 }
 
 // PendingCaptcha is the transport's last "CAPTCHA_SOLVE|mode|redirect_uri|session_token" line, or "".

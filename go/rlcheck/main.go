@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -22,6 +23,8 @@ import (
 
 	"RawlineCore/mobile"
 	"RawlineCore/rlios"
+
+	"github.com/sagernet/sing-box/common/srs"
 )
 
 // linkedCarrier stands in for a native transport the iOS build links (rlios_core files are darwin
@@ -201,7 +204,24 @@ func ovpnSample() string {
 		"<ca>\n" + string(ca) + "</ca>\n<tls-crypt>\n" + static.String() + "</tls-crypt>\n"
 }
 
+// matchList reads the list that stands for one not downloaded yet, as the core will.
+func matchList() error {
+	set, err := srs.Read(bytes.NewReader(rlios.MatchRuleSet()), true)
+	if err != nil {
+		return err
+	}
+	rules := set.Options.Rules
+	if len(rules) != 1 || !rules[0].DefaultOptions.Invert || len(rules[0].DefaultOptions.DomainKeyword) != 1 {
+		return fmt.Errorf("the list that matches everything reads as %+v", rules)
+	}
+	return nil
+}
+
 func main() {
+	if err := matchList(); err != nil {
+		fmt.Println("FAIL match list:", err)
+		os.Exit(1)
+	}
 	links := []string{
 		"vless://11111111-2222-3333-4444-555555555555@example.com:443?type=tcp&security=reality&sni=www.microsoft.com&fp=chrome&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sid=abcd&flow=xtls-rprx-vision#r",
 		"vless://11111111-2222-3333-4444-555555555555@1.2.3.4:8443?type=ws&security=tls&host=cdn.example.com&path=%2Fws%3Fed%3D2048",

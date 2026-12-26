@@ -62,7 +62,7 @@ func TestProviderGeoLists(t *testing.T) {
 	}
 	file := filepath.Join(dataDir, filepath.FromSlash(providerGeoName(route.GeoIPURL, "geoip-whitelist")))
 	os.MkdirAll(filepath.Dir(file), 0o755)
-	os.WriteFile(file, emptyRuleSet(), 0o644)
+	os.WriteFile(file, []byte("SRS a list"), 0o644)
 	if got := kinds(); !strings.Contains(got, "geoip-whitelist=local") || !strings.Contains(got, "geosite-category-ru=remote") {
 		t.Fatal(got)
 	}

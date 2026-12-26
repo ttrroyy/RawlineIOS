@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                        "\t\t\t}\n"
                                        "\t\t}, nil\n"),
                      encoding="utf-8", newline="\n")
+    carrierpatch.turn_account(stage, "teams.go")
     subprocess.run([sys.executable, str(client / "patch" / "session" / "hook.py"),
                     str(stage / "internal" / "session" / "provider.go")], check=True)
     carrierpatch.copy_tree(stage, core / "carriers" / "freeturn", "freeturn",

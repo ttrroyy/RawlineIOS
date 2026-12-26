@@ -10,6 +10,8 @@ final class AutoSelectModel: ObservableObject {
         let delay: Int?
         /// It froze while loading data (the group's stall check).
         var stalled = false
+        /// What the group's own selector says of it; it measures no delay the API would show.
+        var state: String?
         var id: String { tag }
     }
 
@@ -45,7 +47,8 @@ final class AutoSelectModel: ObservableObject {
             members = ((entry["all"] as? [String]) ?? []).map { member in
                 let history = proxies[member]?["history"] as? [[String: Any]]
                 let delay = history?.last?["delay"] as? Int
-                return Member(tag: member, name: name(member), delay: delay.flatMap { $0 > 0 ? $0 : nil }, stalled: states[member] == "stalled")
+                return Member(tag: member, name: name(member), delay: delay.flatMap { $0 > 0 ? $0 : nil }, stalled: states[member] == "stalled",
+                              state: states[member])
             }
             error = nil
         } catch {
@@ -92,6 +95,10 @@ struct AutoSelectView: View {
                             Text("Зависает").foregroundStyle(.orange)
                         } else if let delay = member.delay {
                             Text("\(delay) ms").foregroundStyle(ServerRow.color(delay))
+                        } else if ["ok", "degraded", "suspect"].contains(member.state ?? "") {
+                            Text("Отвечает").foregroundStyle(ServerRow.color(1))
+                        } else if member.state == "dead" {
+                            Text("Не отвечает").foregroundStyle(.red)
                         } else {
                             Text("—").foregroundStyle(.secondary)
                         }

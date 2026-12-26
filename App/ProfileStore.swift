@@ -25,6 +25,8 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var exitInfo: [UUID: String] = [:]
     private var ipCallbacks: [UUID: IPTestCallback] = [:]
     @Published private(set) var testRun = 0
+    /// Moves on when an update changed the routing the selected server runs under: a running tunnel reloads.
+    @Published private(set) var routeChanges = 0
     /// Servers whose ping is under way: each shows its spinner until its own result comes.
     @Published private(set) var pinging: Set<UUID> = []
     /// Subscriptions being fetched: their refresh arrows turn meanwhile.
@@ -202,26 +204,16 @@ final class ProfileStore: ObservableObject {
         persist()
     }
 
-    @Published private(set) var registeringWarp = false
-
-    /// Registers a free Cloudflare WARP device ("wireguard", "amnezia" or "masque") as a profile of its own in the
-    /// group ("" is the server list); with a server, also a chain that goes through it first.
-    func addWarp(name: String, mode: String, group: String, through server: UUID?) async -> Bool {
-        registeringWarp = true
-        defer { registeringWarp = false }
-        let result: Result<String, Error> = await Task.detached {
-            var error: NSError?
-            let json = RliosRegisterWarp(mode, &error)
-            if let error { return .failure(error) }
-            return .success(json)
-        }.value
-        do {
-            let warp = WarpProfiles.named(try result.get(), name)
-            // The group may have gone while Cloudflare answered.
-            let place = db.subscriptions.contains { $0.id.uuidString == group } ? group : nil
-            try saveEdited(profileJSON: warp, replacing: nil, group: place, local: true)
-            message = String(localized: "WARP добавлен")
-            guard let server, let first = db.profiles.first(where: { $0.id == server }) else { return true }
+    /// Saves a WARP that has just connected as a profile of its own in the group ("" is the server list); with a server,
+    /// also the chain that goes through it first. Its id.
+    func keepWarp(_ json: String, name: String, group: String, chainAfter server: UUID?) throws -> UUID {
+        let warp = WarpProfiles.named(json, name)
+        // The group may have gone while Cloudflare answered.
+        let place = db.subscriptions.contains { $0.id.uuidString == group } ? group : nil
+        try saveEdited(profileJSON: warp, replacing: nil, group: place, local: true)
+        guard let id = db.profiles.last?.id else { throw CocoaError(.coderReadCorrupt) }
+        message = String(localized: "WARP добавлен")
+        if let first = db.profiles.first(where: { $0.id == server }) {
             do {
                 var error: NSError?
                 let chain = RliosNewGroupJSON("chain", first.name + " + " + name, "[" + first.json + "," + warp + "]", &error)
@@ -230,11 +222,13 @@ final class ProfileStore: ObservableObject {
             } catch {
                 message = String(localized: "WARP создан, но цепочка не собрана: \(error.localizedDescription)")
             }
-            return true
-        } catch {
-            message = "WARP: \(error.localizedDescription)"
-            return false
         }
+        // The first one is ready for the switch right away; the switch itself stays the user's.
+        if GlobalWarp.profile(settings.warpProfile, in: db.profiles) == nil {
+            settings.warpProfile = id
+            saveSettings()
+        }
+        return id
     }
 
     func addSubscription(url: String, name: String? = nil, hidden: Bool = false) async {
@@ -321,14 +315,23 @@ final class ProfileStore: ObservableObject {
             for i in unmatched {
                 if let ids = byName[fresh[i].type + "\n" + fresh[i].name], ids.count == 1, reused.insert(ids[0]).inserted { fresh[i].id = ids[0] }
             }
-            // A balancer's servers became one that chooses by itself, or the other way round: the selection follows.
-            if let selected = sent.first(where: { $0.id == db.selected }), !reused.contains(selected.id),
-               let i = fresh.firstIndex(where: { new in
-                   new.type == "urltest" && selected.name.hasPrefix(new.name + " · ")
-                       || selected.type == "urltest" && new.name.hasPrefix(selected.name + " · ")
-               }), !reused.contains(fresh[i].id) {
-                fresh[i].id = selected.id
-                reused.insert(selected.id)
+            // A balancer's servers became one that chooses by itself, or the other way round: the selection and the
+            // routing rules that go through them follow.
+            var successors: [UUID: UUID] = [:]
+            let ruled = RouteProfileStore.shared.ruleServers
+            let wanted = sent.filter { !reused.contains($0.id) && ($0.id == db.selected || ruled.contains($0.id)) }
+                .sorted { $0.id == db.selected && $1.id != db.selected }
+            for old in wanted {
+                guard let i = fresh.firstIndex(where: { new in
+                    new.type == "urltest" && old.name.hasPrefix(new.name + " · ")
+                        || old.type == "urltest" && new.name.hasPrefix(old.name + " · ")
+                }) else { continue }
+                if reused.contains(fresh[i].id) {
+                    successors[old.id] = fresh[i].id
+                } else {
+                    fresh[i].id = old.id
+                    reused.insert(old.id)
+                }
             }
             // A relay's server keeps its device id and the settings chosen on this device (rlios.KeepRelaySettings).
             // One whose link and name have both changed is still known by its address.
@@ -365,7 +368,10 @@ final class ProfileStore: ObservableObject {
                 }
             }
             persist()
+            RouteProfileStore.shared.replaceServers(successors)
             Self.fetchProviderGeo(route)
+            // The tunnel runs under this routing: it takes the new one, as on Android.
+            if sub.useRoute != false, (sub.route ?? "") != route, selected?.group == sub.id.uuidString { routeChanges += 1 }
             let count = fresh.count, filtered = await applyCountries(sub.id)
             switch filtered {
             case .some(0): message = String(localized: "\(sub.name): \(count) серверов")
@@ -526,15 +532,25 @@ final class ProfileStore: ObservableObject {
                 self.testCallback = nil
             })
         testCallback = callback
-        var error: NSError?
-        let json = "[" + list.map(\.json).joined(separator: ",") + "]"
-        if !RliosURLTest(json, settings.json, settings.testURL, Int32(min(30, max(1, settings.testTimeout)) * 1000), callback, &error) {
-            testing = false
-            pinging = []
-            testCallback = nil
-            message = error?.localizedDescription
+        preparing = true
+        let options = settings
+        Task {
+            // Each server on its own account; a token may be asked for first.
+            let json = "[" + (await VPNController.testJSON(list)).joined(separator: ",") + "]"
+            guard testRun == run, testing else { return }
+            preparing = false
+            var error: NSError?
+            if !RliosURLTest(json, options.json, options.testURL, Int32(min(30, max(1, options.testTimeout)) * 1000), callback, &error) {
+                testing = false
+                pinging = []
+                testCallback = nil
+                message = error?.localizedDescription
+            }
         }
     }
+
+    /// The test waits for the accounts of its servers and has not reached the core yet.
+    private var preparing = false
 
     /// The same, waiting for the end; false when it was stopped or another test took its place.
     func testAndWait(_ profiles: [StoredProfile]) async -> Bool {
@@ -574,9 +590,10 @@ final class ProfileStore: ObservableObject {
                 if self?.exitInfo[id] == "…" { self?.exitInfo[id] = nil }
             })
         ipCallbacks[id] = callback
-        let (server, options) = ("[" + profile.json + "]", settings.json)
+        let options = settings.json
         // Off the main thread: a native transport takes a while to start, and the screen would stand still.
         Task.detached { [weak self] in
+            let server = "[" + (await VPNController.testJSON([profile])).joined() + "]"
             var error: NSError?
             guard !RliosIPTest(server, options, callback, &error) else { return }
             let text = error?.localizedDescription ?? ""
@@ -724,6 +741,13 @@ final class ProfileStore: ObservableObject {
     }
 
     func stopTests() {
+        if testing, preparing {
+            preparing = false
+            testRun += 1
+            testing = false
+            pinging = []
+            testCallback = nil
+        }
         RliosStopURLTests()
     }
 
@@ -744,6 +768,15 @@ final class ProfileStore: ObservableObject {
         guard !unread else { return }
         // A deleted server is no longer the selected one.
         if let selected = db.selected, !db.profiles.contains(where: { $0.id == selected }) { db.selected = nil }
+        // The WARP everything went through is gone, with its group or on its own: nothing goes through WARP any more,
+        // or no connection would start.
+        if !settingsUnread, let warp = settings.warpProfile, !db.profiles.contains(where: { $0.id == warp }) {
+            let wasOn = settings.warpAll
+            settings.warpProfile = nil
+            settings.warpAll = false
+            saveSettings()
+            if wasOn { routeChanges += 1 }
+        }
         do { try db.save() } catch { message = error.localizedDescription }
         objectWillChange.send()
     }

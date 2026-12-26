@@ -88,6 +88,7 @@ def wdttplus_hook(stage: Path, client: Path):
     # as WdttPlus.privateConfig's turn_account asks for (RawlineMobile's TurnAccountHelper).
     account = Path(__file__).resolve().parents[2] / "third_party" / "rawline-desktop" / "prepare_wdttplus_account.py"
     subprocess.run([sys.executable, str(account), str(stage)], check=True)
+    carrierpatch.turn_account(stage, "rawline_account.go")
     # go_client replaces wdtt.local/pathprobe with the checkout's ../pathprobe: it comes along as a subpackage.
     shutil.copytree(upstream.parent / "pathprobe", stage / "pathprobe", ignore=shutil.ignore_patterns("*_test.go"))
 

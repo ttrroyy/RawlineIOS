@@ -68,6 +68,9 @@ enum Diagnostics {
             (#"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b"#, "[ip]"),
             // IPv6: five groups or more, or a "::"; a clock's 12:34:56 stays.
             (#"(?<![\w:.])(?!::1\b)(?:(?:[0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,6}(?::[0-9a-fA-F]{1,4}){1,6})(?![\w:])"#, "[ip]"),
+            // Secrets by their name, however short, and tokens in parts ("vk1.a.…", JWT).
+            (#"(?i)\b(password|passwd|pwd|pass|token|secret|cookie|private_?key)(["']?\s*=\s*["']?|["']\s*:\s*["'])[^\s"'&,;}]+"#, "$1$2[hidden]"),
+            (#"\b(?:vk[0-9]\.[a-z]\.|eyJ[A-Za-z0-9_-]*\.)[A-Za-z0-9._-]+"#, "[key]"),
             (#"\b[A-Za-z0-9+/_-]{32,}={0,2}"#, "[key]"),
         ]
         // "Hide destinations": the domains connections went to as well.

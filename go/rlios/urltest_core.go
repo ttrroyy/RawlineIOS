@@ -23,7 +23,7 @@ type URLTestCallback interface {
 
 // URLTest measures every profile of profilesJSON (a JSON array of Profile) in the app process, as
 // RawlineMobile's UrlTestRunner: the plain profiles in one probe box that the core runs testConcurrent
-// at a time, and every native transport on its own (maxParallelProbes at once, each with the
+// at a time, and every native transport on its own (one at a time, each with the
 // relay timeout), so a slow TURN or VK start never holds the plain servers back. A lone plain profile
 // gets one retry after a transient failure. Results land as they come; OnDone is called once.
 func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callback URLTestCallback) error {
@@ -70,13 +70,10 @@ func URLTest(profilesJSON, settingsJSON, testURL string, timeoutMs int32, callba
 				runURLGroup(profiles, plain, settings, false, testURL, timeoutMs, testConcurrent, generation, report)
 			}()
 		}
-		slots := make(chan struct{}, maxParallelProbes)
 		for _, index := range native {
 			wg.Add(1)
 			go func(index int) {
 				defer wg.Done()
-				slots <- struct{}{}
-				defer func() { <-slots }()
 				runURLGroup(profiles, []int{index}, settings, true, testURL, relayTestTimeoutMs, 1, generation, report)
 			}(index)
 		}
@@ -90,10 +87,9 @@ const (
 	// RawlineMobile's defaults: test_concurrent 32, relay_test_timeout_ms 10000. Its MAX_PARALLEL_PROBES 3
 	// runs each transport in a process of its own; here they share one process, its environment
 	// (RAWLINE_TURN_ACCOUNT_*), working directory and the single-instance cores (AIVPN, CSQTT, SlipStream),
-	// so native transports are tested one at a time.
+	// so native transports are tested one at a time (nativeSlot).
 	testConcurrent     = 32
 	relayTestTimeoutMs = 10000
-	maxParallelProbes  = 1
 )
 
 // urlTestGeneration moves on with every stop: a group that has not started yet when the test is
@@ -159,23 +155,9 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 				request.AddOutboundTag(ProbeTag(j))
 			}
 		}
-		// A stop that came while the config was built: nothing is started for it (probeContextFor refuses
-		// under the same lock StopURLTests takes, so no fresh context outlives the stop).
-		ctx, live := probeContextFor(generation)
-		if !live {
-			fail(errors.New("test aborted"))
-			return
-		}
-		stop, err := startProbeCarriers(ctx, run.Carriers)
+		stop, err := startNativeProbes(generation, run.Carriers)
 		if err != nil {
 			fail(err)
-			return
-		}
-		if urlTestGeneration.Load() != generation {
-			if stop != nil {
-				stop()
-			}
-			fail(errors.New("test aborted"))
 			return
 		}
 		done := make(chan struct{})
@@ -195,16 +177,13 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 			}
 		}, done: func() {
 			once.Do(func() {
-				if stop != nil {
-					stop()
-				}
+				endTest()
+				stop()
 				close(done)
 			})
 		}}
-		if err := mobile.StartURLTest(nil, nil, request, adapter); err != nil {
-			if stop != nil {
-				stop()
-			}
+		if err := startTest(generation, func() error { return mobile.StartURLTest(nil, nil, request, adapter) }); err != nil {
+			stop()
 			// One server the core refuses must not make all the others unreachable: the halves go on their own.
 			var rest []int
 			for j, i := range indices {
@@ -212,7 +191,7 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 					rest = append(rest, i)
 				}
 			}
-			if !native && len(rest) > 1 {
+			if !native && len(rest) > 1 && err != errTestAborted {
 				for _, half := range [][]int{rest[:len(rest)/2], rest[len(rest)/2:]} {
 					runURLGroup(profiles, half, settings, native, testURL, timeoutMs, concurrency, generation, report)
 				}
@@ -227,10 +206,15 @@ func runURLGroup(profiles []Profile, indices []int, settings Settings, native bo
 		select {
 		case <-done:
 		case <-time.After(batches*3*time.Duration(timeoutMs)*time.Millisecond + 30*time.Second):
-			mobile.StopTests()
+			// The core stops all tests or none: another one that is running goes on, and this one is only let go.
+			wait := time.Duration(0)
+			if testGate.running.Load() == 1 {
+				mobile.StopTests()
+				wait = 5 * time.Second
+			}
 			select {
 			case <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(wait):
 				adapter.done()
 			}
 			for j := range indices {
@@ -290,18 +274,6 @@ func startProbeCarriers(ctx context.Context, specs []CarrierSpec) (func(), error
 	return stop, nil
 }
 
-// StopURLTests cancels running tests (their OnDone still fires).
-func StopURLTests() {
-	urlTestGeneration.Add(1)
-	probes.Lock()
-	if probes.cancel != nil {
-		probes.cancel()
-	}
-	probes.ctx, probes.cancel = nil, nil
-	probes.Unlock()
-	mobile.StopTests()
-}
-
 // probes is the context native transports of tests start under; a stop cancels their start.
 var probes struct {
 	sync.Mutex
@@ -309,27 +281,17 @@ var probes struct {
 	cancel context.CancelFunc
 }
 
-func probeContext() context.Context {
-	probes.Lock()
-	defer probes.Unlock()
-	return probeContextLocked()
-}
-
-// probeContextFor is probeContext for a test of the given generation; false once that test was stopped.
+// probeContextFor is that context for a test of the given generation; false once that test was stopped.
 func probeContextFor(generation int64) (context.Context, bool) {
 	probes.Lock()
 	defer probes.Unlock()
 	if urlTestGeneration.Load() != generation {
 		return nil, false
 	}
-	return probeContextLocked(), true
-}
-
-func probeContextLocked() context.Context {
 	if probes.ctx == nil {
 		probes.ctx, probes.cancel = context.WithCancel(context.Background())
 	}
-	return probes.ctx
+	return probes.ctx, true
 }
 
 type urlTestAdapter struct {
@@ -400,27 +362,28 @@ func IPTest(profilesJSON, settingsJSON string, callback IPTestCallback) error {
 			request.AddOutboundTag(ProbeTag(i))
 		}
 	}
-	stop, err := startProbeCarriers(probeContext(), run.Carriers)
-	if err != nil {
-		return err
-	}
-	if urlTestGeneration.Load() != generation { // stopped while it was being built
-		if stop != nil {
-			stop()
-		}
+	stop, err := startNativeProbes(generation, run.Carriers)
+	if err == errTestAborted { // stopped while it was being built
 		callback.OnDone()
 		return nil
 	}
-	if stop != nil {
-		request.TimeoutMs = 20000
-	}
-	if err := mobile.StartIPTest(nil, request, &ipTestAdapter{callback: callback, stop: stop}); err != nil {
-		if stop != nil {
-			stop()
-		}
+	if err != nil {
 		return err
 	}
-	return nil
+	if len(run.Carriers) > 0 {
+		request.TimeoutMs = 20000
+	}
+	err = startTest(generation, func() error {
+		return mobile.StartIPTest(nil, request, &ipTestAdapter{callback: callback, stop: stop})
+	})
+	if err != nil {
+		stop()
+	}
+	if err == errTestAborted {
+		callback.OnDone()
+		return nil
+	}
+	return err
 }
 
 type ipTestAdapter struct {
@@ -435,8 +398,7 @@ func (a *ipTestAdapter) OnResult(tag string, ip string, countryCode string, err 
 }
 
 func (a *ipTestAdapter) OnDone() {
-	if a.stop != nil {
-		a.stop()
-	}
+	endTest()
+	a.stop()
 	a.callback.OnDone()
 }

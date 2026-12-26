@@ -102,28 +102,20 @@ func parseOlcRTC(link string) (Profile, error) {
 		if err != nil {
 			return Profile{}, errors.New("bad olcrtc options")
 		}
-		options := map[string]any{}
+		options, named := map[string]any{}, map[string]bool{}
 		for k, v := range values {
+			// One name in two spellings is a repeat as well: which of them counted would change from run to run.
 			k = strings.ToLower(strings.TrimSpace(k))
-			if len(v) != 1 {
+			if len(v) != 1 || named[k] {
 				return Profile{}, errors.New("repeated olcrtc option")
 			}
+			named[k] = true
 			if k != "video-bitrate" && k != "video-hw" {
 				options[k] = strings.TrimSpace(v[0])
 			}
 		}
-		// VP8 reads vp8-fps / vp8-batch; links also write fps / batch, the full name wins.
-		// The SEI channel has fps and batch of its own.
-		for _, pair := range [][2]string{{"vp8-fps", "fps"}, {"vp8-batch", "batch"}} {
-			if olcTransports[strings.ToLower(strings.TrimSpace(spec[:b]))] != "vp8channel" {
-				break
-			}
-			if _, ok := options[pair[0]]; !ok {
-				if v, ok := options[pair[1]]; ok {
-					options[pair[0]] = v
-				}
-			}
-			delete(options, pair[1])
+		if olcTransports[strings.ToLower(strings.TrimSpace(spec[:b]))] == "vp8channel" {
+			options = olcVP8Options(options)
 		}
 		cfg["options"] = options
 		spec = strings.TrimSpace(spec[:b])
@@ -201,8 +193,20 @@ func olcProfile(cfg map[string]any, label string) (Profile, error) {
 			return Profile{}, errors.New("olcrtc: bad dns")
 		}
 	}
-	if room == "" || !hex64.MatchString(key) {
+	if room == "" || strings.ContainsAny(room, "\r\n") || !hex64.MatchString(key) {
 		return Profile{}, errors.New("olcrtc link needs a room and a 64-hex key")
+	}
+	if !olcRoom(provider, room) {
+		return Profile{}, fmt.Errorf("olcrtc: %q is not a %s room", room, provider)
+	}
+	if options, ok := cfg["options"].(map[string]any); ok {
+		if transport == "vp8channel" {
+			options = olcVP8Options(options)
+			cfg["options"] = options
+		}
+		if err := olcOptions(options); err != nil {
+			return Profile{}, err
+		}
 	}
 	host := provider
 	if u, err := url.Parse(room); err == nil && u.Host != "" {
@@ -211,6 +215,83 @@ func olcProfile(cfg map[string]any, label string) (Profile, error) {
 	// Only VP8 and the DataChannel of WB Stream, SaluteJazz and Bitrix24 carry UDP (OlcRtc.tcpOnly).
 	tcpOnly := transport != "vp8channel" && !(transport == "datachannel" && (provider == "wbstream" || provider == "salutejazz" || provider == "bitrix24"))
 	return Profile{Name: firstNonEmpty(label, "olcRTC "+host), Type: "olcrtc", Carrier: cfg, Native: true, TCPOnly: tcpOnly}, nil
+}
+
+var olcBitrixRoom = regexp.MustCompile(`(?i)^(https://)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.bitrix24\.(ru|by|kz|com|de|eu|es|fr|it|pl|uk|in|com\.br|com\.tr)/(video/)?[a-z0-9]{4,32}/?([?#].*)?$`)
+
+// olcRoom checks a room as OlcRtc.valid does: Jitsi's is an https address with a room in it, Bitrix24's
+// <portal>/<conference> or the whole conference link.
+func olcRoom(provider, room string) bool {
+	switch provider {
+	case "jitsi":
+		if !strings.Contains(room, "://") {
+			room = "https://" + room
+		}
+		u, err := url.Parse(room)
+		return err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != "" && len(u.Path) >= 2 && u.User == nil
+	case "bitrix24":
+		return olcBitrixRoom.MatchString(strings.TrimSpace(room))
+	}
+	return true
+}
+
+// olcVP8Options: VP8 reads vp8-fps and vp8-batch, links and older profiles also write fps and batch. The full name
+// wins, a value that is not a number falls back to the other one or the default, the rest is clamped (OlcRtc.vp8Options).
+func olcVP8Options(in map[string]any) map[string]any {
+	out := copyMap(in)
+	for _, o := range []struct {
+		full, short string
+		most        int
+	}{{"vp8-fps", "fps", 120}, {"vp8-batch", "batch", 64}} {
+		n, err := strconv.ParseInt(olcNumber(out[o.full]), 10, 32)
+		if err != nil {
+			n, err = strconv.ParseInt(olcNumber(out[o.short]), 10, 32)
+		}
+		delete(out, o.full)
+		delete(out, o.short)
+		if err == nil {
+			out[o.full] = strconv.Itoa(min(max(int(n), 1), o.most))
+		}
+	}
+	return out
+}
+
+func olcNumber(v any) string {
+	if v == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(v))
+}
+
+var olcLimits = map[string][2]int{"vp8-fps": {1, 120}, "vp8-batch": {1, 64}, "fps": {1, 120}, "batch": {1, 64}, "frag": {1, 65535},
+	"ack-ms": {1, 60000}, "video-w": {1, 4096}, "video-h": {1, 4096}, "video-fps": {1, 120}, "video-qr-size": {0, 65535},
+	"video-tile-module": {1, 270}, "video-tile-rs": {0, 200}}
+
+// olcOptions refuses what the bridge would stop on, with the option's name.
+func olcOptions(options map[string]any) error {
+	for k, v := range options {
+		text, ok := olcNumber(v), false
+		switch k {
+		case "video-codec":
+			ok = text == "qrcode" || text == "tile"
+		case "video-qr-recovery":
+			ok = text == "low" || text == "medium" || text == "high" || text == "highest"
+		default:
+			limits, known := olcLimits[k]
+			n, err := strconv.Atoi(text)
+			ok = known && err == nil && n >= limits[0] && n <= limits[1]
+		}
+		if !ok {
+			return fmt.Errorf("olcrtc: bad option %s=%s", k, text)
+		}
+	}
+	// A tile stream is 1080 x 1080.
+	for _, k := range []string{"video-w", "video-h"} {
+		if v := olcNumber(options[k]); options["video-codec"] == "tile" && v != "" && v != "1080" {
+			return fmt.Errorf("olcrtc: %s=%s, a tile stream is 1080 x 1080", k, v)
+		}
+	}
+	return nil
 }
 
 func unescape(s string) string {

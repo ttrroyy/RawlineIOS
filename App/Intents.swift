@@ -33,6 +33,7 @@ private func connectSelected(_ vpn: VPNController) async -> IntentDialog {
 @MainActor
 private func stop(_ vpn: VPNController) async {
     vpn.disconnect()
+    await vpn.stopped()
     for _ in 0..<30 where vpn.isActive { try? await Task.sleep(nanoseconds: 100_000_000) }
 }
 

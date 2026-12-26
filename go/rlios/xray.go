@@ -141,11 +141,7 @@ func xrayECH(raw string) string {
 	case strings.Contains(v, "."):
 		return v + "+" + resolver
 	}
-	config, ok := decodeBase64(v)
-	if !ok {
-		return ""
-	}
-	return base64.StdEncoding.EncodeToString([]byte(config))
+	return echConfigBody(v)
 }
 
 func xrayStreamSettings(q url.Values, server string) (map[string]any, error) {
