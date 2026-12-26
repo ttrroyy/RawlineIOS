@@ -1387,6 +1387,9 @@ func parseJSON(text string) ([]Profile, error) {
 		if p, ok := ownProfile(obj); ok {
 			profiles = append(profiles, p)
 			continue
+		} else if _, own := obj["supported"].(bool); own && (obj["outbound"] != nil || obj["xray"] != nil || obj["carrier"] != nil || obj["members"] != nil) {
+			unread = errors.New("the profile holds something other than a server")
+			continue // its name and type alone would pass for a server
 		}
 		typ, _ := obj["type"].(string)
 		if typ == "olcrtc" {
