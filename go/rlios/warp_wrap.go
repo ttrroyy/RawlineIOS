@@ -77,8 +77,11 @@ func (s *proxySet) noteWarps(p Profile, tag string) {
 	}
 	if p.Type == "urltest" {
 		for i, m := range p.Members {
-			if s.withoutWarp == "" || !warpKeys(m)[s.withoutWarp] { // addURLTest left those out
-				s.noteWarps(m, tag+"-"+strconv.Itoa(i))
+			if s.withoutWarp != "" && warpKeys(m)[s.withoutWarp] {
+				continue // addURLTest left it out
+			}
+			if rest, _ := pastRunningWarp(s.running, m); rest != nil {
+				s.noteWarps(*rest, tag+"-"+strconv.Itoa(i))
 			}
 		}
 		return
@@ -97,23 +100,32 @@ func (s *proxySet) noteWarps(p Profile, tag string) {
 	}
 }
 
-// warpToSkip is the WARP of an auto-select group that runs already, for the group to do without; "" when there is none
-// or nothing would be left.
-func (s *proxySet) warpToSkip(p Profile) string {
-	if p.Type != "urltest" {
-		return ""
+// pastRunningWarp looks for a WARP that runs already, by the tags of those that do: one identity cannot hold two
+// sessions. via is the tag of the last one the server's traffic goes through, "" when there is none, and rest what the
+// chain has after it, nil for nothing. A group is looked at member by member (addURLTest).
+func pastRunningWarp(running map[string]string, p Profile) (rest *Profile, via string) {
+	if p.Type == "urltest" || len(running) == 0 {
+		return &p, ""
 	}
-	for key := range warpKeys(p) {
-		if s.warps[key] == "" {
+	if tag := running[exitWarpKey(p)]; tag != "" {
+		return nil, tag
+	}
+	if p.Type != "chain" {
+		return &p, ""
+	}
+	for i := len(p.Members) - 2; i >= 0; i-- {
+		tag := running[exitWarpKey(p.Members[i])]
+		if tag == "" {
 			continue
 		}
-		for _, m := range p.Members {
-			if !warpKeys(m)[key] {
-				return key
-			}
+		if i == len(p.Members)-2 {
+			last := p.Members[i+1]
+			return &last, tag
 		}
+		p.Members = p.Members[i+1:]
+		return &p, tag
 	}
-	return ""
+	return &p, ""
 }
 
 // addMain puts the selected server in the set, behind WARP when the settings say so; the result is the tag of the

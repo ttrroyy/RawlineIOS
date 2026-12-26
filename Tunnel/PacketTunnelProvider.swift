@@ -33,6 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 try self.start()
                 completionHandler(nil)
             } catch {
+                self.abandonStart()
                 self.log.write("start failed: \(error.localizedDescription)")
                 self.log.sessionEnded()
                 // iOS shows the app only its own general text for it: the reason goes over in a file.
@@ -40,6 +41,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(error)
             }
         }
+    }
+
+    /// The core has closed what it opened: nothing may go on reporting networks to it or answer the app for it.
+    private func abandonStart() {
+        state.lock()
+        let monitor = pathMonitor
+        currentTunnel = nil
+        pathMonitor = nil
+        state.unlock()
+        monitor?.cancel()
     }
 
     private func start() throws {
@@ -203,8 +214,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startPathMonitor() {
         let monitor = NWPathMonitor()
+        var fresh = true
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self, let tunnel = self.tunnel else { return }
+            if fresh { // a start that failed in this process told another core
+                fresh = false
+                self.lastPathIdentity = nil
+                self.lastPathFamilies = (v4: false, v6: false)
+            }
             // NWPathMonitor fires for flag flips too (DNS, IPv6, expensive) and repeats itself on one
             // transition; each call resets every connection in the core. Only a real change counts: the
             // interface or its gateway, or the network coming back after a loss (vk-turn-proxy-ios's

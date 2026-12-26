@@ -177,7 +177,7 @@ func TestOpenVPNMoreDirectives(t *testing.T) {
 	}
 }
 
-// A rule to an auto-select group with the WARP that runs already goes on without that server.
+// A rule to an auto-select group with the WARP that runs already takes that server by the path that is up.
 func TestRuleGroupWithWarpInUse(t *testing.T) {
 	warp := Profile{Name: "w", Type: "masque", Supported: true, Endpoint: true, Outbound: map[string]any{"type": "masque", "private_key": "a"}}
 	server := parseOne(t, "trojan://pw@main.example.com:443?security=tls&sni=main.example.com#main")

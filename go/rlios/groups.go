@@ -18,6 +18,8 @@ type proxySet struct {
 	warps map[string]string
 	// withoutWarp is the identity an auto selector leaves out: the WARP it runs behind.
 	withoutWarp string
+	// running are the WARPs of another set that this one joins: its groups take their tags (warp_wrap.go).
+	running map[string]string
 }
 
 // add puts profile p in the set under tag. detour, when set, is the tag p dials through.
@@ -107,6 +109,9 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		out["tls"] = tls
 	} else if ok && out["type"] != "openvpn-client" && out["type"] != "openconnect" {
 		out["tls"] = completeReality(tls)
+	}
+	if out["type"] == "openconnect" {
+		withoutWrappers(out) // a profile in this app's own form comes past fromStored
 	}
 	if out["type"] == "wireguard" {
 		amneziaTexts(out)
@@ -236,8 +241,17 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		if s.withoutWarp != "" && warpKeys(m)[s.withoutWarp] {
 			continue // addMain: the WARP around this group; the others keep their numbers
 		}
-		t := tag + "-" + strconv.Itoa(i)
-		if err := s.add(m, t, detour); err != nil {
+		t, through := tag+"-"+strconv.Itoa(i), detour
+		if rest, via := pastRunningWarp(s.running, m); via != "" {
+			if rest == nil {
+				if !slices.Contains(tags, via) {
+					tags = append(tags, via)
+				}
+				continue
+			}
+			m, through = *rest, via
+		}
+		if err := s.add(m, t, through); err != nil {
 			return err
 		}
 		tags = append(tags, t)

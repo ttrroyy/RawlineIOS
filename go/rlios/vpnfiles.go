@@ -221,12 +221,16 @@ func parseOvpn(text string) (Profile, error) {
 			direction = firstNonEmpty(ovpnKeyDirection(value), direction)
 		case "pkcs12":
 			return Profile{}, errOvpnPKCS12
-		case "tls-auth", "tls-crypt", "tls-crypt-v2", "ca", "cert", "key", "secret", "crl-verify":
+		case "tls-auth", "tls-crypt", "tls-crypt-v2", "ca", "cert", "key", "secret":
 			if value != "" && value != "[inline]" {
 				return Profile{}, fmt.Errorf("%s points to a file (%s): inline it as <%s>…</%s>", key, value, key, key)
 			}
 			if (key == "tls-auth" || key == "secret") && len(a) > 2 {
 				direction = firstNonEmpty(ovpnKeyDirection(a[2]), direction)
+			}
+		case "crl-verify":
+			if value != "[inline]" { // the block itself says so
+				more.note("crl-verify is not supported")
 			}
 		case "remote-cert-tls":
 			tls["remote_certificate_tls"] = value

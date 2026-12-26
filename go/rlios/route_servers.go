@@ -3,6 +3,7 @@ package rlios
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 )
 
@@ -38,9 +39,15 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 			return nil, fmt.Errorf("правило «%s»: его сервер удалён. Выберите другой в профиле маршрутизации", r.Name)
 		}
 		// A WARP that runs already, for everything or for a rule before: one identity cannot hold two sessions.
-		if tag := s.warps[exitWarpKey(server.Profile)]; tag != "" {
-			tags[r.Server], r.outbound = tag, tag
-			continue
+		// What comes after it in a chain dials through it as it runs.
+		rest, via := pastRunningWarp(s.warps, server.Profile)
+		if via != "" {
+			if rest == nil {
+				tags[r.Server], r.outbound = via, via
+				continue
+			}
+			rest.Name = server.Profile.Name
+			server.Profile = *rest
 		}
 		name := firstNonEmpty(server.Profile.Name, server.Profile.Type)
 		for _, other := range running {
@@ -50,9 +57,9 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 			}
 		}
 		// In a set of its own first, so its transports get this server's accounts and not the main one's.
-		one := proxySet{withoutWarp: s.warpToSkip(server.Profile)}
+		one := proxySet{running: maps.Clone(s.warps)}
 		tag := RouteServerTag(len(names))
-		if err := one.add(server.Profile, tag, ""); err != nil {
+		if err := one.add(server.Profile, tag, via); err != nil {
 			return nil, fmt.Errorf("правило «%s»: %w", r.Name, err)
 		}
 		own := settings
@@ -68,9 +75,9 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		s.xrayOut = append(s.xrayOut, one.xrayOut...)
 		s.xrayRules = append(s.xrayRules, one.xrayRules...)
 		s.carriers = append(s.carriers, one.carriers...)
-		s.withoutWarp = one.withoutWarp
+		s.running = one.running
 		s.noteWarps(server.Profile, tag)
-		s.withoutWarp = ""
+		s.running = nil
 		tags[r.Server], r.outbound = tag, tag
 		running = append(running, server.Profile)
 		names = append(names, name)

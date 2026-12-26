@@ -172,12 +172,11 @@ final class RouteImports: ObservableObject {
 
     private nonisolated static func download(_ address: String) async throws -> String {
         guard let url = URL(string: address), url.scheme?.lowercased() == "https" else { throw URLError(.unsupportedURL) }
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 20))
+        let (data, response) = try await LimitedLoad.data(for: URLRequest(url: url, timeoutInterval: 20), limit: 2 << 20)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
             throw NSError(domain: "Rawline", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
         }
-        guard data.count <= 2 << 20 else { throw URLError(.dataLengthExceedsMaximum) }
         return String(decoding: data, as: UTF8.self)
     }
 

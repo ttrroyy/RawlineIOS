@@ -70,6 +70,7 @@ func fromStored(in map[string]any) (map[string]any, error) {
 			delete(out, k)
 		}
 		if out["type"] == "openconnect" {
+			withoutWrappers(out)
 			storedOpenConnect(out)
 			break
 		}
@@ -276,6 +277,21 @@ func amneziaTexts(out map[string]any) {
 		}
 	}
 	out["amnezia_wg"] = awg
+}
+
+// withoutWrappers drops the programs an OpenConnect server would have the core start while it signs in: they are of the
+// computer the profile came from, and iOS starts none.
+func withoutWrappers(out map[string]any) {
+	for _, k := range []string{"csd", "hip", "tncc"} {
+		if check, ok := out[k].(map[string]any); ok && check["wrapper_path"] != nil {
+			check = copyMap(check)
+			if delete(check, "wrapper_path"); len(check) == 0 {
+				delete(out, k)
+			} else {
+				out[k] = check
+			}
+		}
+	}
 }
 
 // storedOpenConnect joins the address, stored in parts, into the URL the core takes.

@@ -436,13 +436,12 @@ final class ProfileStore: ObservableObject {
             }
         }
         if insecure, url.scheme?.lowercased() == "https" { return try await fetchUnverified(request, url) }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await LimitedLoad.data(for: request, limit: 64 << 20)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
             throw NSError(domain: "Rawline", code: http.statusCode,
                           userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
         }
-        guard data.count <= 64 << 20 else { throw URLError(.dataLengthExceedsMaximum) }
         var headers: [String: String] = [:]
         for (key, value) in http.allHeaderFields {
             if let key = key as? String { headers[key] = "\(value)" }

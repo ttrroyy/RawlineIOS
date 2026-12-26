@@ -32,7 +32,9 @@ final class AutoSelectModel: ObservableObject {
         do {
             let (data, _) = try await URLSession.shared.data(for: CoreAPI.request("/proxies", secret: secret))
             guard let proxies = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["proxies"] as? [String: [String: Any]],
-                  let found = proxies.first(where: { ["urltest", "auto selector"].contains(($0.value["type"] as? String)?.lowercased() ?? "") }) else {
+                  case let groups = proxies.filter({ ["urltest", "auto selector"].contains(($0.value["type"] as? String)?.lowercased() ?? "") }),
+                  // The selected server's own group: a routing rule may run one, too.
+                  let found = groups.first(where: { ["proxy", "proxy-server"].contains($0.key) }) ?? groups.first else {
                 error = String(localized: "Группа автовыбора не запущена")
                 return
             }
