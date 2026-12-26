@@ -22,6 +22,16 @@ final class MobileHomeLayout: ObservableObject {
     static let shared = MobileHomeLayout()
     private let store = UserDefaults.standard
 
+    /// Once, on the first start of the version where everything but the top bar scrolls with the list by default:
+    /// everybody moves to that arrangement. Where the parts stand, their sizes and what is hidden stay, and from
+    /// then on the person's own choice is kept.
+    private init() {
+        guard !store.bool(forKey: "qmobileScrollTogether") else { return }
+        store.removeObject(forKey: "qmobileScrollParts2")
+        store.removeObject(forKey: "qmobileGroupHeaderJoined")
+        store.set(true, forKey: "qmobileScrollTogether")
+    }
+
     private func bool(_ key: String) -> Bool { store.bool(forKey: key) }
     private func set(_ key: String, _ value: Bool) { objectWillChange.send(); store.set(value, forKey: key) }
 
@@ -47,10 +57,18 @@ final class MobileHomeLayout: ObservableObject {
         set { objectWillChange.send(); store.set(Self.quickTiles.filter(newValue.contains).joined(separator: ","), forKey: "qmobileHiddenTiles") }
     }
 
-    /// The parts above the list that scroll away with it (upright); the rest stay on the screen.
+    /// Nothing chosen yet: all but the top bar. The bar joins only when it stands between the control and the list,
+    /// where staying on the screen would lift it over them.
+    private var defaultScrollParts: Set<String> {
+        tilesNearList && !tilesBottom && !controlBottom ? ["tiles", "chip", "control"] : ["chip", "control"]
+    }
+
+    /// The parts above the list that scroll away with it (upright); the rest stay on the screen. An empty string
+    /// is a choice too: every part taken apart from the list.
     var scrollParts: Set<String> {
         get {
-            let stored = Set((store.string(forKey: "qmobileScrollParts2") ?? "").split(separator: ",").map(String.init))
+            let stored = store.string(forKey: "qmobileScrollParts2")
+                .map { Set($0.split(separator: ",").map(String.init)) } ?? defaultScrollParts
             // Joined parts lie together right above the list: the subscription between a joined control and the list
             // scrolls too, and one above a control that stays on the screen does not.
             var joined = stored
@@ -64,7 +82,7 @@ final class MobileHomeLayout: ObservableObject {
     }
 
     func groupHeaderJoined(wide: Bool) -> Bool {
-        (store.object(forKey: "qmobileGroupHeaderJoined") as? Bool) ?? (!wide && !scrollParts.isEmpty)
+        (store.object(forKey: "qmobileGroupHeaderJoined") as? Bool) ?? !wide
     }
 
     func setGroupHeaderJoined(_ joined: Bool) { objectWillChange.send(); store.set(joined, forKey: "qmobileGroupHeaderJoined") }
@@ -518,7 +536,8 @@ struct LayoutMiniature: View {
                     layout.tilesNearList = near
                     if !wide, !bottom {
                         var joined = layout.scrollParts
-                        if joined.contains("control") { joined.insert("tiles") } else { joined.remove("tiles") }
+                        // Back at the top edge the bar stays on the screen again.
+                        if near, joined.contains("control") { joined.insert("tiles") } else { joined.remove("tiles") }
                         layout.scrollParts = joined
                     }
                 }
