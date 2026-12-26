@@ -42,12 +42,6 @@ type NetworkSettings struct {
 	HTTPProxy    *HTTPProxy `json:"http_proxy,omitempty"`
 }
 
-type Prefix struct {
-	Address string `json:"address"`
-	Prefix  int32  `json:"prefix"`
-	Mask    string `json:"mask,omitempty"`
-}
-
 type HTTPProxy struct {
 	Server string   `json:"server"`
 	Port   int32    `json:"port"`
@@ -688,6 +682,10 @@ func (p *platform) OpenTun(options mobile.TunOptions) (int32, error) {
 		for servers.HasNext() {
 			settings.DNSServers = append(settings.DNSServers, servers.Next())
 		}
+	}
+	if options.GetAutoRoute() {
+		settings.IPv4Included = withDNSRoutes(settings.IPv4Included, settings.DNSServers, false)
+		settings.IPv6Included = withDNSRoutes(settings.IPv6Included, settings.DNSServers, true)
 	}
 	if options.IsHTTPProxyEnabled() {
 		settings.HTTPProxy = &HTTPProxy{

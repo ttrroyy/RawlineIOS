@@ -210,3 +210,20 @@ func TestXrayOutboundsAlone(t *testing.T) {
 		t.Error("not read as S3 Bypass:", err)
 	}
 }
+
+func TestDNSRoutesOfNarrowTunnel(t *testing.T) {
+	servers := []string{"172.19.0.2", "fdfe::2"}
+	narrow := []Prefix{{Address: "203.0.113.0", Prefix: 24}}
+	if got := withDNSRoutes(narrow, servers, false); len(got) != 2 || got[1] != (Prefix{Address: "172.19.0.2", Prefix: 32, Mask: "255.255.255.255"}) {
+		t.Error(got)
+	}
+	if got := withDNSRoutes([]Prefix{{Address: "2001:db8::", Prefix: 32}}, servers, true); len(got) != 2 || got[1].Address != "fdfe::2" || got[1].Prefix != 128 {
+		t.Error(got)
+	}
+	if got := withDNSRoutes([]Prefix{{Address: "0.0.0.0", Prefix: 0}}, servers, false); len(got) != 1 {
+		t.Error(got)
+	}
+	if got := withDNSRoutes(nil, servers, true); len(got) != 0 {
+		t.Error(got)
+	}
+}
