@@ -1,6 +1,6 @@
 name: Release after a green tag build
 run-name: Retry ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.id }}
-# A failed tag build runs its failed jobs again, three attempts in all. After a green one: the signed build is waited for,
+# A failed tag build runs its failed jobs again, ten attempts in all: GitHub is often short of Macs. After a green one: the signed build is waited for,
 # the release is published with release-notes/<tag>.txt, and TestFlight gets it.
 on:
   workflow_run:
@@ -13,7 +13,7 @@ jobs:
   retry:
     if: >-
       contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion) &&
-      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.run_attempt < 10 &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')
     runs-on: ubuntu-latest
@@ -24,7 +24,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          sleep 60
+          sleep 240
           gh run rerun "$RUN_ID" --failed
 
   publish:
