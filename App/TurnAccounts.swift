@@ -149,15 +149,26 @@ struct TurnAccountSection: View {
 
     var body: some View {
         Section {
-            source
-            if let bound, bound != chosen {
-                Text("Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».").font(.footnote).foregroundStyle(.secondary)
+            // One row of the form, not one for each part: the buttons unfold inside the source's own block.
+            VStack(alignment: .leading, spacing: 0) {
+                source
+                if let bound, bound != chosen {
+                    Text("Аккаунт привязан. Чтобы работать через него, выберите его в «Источнике TURN».").font(.footnote).foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
+                }
+                if unfolded {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Rectangle().fill(palette.muted.opacity(0.25)).frame(height: 0.5).padding(.vertical, 4)
+                        if let signedIn { button(String(localized: "Войти заново"), symbol: "arrow.clockwise") { signingIn = signedIn } }
+                        button(String(localized: "Привязать аккаунт VK"), detail: TurnService.first.detail, symbol: TurnService.first.symbol) { ask(.first) }
+                        button(String(localized: "Привязать аккаунт MAX"), detail: TurnService.second.detail, symbol: TurnService.second.symbol) { ask(.second) }
+                    }
+                    .transition(.opacity)
+                }
             }
-            if unfolded {
-                if let signedIn { button(String(localized: "Войти заново"), symbol: "arrow.clockwise") { signingIn = signedIn } }
-                button(String(localized: "Привязать аккаунт VK"), detail: TurnService.first.detail, symbol: TurnService.first.symbol) { ask(.first) }
-                button(String(localized: "Привязать аккаунт MAX"), detail: TurnService.second.detail, symbol: TurnService.second.symbol) { ask(.second) }
-            }
+            .clipped()
+            // Each button takes its own taps, not the whole row's.
+            .buttonStyle(.plain)
         } footer: {
             Text("Через какой сервис идёт этот сервер. Выбор действует сразу и со следующего подключения. Привязка аккаунта источник не меняет. Привязанный аккаунт доступен всем серверам и остаётся в лаборатории аккаунтов, даже если удалить сервер.")
         }
@@ -183,7 +194,7 @@ struct TurnAccountSection: View {
                 }
             }
             .sheet(isPresented: $choosing) { TurnChoiceSheet(profile: profile) { tick += 1 }.mobileThemed() }
-            Button { withAnimation(.easeInOut(duration: 0.2)) { unfolded.toggle() } } label: {
+            Button { withAnimation(.easeInOut(duration: 0.18)) { unfolded.toggle() } } label: {
                 Image(systemName: "chevron.down").font(.system(size: 14, weight: .medium)).foregroundStyle(palette.muted)
                     .rotationEffect(.degrees(unfolded ? 180 : 0))
                     .frame(width: 44, height: 44)
@@ -195,8 +206,6 @@ struct TurnAccountSection: View {
                 TurnSignInView(signIn: signIn) { bound = $0; tick += 1 }.mobileThemed()
             }
         }
-        // Each of the two takes its own taps, not the whole row's.
-        .buttonStyle(.plain)
         .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
@@ -225,11 +234,9 @@ struct TurnAccountSection: View {
                     if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary) }
                 }
             } icon: { Image(systemName: symbol) }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .padding(.leading, 12)
     }
 
     /// Read anew after every choice (tick) and every change of the accounts (events).
