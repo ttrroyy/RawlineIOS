@@ -1,0 +1,116 @@
+name: Release after a green tag build
+run-name: Retry ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.id }}
+# A failed tag build runs its failed jobs again, three attempts in all. After a green one: the signed build is waited for,
+# the release is published with release-notes/<tag>.txt, and TestFlight gets it.
+on:
+  workflow_run:
+    workflows: [iOS]
+    types: [completed]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  retry:
+    if: >-
+      contains(fromJSON('["failure", "timed_out"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          sleep 60
+          gh run rerun "$RUN_ID" --failed
+
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      GREEN_AT: ${{ github.event.workflow_run.run_started_at }}
+      SIGNING: strangerxxx/rawline-ios-release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag and its description
+        run: |
+          echo "$TAG" | grep -Eq '^v[0-9]+(\.[0-9]+){0,2}$'
+          test -s "release-notes/$TAG.txt"
+      - uses: actions/create-github-app-token@v3
+        id: sign-token
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: strangerxxx
+          repositories: rawline-ios-release
+      - name: Wait for the signed build
+        env:
+          READ_TOKEN: ${{ github.token }}
+          SIGN_TOKEN: ${{ steps.sign-token.outputs.token }}
+        run: |
+          set -uo pipefail
+          # The tag build asks for it in its last job; the signing repository signs one build at a time.
+          since=$GREEN_AT
+          for attempt in 1 2 3; do
+            result=
+            for _ in $(seq 40); do
+              sleep 60
+              result=$(GH_TOKEN=$READ_TOKEN gh run list -R "$SIGNING" --workflow release.yml -L 10 --json status,conclusion,createdAt \
+                --jq "[.[]|select(.createdAt >= \"$since\")][0]|select(.status==\"completed\")|.conclusion") || result=
+              [ -n "$result" ] && break
+            done
+            echo "Signing, attempt $attempt: ${result:-no answer}"
+            [ "$result" = success ] && exit 0
+            # Without an answer the build may still be on its way: a second one would only be refused.
+            [ -z "$result" ] || [ "$attempt" = 3 ] && exit 1
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            # A token lives for an hour; the first attempts fit in it.
+            GH_TOKEN=$SIGN_TOKEN gh workflow run release.yml -R "$SIGNING" -f tag="$TAG" -f run_id="$RUN_ID" || exit 1
+          done
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --prerelease \
+            --title "RawlineIOS ${TAG#v}" --notes-file "release-notes/$TAG.txt"
+      # A release made with the workflow's own token starts no other workflow, so promote.yml is not relied on.
+      - name: Let Apple process the build
+        run: sleep 1200
+      - uses: actions/create-github-app-token@v3
+        id: promote-token
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: strangerxxx
+          repositories: rawline-ios-release
+      - name: Offer it to the public testers
+        env:
+          READ_TOKEN: ${{ github.token }}
+          SIGN_TOKEN: ${{ steps.promote-token.outputs.token }}
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4; do
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            GH_TOKEN=$SIGN_TOKEN gh workflow run promote.yml -R "$SIGNING" -f tag="$TAG" || exit 1
+            result=
+            for _ in $(seq 10); do
+              sleep 30
+              result=$(GH_TOKEN=$READ_TOKEN gh run list -R "$SIGNING" --workflow promote.yml -L 5 --json status,conclusion,createdAt \
+                --jq "[.[]|select(.createdAt >= \"$since\")][0]|select(.status==\"completed\")|.conclusion") || result=
+              [ -n "$result" ] && break
+            done
+            echo "TestFlight, attempt $attempt: ${result:-no answer}"
+            [ "$result" = success ] && exit 0
+            [ "$attempt" = 4 ] || sleep 420
+          done
+          exit 1
