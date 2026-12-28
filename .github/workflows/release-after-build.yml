@@ -1,7 +1,8 @@
 name: Release after a green tag build
 run-name: Retry ${{ github.event.workflow_run.name }} ${{ github.event.workflow_run.id }}
 # A failed tag build runs its failed jobs again, ten attempts in all: GitHub is often short of Macs. After a green one: the signed build is waited for,
-# the release is published with release-notes/<tag>.txt, and TestFlight gets it.
+# the release is published with release-notes/<tag>.txt, and TestFlight takes that plain text from it as What to Test.
+# Only then GitHub's page gets release-notes/<tag>.md, in the style of the other Rawline releases.
 on:
   workflow_run:
     workflows: [iOS]
@@ -45,6 +46,9 @@ jobs:
         run: |
           echo "$TAG" | grep -Eq '^v[0-9]+(\.[0-9]+){0,2}$'
           test -s "release-notes/$TAG.txt"
+          test -s "release-notes/$TAG.md"
+          # Public texts name no calling services.
+          ! grep -nwiE 'vk|max|вк|макс|вконтакте' "release-notes/$TAG.txt" "release-notes/$TAG.md"
       - uses: actions/create-github-app-token@v3
         id: sign-token
         with:
@@ -114,3 +118,9 @@ jobs:
             [ "$attempt" = 4 ] || sleep 420
           done
           exit 1
+      # Not before TestFlight has its text: a promotion that failed reads this page again.
+      - name: Give the page its own description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" --notes-file "release-notes/$TAG.md"
