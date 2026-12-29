@@ -77,6 +77,31 @@ func TestXrayMainBalancerSkipsLoopbackInbound(t *testing.T) {
 	}
 }
 
+func TestXrayFallbackLoopbackChain(t *testing.T) {
+	server := func(tag, host string) string {
+		return `{"tag":"` + tag + `","protocol":"vless","settings":{"vnext":[{"address":"` + host + `","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"tcp"}}`
+	}
+	text := `{"remarks":"Finland","outbounds":[` +
+		server("c-main", "fi1.example") + `,` +
+		server("c-main-2", "fi2.example") + `,` +
+		server("c-mp", "fi3.example") + `,` +
+		`{"tag":"to-mp","protocol":"loopback","settings":{"inboundTag":"lb-mp"}}` +
+		`],"routing":{"balancers":[` +
+		`{"tag":"b-main","selector":["c-main"],"fallbackTag":"to-mp"},` +
+		`{"tag":"b-mp","selector":["c-mp"],"fallbackTag":"c-main"}` +
+		`],"rules":[` +
+		`{"type":"field","inboundTag":["lb-mp"],"balancerTag":"b-mp"},` +
+		`{"type":"field","network":"tcp,udp","balancerTag":"b-main"}` +
+		`]}}`
+	profiles, err := parseJSON(text)
+	if err != nil || len(profiles) != 1 {
+		t.Fatalf("got %v, %+v", err, profiles)
+	}
+	if profiles[0].Type != "urltest" || profiles[0].Name != "Finland" || len(profiles[0].Members) != 3 {
+		t.Fatalf("expected 3 Finland members across fallback tiers, got %+v", profiles[0])
+	}
+}
+
 // Xray reads the multiplexer from the protocol's own settings and ignores the outbound's "mux".
 func TestXrayMuxMoves(t *testing.T) {
 	out := func(mux any) map[string]any {

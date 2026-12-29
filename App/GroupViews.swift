@@ -27,7 +27,7 @@ struct GroupBuilderView: View {
     @State private var stallCheck = false
 
     private var candidates: [StoredProfile] {
-        store.db.profiles.filter { $0.supported && !$0.isGroup }
+        store.db.profiles.filter { $0.supported && !$0.isGroup && $0.type != "fullconfig" }
     }
 
     var body: some View {

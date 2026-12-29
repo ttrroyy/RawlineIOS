@@ -704,7 +704,7 @@ struct MobileHomeView: View {
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == chosen, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
-                              warp: WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp)) {
+                              warp: profile.type != "fullconfig" && (WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp))) {
                         editing = EditorTarget(profile: profile)
                     }
                     .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }

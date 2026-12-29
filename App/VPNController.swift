@@ -280,19 +280,22 @@ final class VPNController: ObservableObject {
         do {
             var settings = settings
             if settings.dashboard, let path = Dashboard.install() { settings.dashboardPath = path }
-            if settings.warpAll, GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) == nil {
+            let isFullConfig = profile.type == "fullconfig"
+            if !isFullConfig, settings.warpAll, GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) == nil {
                 throw NSError(domain: "Rawline", code: 3, userInfo: [NSLocalizedDescriptionKey:
                     String(localized: "WARP для всего трафика включён, но профиль WARP не выбран или удалён: выберите его в настройках Cloudflare WARP")])
             }
             settings.bundledRuleSets = await Task.detached { BundledRuleSets.install() }.value
             var settingsJSON = settings.json
-            settingsJSON = Self.routedSettings(settingsJSON, profile: profile)
+            if !isFullConfig {
+                settingsJSON = Self.routedSettings(settingsJSON, profile: profile)
+            }
             let (profileJSON, accounts) = try await Self.withAccounts(profile)
             var routed: [StoredProfile] = []
             if var dict = (try? JSONSerialization.jsonObject(with: Data(settingsJSON.utf8))) as? [String: Any] {
                 dict.merge(accounts) { $1 }
                 // Each server a rule goes through runs on its own accounts.
-                if var servers = dict["route_servers"] as? [String: [String: Any]] {
+                if !isFullConfig, var servers = dict["route_servers"] as? [String: [String: Any]] {
                     let known = ProfileDatabase.load().profiles
                     for id in servers.keys {
                         guard let server = known.first(where: { $0.id.uuidString == id }) else { continue }
@@ -303,7 +306,7 @@ final class VPNController: ObservableObject {
                     dict["route_servers"] = servers
                 }
                 // Its session is the tunnel's too: the tests leave it alone.
-                if settings.warpAll, let warp = GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) { routed.append(warp) }
+                if !isFullConfig, settings.warpAll, let warp = GlobalWarp.profile(settings.warpProfile, in: ProfileStore.shared.db.profiles) { routed.append(warp) }
                 settingsJSON = String(decoding: try JSONSerialization.data(withJSONObject: dict), as: UTF8.self)
             }
             // Building and checking the config is the core's work (tens of milliseconds, more for Xray): off the

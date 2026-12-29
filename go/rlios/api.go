@@ -80,7 +80,7 @@ func ProfileFromEditor(name, editedJSON string) (string, error) {
 	if err := json.Unmarshal([]byte(editedJSON), &probe); err != nil {
 		return "", errors.New("JSON: " + err.Error())
 	}
-	if isFullConfig(probe) {
+	if isFullConfig(probe) && !looksLikeXrayConfig(probe) {
 		p := Profile{Name: firstNonEmpty(name, "Полный конфиг"), Type: typeFullConfig, Config: probe, Supported: true,
 			Note: "sing-box"}
 		b, err := json.Marshal(p)

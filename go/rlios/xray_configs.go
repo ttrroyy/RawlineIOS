@@ -119,6 +119,79 @@ func mainBalancer(cfg map[string]any) map[string]any {
 	return nil
 }
 
+// looksLikeXrayConfig reports whether obj is an Xray config (outbounds with "protocol" and no sing-box "type").
+func looksLikeXrayConfig(obj map[string]any) bool {
+	list, _ := obj["outbounds"].([]any)
+	for _, item := range list {
+		out, _ := item.(map[string]any)
+		if out != nil && str(out["protocol"]) != "" && out["type"] == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// fallbackBalancerChain follows balancer["fallbackTag"] -> loopback outbound (settings.inboundTag) -> routing rule -> next balancer,
+// returning all selector prefixes across the primary and fallback tiers without duplicates (e.g. Darkbit LTE/auto configs).
+func fallbackBalancerSelectors(cfg map[string]any, first map[string]any) []string {
+	routing, _ := cfg["routing"].(map[string]any)
+	list, _ := routing["balancers"].([]any)
+	rules, _ := routing["rules"].([]any)
+	balancersByTag := map[string]map[string]any{}
+	for _, item := range list {
+		if b, _ := item.(map[string]any); str(b["tag"]) != "" {
+			balancersByTag[str(b["tag"])] = b
+		}
+	}
+	loopbackInbound := map[string]string{}
+	if outs, ok := cfg["outbounds"].([]any); ok {
+		for _, item := range outs {
+			out, _ := item.(map[string]any)
+			if strings.EqualFold(str(out["protocol"]), "loopback") && str(out["tag"]) != "" {
+				if settings, ok := out["settings"].(map[string]any); ok {
+					if inTag := str(settings["inboundTag"]); inTag != "" {
+						loopbackInbound[str(out["tag"])] = inTag
+					}
+				}
+			}
+		}
+	}
+	var selectors []string
+	seen := map[string]bool{}
+	for cur := first; cur != nil; {
+		tag := str(cur["tag"])
+		if seen[tag] {
+			break
+		}
+		seen[tag] = true
+		for _, s := range balancerSelectors(cur) {
+			if !slices.Contains(selectors, s) {
+				selectors = append(selectors, s)
+			}
+		}
+		fb := str(cur["fallbackTag"])
+		inTag := loopbackInbound[fb]
+		if inTag == "" {
+			break
+		}
+		var next map[string]any
+		for _, item := range rules {
+			rule, _ := item.(map[string]any)
+			if rule == nil {
+				continue
+			}
+			if slices.Contains(ruleInboundTags(rule), inTag) {
+				if bTag := str(rule["balancerTag"]); bTag != "" {
+					next = balancersByTag[bTag]
+					break
+				}
+			}
+		}
+		cur = next
+	}
+	return selectors
+}
+
 // balancerSelectors: a list of tag beginnings, or a single one as text.
 func balancerSelectors(balancer map[string]any) []string {
 	switch v := balancer["selector"].(type) {
@@ -268,7 +341,7 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 	if balancer == nil || splitBalancers.Load() {
 		return profiles, ok
 	}
-	selectors := balancerSelectors(balancer)
+	selectors := fallbackBalancerSelectors(cfg, balancer)
 	var members []Profile
 	for i, out := range shown {
 		tag := str(out["tag"])

@@ -87,6 +87,7 @@ func fullConfigRun(p Profile, settings Settings) (RunConfig, error) {
 		// IPv6 off: the tunnel takes IPv6 and refuses it, as the app's own config does.
 		// After the config's own hijack-dns rules, when it has any (the last of them): DNS to the
 		// tunnel's IPv6 address is still answered by each.
+		dns["strategy"] = "ipv4_only"
 		rules, _ := route["rules"].([]any)
 		at := 0
 		for i, r := range rules {

@@ -72,7 +72,7 @@ final class CompoundTest: ObservableObject {
             log.append(String(localized: "Тест задержки прошли \(working.count) из \(passed.count)"))
             // Stopped halfway, or nothing answered (no network): no verdict to delete by.
             if plan.removeUnavailable, whole, !Task.isCancelled, !working.isEmpty {
-                gone = Set(passed.filter { store.latency[$0.id] == -1 && $0.type != "urltest" && $0.local != true }.map(\.id))
+                gone = Set(passed.filter { store.latency[$0.id] == -1 && $0.type != "urltest" && $0.type != "fullconfig" && $0.local != true }.map(\.id))
             }
             passed = working.sorted { (store.latency[$0.id] ?? .max) < (store.latency[$1.id] ?? .max) }
             guard whole else { return }
