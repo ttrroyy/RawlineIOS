@@ -18,6 +18,64 @@ var splitBalancers atomic.Bool
 // SetSplitBalancers: configs with a balancer are imported as separate servers from now on.
 func SetSplitBalancers(on bool) { splitBalancers.Store(on) }
 
+// internalInbounds are inbounds that only carry internal traffic (loopback, dns, api, reverse bridges), never user
+// traffic from the tunnel. Rules restricted to these inbounds are skipped when locating the main balancer.
+func internalInbounds(cfg map[string]any) map[string]bool {
+	internal := map[string]bool{}
+	if dns, ok := cfg["dns"].(map[string]any); ok {
+		if t := str(dns["tag"]); t != "" {
+			internal[t] = true
+		}
+	}
+	if api, ok := cfg["api"].(map[string]any); ok {
+		if t := str(api["tag"]); t != "" {
+			internal[t] = true
+		}
+	}
+	if outs, ok := cfg["outbounds"].([]any); ok {
+		for _, item := range outs {
+			out, _ := item.(map[string]any)
+			if strings.EqualFold(str(out["protocol"]), "loopback") {
+				if settings, ok := out["settings"].(map[string]any); ok {
+					if t := str(settings["inboundTag"]); t != "" {
+						internal[t] = true
+					}
+				}
+			}
+		}
+	}
+	if rev, ok := cfg["reverse"].(map[string]any); ok {
+		if bridges, ok := rev["bridges"].([]any); ok {
+			for _, item := range bridges {
+				if b, ok := item.(map[string]any); ok {
+					if t := str(b["tag"]); t != "" {
+						internal[t] = true
+					}
+				}
+			}
+		}
+	}
+	return internal
+}
+
+func ruleInboundTags(rule map[string]any) []string {
+	switch v := rule["inboundTag"].(type) {
+	case string:
+		if v != "" {
+			return []string{v}
+		}
+	case []any:
+		var out []string
+		for _, item := range v {
+			if s, ok := item.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 // mainBalancer is the balancer everything goes to: that of the first rule without conditions (RawlineMobile's
 // XrayBalancers.pool). nil when a balancer serves only some sites, or a rule before it already takes everything:
 // such a config is its servers one by one.
@@ -25,6 +83,7 @@ func mainBalancer(cfg map[string]any) map[string]any {
 	routing, _ := cfg["routing"].(map[string]any)
 	list, _ := routing["balancers"].([]any)
 	rules, _ := routing["rules"].([]any)
+	internal := internalInbounds(cfg)
 	for _, item := range rules {
 		rule, _ := item.(map[string]any)
 		if rule == nil {
@@ -40,6 +99,11 @@ func mainBalancer(cfg map[string]any) map[string]any {
 		}
 		if !plain {
 			continue
+		}
+		if inTags := ruleInboundTags(rule); len(inTags) > 0 {
+			if !slices.ContainsFunc(inTags, func(t string) bool { return !internal[t] }) {
+				continue
+			}
 		}
 		if tag := str(rule["balancerTag"]); tag != "" {
 			for _, item := range list {
@@ -214,9 +278,18 @@ func xrayConfigProfiles(cfg map[string]any) (profiles []Profile, ok bool) {
 		}
 	}
 	name := firstNonEmpty(remarks, str(balancer["tag"]))
+	var fallbackUnsupported *Profile
+	if len(members) > 0 {
+		first := members[0]
+		fallbackUnsupported = &first
+	}
 	members = slices.DeleteFunc(members, func(p Profile) bool { return !p.Supported })
 	switch len(members) {
 	case 0:
+		if fallbackUnsupported != nil {
+			fallbackUnsupported.Name = name
+			return []Profile{*fallbackUnsupported}, ok
+		}
 		return profiles, ok
 	case 1:
 		members[0].Name = name

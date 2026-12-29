@@ -50,6 +50,33 @@ func TestXrayConfigList(t *testing.T) {
 	}
 }
 
+func TestXrayMainBalancerSkipsLoopbackInbound(t *testing.T) {
+	server := func(tag, host, extra string) string {
+		return `{"tag":"` + tag + `","protocol":"vless","settings":{"vnext":[{"address":"` + host + `","port":443,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"tcp"` + extra + `}}`
+	}
+	text := `{"remarks":"Latvia","outbounds":[` +
+		server("proxy", "lv1.example", `,"sockopt":{"dialerProxy":"to-best"}`) + `,` +
+		server("proxy-2", "lv2.example", "") + `,` +
+		server("proxy-3", "lv3.example", "") + `,` +
+		server("best", "de1.example", "") + `,` +
+		server("best-2", "de2.example", "") + `,` +
+		`{"tag":"to-best","protocol":"loopback","settings":{"inboundTag":"via-best"}}` +
+		`],"routing":{"balancers":[{"tag":"group","selector":["proxy"]},{"tag":"best","selector":["best"]}],"rules":[` +
+		`{"type":"field","inboundTag":["via-best"],"balancerTag":"best"},` +
+		`{"type":"field","network":"tcp,udp","balancerTag":"group"}` +
+		`]}}`
+	profiles, err := parseJSON(text)
+	if err != nil || len(profiles) != 1 {
+		t.Fatalf("got %v, %+v", err, profiles)
+	}
+	if profiles[0].Type != "urltest" || profiles[0].Name != "Latvia" || len(profiles[0].Members) != 2 {
+		t.Fatalf("expected 2 Latvia members, got %+v", profiles[0])
+	}
+	if profiles[0].Members[0].Name != "proxy-2" || profiles[0].Members[1].Name != "proxy-3" {
+		t.Fatalf("unexpected members: %+v", profiles[0].Members)
+	}
+}
+
 // Xray reads the multiplexer from the protocol's own settings and ignores the outbound's "mux".
 func TestXrayMuxMoves(t *testing.T) {
 	out := func(mux any) map[string]any {
