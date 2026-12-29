@@ -88,8 +88,8 @@ openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d8753
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
 soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
 dnstun https://github.com/net2share/vaydns.git ac32f18afc31b987ae401bed48bbed1932ae5562
-mdtt https://github.com/ttrroyy/MRTT.git 7cee745b6a270e4fdc814335a317ce960a13dcdb mdtt
-mrtt https://github.com/ttrroyy/MRTT.git 7cee745b6a270e4fdc814335a317ce960a13dcdb go_client
+mdtt https://github.com/ttrroyy/MRTT.git 6e6e0498add687374d9ac001213747ac2306db22 mdtt
+mrtt https://github.com/ttrroyy/MRTT.git 6e6e0498add687374d9ac001213747ac2306db22 go_client
 wdttplus https://github.com/Ivan4537/WDTT-Plus.git dac381251e803d94092a329af0674201649e2643 go_client
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's

@@ -1298,8 +1298,8 @@ func LossyPacketPipe(limit int) (*PacketPipe, *PacketPipe) {
         replace(carriers / name / "session.go", TURN_KEEPALIVE, "\tdefer askEvery(sessCtx, 10*time.Second, func() { tc.SendBindingRequest() })()\n")
         (carriers / name / "ask_every.go").write_text(ASK_EVERY % name, encoding="utf-8", newline="\n")
     for path, before, after, count in (
-            ("qwdtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
-            ("mrtt/bridge_socks.go", "io.Copy(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "io.Copy(c, upstream)", "relayCopy(c, upstream)", 1),
+            ("qwdtt/bridge_socks.go", "copyPooled(upstream, c)", "relayCopy(upstream, c)", 1), ("qwdtt/bridge_socks.go", "copyPooled(c, upstream)", "relayCopy(c, upstream)", 1),
+            ("mrtt/bridge_socks.go", "copyPooled(upstream, c)", "relayCopy(upstream, c)", 1), ("mrtt/bridge_socks.go", "copyPooled(c, upstream)", "relayCopy(c, upstream)", 1),
             ("wdttplus/socks5_server.go", "io.Copy(destination, source)", "relayCopy(destination, source)", 1),
             ("wdttplus/http_connect_server.go", "io.Copy(upstream, io.MultiReader", "relayCopy(upstream, io.MultiReader", 1),
             ("wdttplus/http_connect_server.go", "io.Copy(client, upstream)", "relayCopy(client, upstream)", 1),
