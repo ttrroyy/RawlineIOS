@@ -119,6 +119,9 @@ struct ProfileDatabase: Codable {
     var profiles: [StoredProfile] = []
     var subscriptions: [Subscription] = []
     var selected: UUID?
+    var defaultGroupHidden: Bool?
+
+    var isDefaultGroupHidden: Bool { defaultGroupHidden == true }
 
     /// The file exists but could not be read (the device not unlocked since boot): saving an empty list
     /// over it would wipe every server, so saves are refused until a load succeeds.

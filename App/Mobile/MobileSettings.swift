@@ -108,6 +108,8 @@ struct GeneralSettingsView: View {
 
 struct TunSettingsView: View {
     @EnvironmentObject private var store: ProfileStore
+    @State private var sharingQRLink: String?
+    @State private var copiedLink = false
 
     var body: some View {
         Form {
@@ -139,16 +141,60 @@ struct TunSettingsView: View {
                         LabeledContent(address.name, value: "\(address.ip):\(store.settings.lanPort)")
                             .textSelection(.enabled)
                     }
+                    Button {
+                        showLanShareQR()
+                    } label: {
+                        Label("Поделиться по QR-коду", systemImage: "qrcode")
+                    }
+                    .disabled(!(1024...65535).contains(store.settings.lanPort) || LocalAddresses.current().isEmpty)
                 }
             } header: {
                 Text("Раздача в локальную сеть")
             } footer: {
-                Text("SOCKS5 и HTTP на одном порту для других устройств в этой Wi-Fi или на точке доступа iPhone: укажите адрес ниже в настройках прокси устройства. Без логина и пароля прокси открыт всем в сети. Включается при следующем подключении.")
+                Text("SOCKS5 и HTTP на одном порту для других устройств в этой Wi-Fi или на точке доступа iPhone: укажите адрес ниже в настройках прокси устройства или отсканируйте QR-код в Rawline на другом устройстве. Без логина и пароля прокси открыт всем в сети. Включается при следующем подключении.")
             }.mobileRow()
         }
         .mobileForm()
         .navigationTitle("Настройки TUN и прокси")
         .onChange(of: store.settings) { _ in store.saveSettings() }
+        .sheet(isPresented: Binding(get: { sharingQRLink != nil }, set: { if !$0 { sharingQRLink = nil } })) {
+            NavigationStack {
+                VStack(spacing: 16) {
+                    if let link = sharingQRLink, let qr = QRCodes.make(link) {
+                        Image(uiImage: qr).interpolation(.none).resizable().scaledToFit()
+                            .frame(maxWidth: 260, maxHeight: 260).padding().background(.white).clipShape(RoundedRectangle(cornerRadius: 16))
+                        Text("Отсканируйте QR-код в Rawline на другом устройстве в этой же сети Wi-Fi или на точке доступа.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button(copiedLink ? "Скопировано" : "Копировать ссылку") {
+                            UIPasteboard.general.string = link
+                            copiedLink = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding()
+                .navigationTitle("Раздать VPN (QR)")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { sharingQRLink = nil } } }
+            }
+        }
+    }
+
+    private func showLanShareQR() {
+        guard let ip = LocalAddresses.current().first?.ip else { return }
+        let user = store.settings.lanUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pass = store.settings.lanPass
+        let creds: String
+        if !user.isEmpty || !pass.isEmpty {
+            let u = user.addingPercentEncoding(withAllowedCharacters: .urlUserAllowed) ?? user
+            let p = pass.addingPercentEncoding(withAllowedCharacters: .urlPasswordAllowed) ?? pass
+            creds = "\(u):\(p)@"
+        } else {
+            creds = ""
+        }
+        let host = ip.contains(":") ? "[\(ip)]" : ip
+        let name = UIDevice.current.name.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "Rawline"
+        copiedLink = false
+        sharingQRLink = "socks5://\(creds)\(host):\(store.settings.lanPort)#\(name)"
     }
 }
 
@@ -235,6 +281,20 @@ struct AccountLabView: View {
     @State private var removing: TurnChoice?
     /// The tab tapped; until then the first one that has an account.
     @State private var tapped: TurnService?
+    @State private var exportPassword = ""
+    @State private var exportPrompt = false
+    @State private var exportAsQR = false
+    @State private var exportChoice: TurnChoice?
+    @State private var exportQRPayload: String?
+    @State private var exportDoc: AccountTransferDocument?
+    @State private var exportingFile = false
+    @State private var importingFile = false
+    @State private var scanningQR = false
+    @State private var importPayload: String?
+    @State private var importPassword = ""
+    @State private var importPastePrompt = false
+    @State private var importPasteText = ""
+    @State private var transferAlert: String?
 
     var body: some View {
         let first = VKAccountStore.linked, slots = second.linkedSlots
@@ -266,9 +326,98 @@ struct AccountLabView: View {
                     Text("Аккаунты добавляются в настройках сервера: Изменить → стрелка у «Источника TURN». Здесь они остаются, даже если сервер удалить, и доступны всем серверам. Привязка не меняет источник TURN: выберите аккаунт в самом сервере. Что берут новые серверы, задаётся в «Режимах по умолчанию для ретрансляторов». Чтобы удалить аккаунт, смахните его влево.")
                 }.mobileRow()
             }
+            Section("Перенос привязок") {
+                if !first.isEmpty || !slots.isEmpty {
+                    Menu {
+                        ForEach(first, id: \.slot) { store in
+                            Button("\(store.title) → QR-код") { startExport(.first(store.slot), qr: true) }
+                            Button("\(store.title) → файл (.rawacc)") { startExport(.first(store.slot), qr: false) }
+                        }
+                        ForEach(slots, id: \.self) { slot in
+                            Button("\(second.title(slot)) → QR-код") { startExport(.second(slot), qr: true) }
+                            Button("\(second.title(slot)) → файл (.rawacc)") { startExport(.second(slot), qr: false) }
+                        }
+                        Button("Все аккаунты → файл (.rawacc)") { startExport(nil, qr: false) }
+                    } label: {
+                        Label("Экспорт привязок (файл / QR)", systemImage: "qrcode")
+                    }
+                }
+                Menu {
+                    Button("Сканировать QR-код") { scanningQR = true }
+                    Button("Открыть файл (.rawacc)") { importingFile = true }
+                    Button("Вставить код") { importPasteText = ""; importPastePrompt = true }
+                } label: {
+                    Label("Импорт привязок (файл / QR)", systemImage: "square.and.arrow.down")
+                }
+            }.mobileRow()
         }
         .mobileForm()
         .navigationTitle("Лаборатория аккаунтов")
+        .alert("Пароль для шифрования", isPresented: $exportPrompt) {
+            SecureField("Пароль (от 4 символов)", text: $exportPassword)
+            Button("Отмена", role: .cancel) {}
+            Button("Продолжить") { finishExport() }
+        } message: {
+            Text("Задайте пароль. Он понадобится при импорте на другом устройстве.")
+        }
+        .alert("Вставить код привязки", isPresented: $importPastePrompt) {
+            TextField("rawline-acc://v1/...", text: $importPasteText)
+            Button("Отмена", role: .cancel) {}
+            Button("Далее") {
+                let trimmed = importPasteText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { importPassword = ""; importPayload = trimmed }
+            }
+        }
+        .alert("Пароль привязки", isPresented: Binding(get: { importPayload != nil }, set: { if !$0 { importPayload = nil } })) {
+            SecureField("Пароль шифрования", text: $importPassword)
+            Button("Отмена", role: .cancel) { importPayload = nil }
+            Button("Импортировать") { finishImport() }
+        } message: {
+            Text("Введите пароль, заданный при экспорте.")
+        }
+        .alert("Перенос привязок", isPresented: Binding(get: { transferAlert != nil }, set: { if !$0 { transferAlert = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(transferAlert ?? "") }
+        .fileExporter(isPresented: $exportingFile, document: exportDoc, contentType: .plainText, defaultFilename: "rawline-accounts.rawacc") { res in
+            if case .failure(let err) = res { transferAlert = err.localizedDescription }
+        }
+        .fileImporter(isPresented: $importingFile, allowedContentTypes: [.data, .plainText]) { res in
+            switch res {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url) {
+                    importPassword = ""
+                    importPayload = String(decoding: data, as: UTF8.self)
+                } else {
+                    transferAlert = "Не удалось прочитать файл"
+                }
+            case .failure(let err):
+                transferAlert = err.localizedDescription
+            }
+        }
+        .sheet(isPresented: $scanningQR) {
+            QRScannerView { code in
+                scanningQR = false
+                importPassword = ""
+                importPayload = code
+            }
+        }
+        .sheet(isPresented: Binding(get: { exportQRPayload != nil }, set: { if !$0 { exportQRPayload = nil } })) {
+            NavigationStack {
+                VStack(spacing: 16) {
+                    if let payload = exportQRPayload, let qr = QRCodes.make(payload) {
+                        Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 260, maxHeight: 260).padding().background(.white).clipShape(RoundedRectangle(cornerRadius: 16))
+                        Button("Копировать код") { UIPasteboard.general.string = payload; transferAlert = "Код скопирован" }
+                    } else {
+                        Text("Данные слишком велики для QR — используйте экспорт в файл .rawacc").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                }
+                .padding()
+                .navigationTitle("QR-код привязки")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { exportQRPayload = nil } } }
+            }
+        }
         .confirmationDialog("Удалить аккаунт?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
                 // The tab stays when its last account goes.
@@ -277,6 +426,38 @@ struct AccountLabView: View {
             }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Он удалится с этого устройства для всех серверов.") }
+    }
+
+    private func startExport(_ choice: TurnChoice?, qr: Bool) {
+        exportChoice = choice
+        exportAsQR = qr
+        exportPassword = ""
+        exportPrompt = true
+    }
+
+    private func finishExport() {
+        do {
+            let payload = try AccountTransfer.exportPayload(choice: exportChoice, password: exportPassword)
+            if exportAsQR {
+                exportQRPayload = payload
+            } else {
+                exportDoc = AccountTransferDocument(text: payload)
+                exportingFile = true
+            }
+        } catch {
+            transferAlert = error.localizedDescription
+        }
+    }
+
+    private func finishImport() {
+        guard let payload = importPayload else { return }
+        importPayload = nil
+        do {
+            let count = try AccountTransfer.importPayload(payload, password: importPassword)
+            transferAlert = "Импортировано аккаунтов: \(count)"
+        } catch {
+            transferAlert = error.localizedDescription
+        }
     }
 
     private func none(_ service: TurnService) -> some View {

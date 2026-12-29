@@ -18,6 +18,10 @@ enum VKWebSession {
             (expires, secure) = (cookie.expiresDate, cookie.isSecure)
         }
 
+        init(name: String, value: String, domain: String, path: String = "/", expires: Date? = nil, secure: Bool = true) {
+            (self.name, self.value, self.domain, self.path, self.expires, self.secure) = (name, value, domain, path, expires, secure)
+        }
+
         var http: HTTPCookie? {
             var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain, .path: path]
             if let expires { properties[.expires] = expires }

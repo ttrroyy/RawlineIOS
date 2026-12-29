@@ -12,7 +12,7 @@ import (
 )
 
 // csqttVariants: the client a profile's server speaks (Csqtt.kt "csqtt_version") → the bridge's protocol_variant.
-var csqttVariants = map[string]string{"2.5.0": "legacy", "2.1.9": "compat", "2.5.3": "csqttr", "2.6.0": "csqtt26"}
+var csqttVariants = map[string]string{"2.5.0": "legacy", "2.1.9": "compat", "2.5.3": "csqttr", "3.0.0": "csqttr", "2.6.0": "csqtt26"}
 
 // csqttLinkVersion is the version a link names, or what its keys mean: swg-panel marks a 2.1 server's link with its
 // generation, and only the CSQTT 2.6 app reads calls, teams, dion and prov.

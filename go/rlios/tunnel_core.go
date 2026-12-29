@@ -658,6 +658,7 @@ func (f cancelFunc) Invoke() error { f(); return nil }
 
 // Sockets of a packet tunnel provider never route into its own tunnel, so there is nothing to bind;
 // answering true keeps sing-box from binding sockets to the physical interface itself.
+func (p *platform) DeviceHostname() string { return "" }
 func (p *platform) UsePlatformAutoDetectInterfaceControl() bool { return true }
 
 func (p *platform) AutoDetectInterfaceControl(fd int32) error { return nil }

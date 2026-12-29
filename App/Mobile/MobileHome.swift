@@ -352,7 +352,20 @@ struct MobileHomeView: View {
         return FittedSheet {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Группы").font(.geologica(22, .bold)).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
-                    groupChoice(id: "", title: String(localized: "Список серверов"), count: store.count(""))
+                    if !store.db.isDefaultGroupHidden || store.db.subscriptions.isEmpty || store.count("") > 0 {
+                        if !store.db.subscriptions.isEmpty {
+                            SwipeRow(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, open: $openGroupSwipe,
+                                     leading: [],
+                                     trailing: [SwipeAction(symbol: "trash", color: SubscriptionSwipe.deleteColor) {
+                                         store.removeDefaultGroup()
+                                         if groupID == "" { groupID = store.db.subscriptions.first?.id.uuidString ?? "" }
+                                     }]) {
+                                groupChoice(id: "", title: String(localized: "Список серверов"), count: store.count(""))
+                            }
+                        } else {
+                            groupChoice(id: "", title: String(localized: "Список серверов"), count: store.count(""))
+                        }
+                    }
                     ForEach(store.db.subscriptions) { sub in
                         // Swiped right: the ways to share it; left: delete (RawlineMobile's group picker).
                         SwipeRow(id: sub.id, open: $openGroupSwipe,
@@ -1127,6 +1140,7 @@ struct ImportSheets: ViewModifier {
     @Binding var pickingQRPhoto: Bool
     @Binding var importingFile: Bool
     @Binding var sharing: ShareTarget?
+    @State private var accountImportPassword = ""
 
     func body(content: Content) -> some View {
         content
@@ -1169,6 +1183,24 @@ struct ImportSheets: ViewModifier {
                     Task { await store.importText(text) }
                 }
                 Button("Отмена", role: .cancel) {}
+            }
+            .alert("Импорт привязок", isPresented: Binding(get: { store.pendingAccountTransfer != nil }, set: { if !$0 { store.pendingAccountTransfer = nil } })) {
+                SecureField("Пароль шифрования", text: $accountImportPassword)
+                Button("Отмена", role: .cancel) { store.pendingAccountTransfer = nil; accountImportPassword = "" }
+                Button("Импортировать") {
+                    let payload = store.pendingAccountTransfer ?? ""
+                    let pass = accountImportPassword
+                    store.pendingAccountTransfer = nil
+                    accountImportPassword = ""
+                    do {
+                        let count = try AccountTransfer.importPayload(payload, password: pass)
+                        store.message = "Импортировано аккаунтов: \(count)"
+                    } catch {
+                        store.message = error.localizedDescription
+                    }
+                }
+            } message: {
+                Text("Введите пароль, заданный при экспорте аккаунтов.")
             }
     }
 }
@@ -1346,15 +1378,21 @@ enum ProtocolLabel {
         case "freeturn":
             let provider = str((carrier["core"] as? [String: Any])?["provider"] ?? carrier["provider"])
             return "FreeTurn (" + (provider == "direct" ? "Direct" : "VK") + ")"
+        case "wdttplus":
+            let legacy = carrier["legacy"] as? Bool ?? false
+            let engine = str(carrier["engine"])
+            if !legacy || engine != "qwdtt" { return "TARVIS (WDTT Plus)" }
+            return "WDTT · qWDTT (" + (str(carrier["mode"]) == "raw" ? "RAW" : "WG") + ")"
         case "csqtt":
-            let version = str(carrier["version"])
+            let version = str(carrier["csqtt_version"]).isEmpty ? str(carrier["version"]) : str(carrier["csqtt_version"])
             let turn = str(carrier["turn_transport"]).uppercased()
-            let head = version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "CSQTTR 2.5.3" : "CSQTT"
+            let head = version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "CSQTTR 2.5.3" : version == "3.0.0" ? "CSQTTR 3.0" : version == "2.6.0" ? "CSQTT 2.6" : "CSQTT 2.5.0"
             return turn.isEmpty ? head : head + " (" + turn + ")"
         case "openfluxkey": return "OpenFlux Key"
         case "s3bypass": return "S3 Bypass"
         case "ipsec": return "IKEv2"
         case "l2tp": return "L2TP/IPsec"
+        case "sudoku": return "Sudoku"
         default: return ServerRow.protocolName(type)
         }
     }

@@ -23,6 +23,7 @@ final class ProfileStore: ObservableObject {
     }
     @Published var settings = VPNSettings.load()
     @Published var message: String?
+    @Published var pendingAccountTransfer: String?
     /// The group an import has just gone to, for the home screen to show; `home`: from any screen above it too.
     struct Revealed: Equatable {
         var group: String
@@ -159,6 +160,10 @@ final class ProfileStore: ObservableObject {
     /// subscription URL is added as a subscription and fetched.
     func importText(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("rawline-acc://v1/") {
+            pendingAccountTransfer = trimmed
+            return
+        }
         // The accounts profile of older versions holds tokens: it is no server, and no error may quote it.
         if trimmed.contains("rawline_accounts") {
             message = String(localized: "Профили аккаунтов больше не поддерживаются. Войдите в аккаунт в настройках сервера: Изменить → стрелка у «Источника TURN»")
@@ -577,6 +582,15 @@ final class ProfileStore: ObservableObject {
         stopIfRunning(Set(db.profiles.filter { $0.group == sub.id.uuidString }.map(\.id)))
         db.subscriptions.removeAll { $0.id == sub.id }
         db.profiles.removeAll { $0.group == sub.id.uuidString }
+        if db.subscriptions.isEmpty { db.defaultGroupHidden = false }
+        persist()
+    }
+
+    func removeDefaultGroup() {
+        guard !db.subscriptions.isEmpty else { return }
+        stopIfRunning(Set(db.profiles.filter { $0.group == nil }.map(\.id)))
+        db.profiles.removeAll { $0.group == nil }
+        db.defaultGroupHidden = true
         persist()
     }
 

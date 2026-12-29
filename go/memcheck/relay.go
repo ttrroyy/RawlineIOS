@@ -123,11 +123,12 @@ func relaySamples(dir string, port int) []sample {
 	return []sample{
 		mrtt(9, "udp"), mrtt(100, "udp"), mrtt(9, "tcp"),
 		wdttplus(18), wdttplus(108),
-		qwdtt(9), qwdtt(54),
+		qwdtt(9), qwdtt(54), qwdtt(162),
 		freeturn(12), freeturn(48),
 		csqtt("2.5.0", "csqtt", 10), csqtt("2.5.0", "csqtt", 100),
 		csqtt("2.1.9", "csqtt-compat", 10), csqtt("2.1.9", "csqtt-compat", 100),
 		csqtt("2.5.3", "csqttr", 10), csqtt("2.5.3", "csqttr", 100),
+		csqtt("3.0.0", "csqttr", 100),
 		csqtt("2.6.0", "csqtt26", 10), csqtt("2.6.0", "csqtt26", 100),
 		{name: "aivpn", relay: true, link: aivpnLink(peer), program: "memcheck-aivpn", serve: func() {
 			at := os.Getenv("SERVERS")

@@ -188,6 +188,8 @@ func ParseLink(link string) (Profile, error) {
 		p, err = parseWireGuard(link)
 	case "anytls":
 		p, err = parseAnyTLS(link)
+	case "sudoku":
+		p, err = parseSudoku(link)
 	case "naive+https", "naive+quic":
 		p, err = parseNaive(link)
 	case "ssr":

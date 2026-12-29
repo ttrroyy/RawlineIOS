@@ -130,7 +130,9 @@ enum NativeForms {
             return zip2(stride(from: 9, through: own >= 9 ? min(own, 108) : 108, by: 9).map(String.init))
         case ("mrtt", "provider"): return zip2(["vk", "max", "teams"], ["VK", "MAX", "VK Teams (без аккаунта)"])
         case ("mrtt", "turn_transport"): return zip2(["udp", "tcp"], ["UDP", "TCP"])
-        case ("csqtt", "obfs"): return zip2(["unified", "audio", "video"], ["Аудио + видео", "Аудио", "Видео"])
+        case ("csqtt", "obfs"):
+            if object["csqtt_version"] as? String == "2.1.9" { return zip2(["audio", "video"], ["Аудио", "Видео"]) }
+            return zip2(["unified", "audio", "video"], ["Аудио + видео", "Аудио", "Видео"])
         case ("csqtt", "turn_transport"): return zip2(["udp", "tcp_tls"], ["UDP", "TCP/TLS"])
         case ("csqtt", "hash_source"): return zip2(["manual", "auto", "auto_js"], ["Вручную", "Созданные в клиенте", "Auto JS"])
         case ("csqtt", "fingerprint"): return zip2(["firefox", "chrome", "safari", "edge", "opera"])
@@ -168,7 +170,7 @@ enum NativeForms {
             return zip2(["default", "speed", "survival", "tcp-survival", "master-storm"], ["Default", "Speed", "Survival", "TCP Survival", "Master/Storm"])
         case (_, "method"): return zip2(["chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"])
         case (_, "engine"): return zip2(["wdttplus", "qwdtt"], ["TARVIS (WDTT Plus)", "qWDTT"])
-        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTT 2.6 (SanityProtocol)", "CSQTT 2.1.9"])
+        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "3.0.0", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTTR 3.0", "CSQTT 2.6 (SanityProtocol)", "CSQTT 2.1.9"])
         case (_, "tunnel_mode"): return zip2(["udp", "tcp"], ["UDP: встроенный WireGuard", "TCP: первое звено цепочки"])
         case (_, "relay_transport"): return zip2(["tcp", "udp"], ["TCP/TLS", "UDP"])
         case (_, "obf_profile"): return zip2(["none", "rtpopus", "rtpopus2", "rtpopus3"])
@@ -326,6 +328,10 @@ struct NativeTransportFields: View {
     private func write(_ path: String, _ value: Any) {
         guard var object = ProfileFormFields.object(text) else { return }
         ProfileFormFields.set(&object, path.split(separator: ".").map(String.init), value)
+        if object["type"] as? String == "csqtt", path == "csqtt_version", value as? String == "2.1.9",
+           object["obfs"] as? String == "unified" {
+            object["obfs"] = "audio"
+        }
         if object["type"] as? String == "olcrtc", path == "provider", let provider = value as? String,
            let transport = NativeForms.olcTransport(provider, object["transport"] as? String ?? "") {
             object["transport"] = transport

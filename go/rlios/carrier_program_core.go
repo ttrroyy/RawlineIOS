@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -133,8 +135,39 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 		}
 		_, _ = io.Copy(io.Discard, stdoutR)
 	}()
-	// A broken config fails at once; the handshake then runs in the background while the core's
-	// socks outbound waits for the bridge, as on Android.
+	// Wait for the local SOCKS bridge port (when present) to accept connections, so sing-box does not
+	// fail early requests with "connection refused" while transports like CSQTT finish TURN setup.
+	if spec.SOCKSPort > 0 {
+		addr := fmt.Sprintf("127.0.0.1:%d", spec.SOCKSPort)
+		deadline := time.NewTimer(15 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(150 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-finished:
+				c.access.Lock()
+				err := c.result
+				c.access.Unlock()
+				if err == nil {
+					err = errors.New("exited at start")
+				}
+				_ = c.Close()
+				return err
+			case <-ctx.Done():
+				_ = c.Close()
+				return ctx.Err()
+			case <-deadline.C:
+				return nil
+			case <-tick.C:
+				conn, err := net.DialTimeout("tcp4", addr, 150*time.Millisecond)
+				if err == nil {
+					_ = conn.Close()
+					return nil
+				}
+			}
+		}
+	}
 	select {
 	case <-finished:
 		c.access.Lock()
