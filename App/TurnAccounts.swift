@@ -176,12 +176,21 @@ struct TurnAccountSection: View {
     }
 
     private var source: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 8) {
             Button { choosing = true } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Источник TURN").font(.geologica(16)).foregroundStyle(palette.text)
-                    Text(verbatim: state.text).font(.geologica(14)).foregroundStyle(state.failed ? Color.red : palette.muted)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Источник TURN").font(.geologica(16)).foregroundStyle(palette.text)
+                        Text(verbatim: state.text).font(.geologica(14)).foregroundStyle(state.failed ? Color.red : palette.accent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        Text("Выбрать").font(.geologica(13, .medium)).foregroundStyle(palette.muted)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.muted)
+                    }
                 }
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -193,11 +202,16 @@ struct TurnAccountSection: View {
                     }
                 }
             }
-            .sheet(isPresented: $choosing) { TurnChoiceSheet(profile: profile) { tick += 1 }.mobileThemed() }
+            .sheet(isPresented: $choosing) {
+                TurnChoiceSheet(profile: profile) { tick += 1 }
+                    .presentationDetents([.fraction(0.75), .large])
+                    .presentationDragIndicator(.visible)
+                    .mobileThemed()
+            }
             Button { withAnimation(.easeInOut(duration: 0.18)) { unfolded.toggle() } } label: {
-                Image(systemName: "chevron.down").font(.system(size: 14, weight: .medium)).foregroundStyle(palette.muted)
-                    .rotationEffect(.degrees(unfolded ? 180 : 0))
-                    .frame(width: 44, height: 44)
+                Image(systemName: "person.badge.plus").font(.system(size: 15, weight: .medium)).foregroundStyle(unfolded ? palette.accent : palette.muted)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(palette.muted.opacity(0.12)))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Привязать аккаунт")
@@ -249,8 +263,8 @@ struct TurnAccountSection: View {
     private var state: (text: String, failed: Bool) {
         let gone = String(localized: "аккаунт отвязан: привяжите снова или выберите VK Teams")
         switch chosen {
-        case .profile: return (String(localized: "Как в профиле: ссылки на звонки или аккаунт сервера"), false)
-        case .teams: return (TurnService.teams.title, false)
+        case .profile: return (String(localized: "Как в профиле (по умолчанию)"), false)
+        case .teams: return (String(localized: "VK Teams (без аккаунта)"), false)
         case .first(let slot):
             let store = VKAccountStore.slot(slot)
             return chosen.isGone ? (TurnService.first.title + ": " + gone, true) : (store.title + "\n" + store.status, store.expired)
@@ -432,7 +446,7 @@ struct TurnChoiceSheet: View {
         if profile.isGroup || !["teams", "vk", "max"].contains(TurnChoice.own(profile) ?? "") {
             list.append((String(localized: "Как в профиле"), .profile))
         }
-        list.append((TurnService.teams.title, .teams))
+        list.append((String(localized: "VK Teams (без аккаунта)"), .teams))
         list += VKAccountStore.linked.map { ($0.title, .first($0.slot)) }
         list += MAXAccountStore.shared.linkedSlots.map { (MAXAccountStore.shared.title($0), .second($0)) }
         let chosen = TurnChoice.effective(profile)

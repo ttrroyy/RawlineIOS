@@ -47,6 +47,7 @@ final class MobileHomeLayout: ObservableObject {
     /// Between the connection control and the servers, rather than on the control's outer side.
     var chipNearList: Bool { get { bool("qmobileChipNearList") } set { set("qmobileChipNearList", newValue) } }
     var compactControl: Bool { get { bool("qmobileCompactControl") } set { set("qmobileCompactControl", newValue) } }
+    var switchControl: Bool { get { bool("qmobileSwitchControl") } set { set("qmobileSwitchControl", newValue) } }
     var compactTiles: Bool { get { bool("qmobileCompactTiles") } set { set("qmobileCompactTiles", newValue) } }
     var tutorialSeen: Bool { get { bool("qmobileLayoutTutorialSeen") } set { set("qmobileLayoutTutorialSeen", newValue) } }
 
@@ -147,7 +148,7 @@ final class MobileHomeLayout: ObservableObject {
 
     func reset() {
         for key in ["qmobileTilesBottom", "qmobileTilesNearList", "qmobileExtendedTiles", "qmobileControlBottom", "qmobileChipBottom",
-                    "qmobileChipHidden", "qmobileChipNearList", "qmobileCompactControl", "qmobileCompactTiles", "qmobileHiddenTiles",
+                    "qmobileChipHidden", "qmobileChipNearList", "qmobileCompactControl", "qmobileSwitchControl", "qmobileCompactTiles", "qmobileHiddenTiles",
                     "qmobileScrollParts2", "qmobileGroupHeaderJoined"] {
             store.removeObject(forKey: key)
         }
@@ -267,7 +268,7 @@ struct LayoutMiniature: View {
     /// What changes the arrangement: the parts slide to their new places when it does.
     private var arrangement: String {
         LayoutPart.allCases.map { "\($0.rawValue)\(layout.isBottom($0))\(layout.scrolls($0, wide: wide))" }.joined()
-            + layout.order.map(\.rawValue).joined() + "\(layout.chipHidden)\(layout.extendedTiles)\(layout.compactTiles)\(layout.compactControl)"
+            + layout.order.map(\.rawValue).joined() + "\(layout.chipHidden)\(layout.extendedTiles)\(layout.compactTiles)\(layout.compactControl)\(layout.switchControl)"
             + layout.hiddenTiles.sorted().joined()
     }
 
@@ -320,7 +321,7 @@ struct LayoutMiniature: View {
     private func upright(_ phase: Double, _ breath: Double) -> some View {
         let top = layout.order.filter { !layout.isBottom($0) }
         let headerJoined = layout.scrolls(.groupHeader, wide: false)
-        return VStack(spacing: 8) {
+        return VStack(spacing: 12) {
             ForEach(top.filter { !layout.scrolls($0, wide: false) }) { part($0, phase, breath) }
             if !headerJoined { part(.groupHeader, phase, breath) }
             ForEach(top.filter { layout.scrolls($0, wide: false) }) { part($0, phase, breath) }
@@ -399,6 +400,8 @@ struct LayoutMiniature: View {
             out.append(Badge(symbol: "arrow.left.arrow.right") { withAnimation(.easeInOut(duration: 0.18)) { layout.extendedTiles.toggle() } })
         case .chip:
             out.append(Badge(symbol: hiddenChip ? "plus" : "minus") { withAnimation(.easeInOut(duration: 0.18)) { layout.chipHidden.toggle() } })
+        case .control:
+            out.append(Badge(symbol: "arrow.left.arrow.right", lit: layout.switchControl) { withAnimation(.easeInOut(duration: 0.18)) { layout.switchControl.toggle() } })
         default: break
         }
         return out
@@ -463,7 +466,11 @@ struct LayoutMiniature: View {
 
     private func doubleTap(_ point: CGPoint) {
         guard dragged == nil, actionAt(point) == nil else { return }
-        if partAt(point) == .tiles { withAnimation(.easeInOut(duration: 0.18)) { layout.extendedTiles.toggle() } }
+        switch partAt(point) {
+        case .tiles: withAnimation(.easeInOut(duration: 0.18)) { layout.extendedTiles.toggle() }
+        case .control: withAnimation(.easeInOut(duration: 0.18)) { layout.switchControl.toggle() }
+        default: break
+        }
     }
 
     private func toggleTile(_ id: String) {
@@ -676,19 +683,37 @@ struct LayoutMiniature: View {
         }
     }
 
-    private var control: some View {
-        VStack(spacing: 4) {
-            OrbView(connected: false, connecting: false).frame(width: layout.orbSize, height: layout.orbSize)
-                .padding(.bottom, -layout.orbSize * 0.26)
-            Text("Нажмите, чтобы подключиться").font(.geologica(16)).foregroundStyle(palette.muted)
-            Text("Подписка").font(.geologica(13)).foregroundStyle(palette.muted)
-            HStack(spacing: 7) {
-                FlagBadge(flag: "🇩🇪").frame(width: 20, height: 20)
-                Text(Locale.current.localizedString(forRegionCode: "DE") ?? "DE").font(.geologica(16, .medium))
+    @ViewBuilder private var control: some View {
+        if layout.switchControl {
+            HStack(spacing: 12) {
+                FlagBadge(flag: "🇩🇪").frame(width: 24, height: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Locale.current.localizedString(forRegionCode: "DE") ?? "DE").font(.geologica(16, .bold)).lineLimit(1)
+                    Text("Нажмите, чтобы подключиться").font(.geologica(12)).foregroundStyle(palette.muted).lineLimit(1)
+                }
+                Spacer()
+                Capsule().fill(palette.muted.opacity(0.28)).frame(width: 50, height: 30)
+                    .overlay(alignment: .leading) {
+                        Circle().fill(palette.text).frame(width: 24, height: 24).padding(.leading, 3)
+                    }
             }
-            Text("Проверить текущее\nподключение").font(.geologica(12)).foregroundStyle(palette.muted).padding(.top, 4)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(MobilePalette.row)
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                OrbView(connected: false, connecting: false).frame(width: layout.orbSize, height: layout.orbSize)
+                    .padding(.bottom, -layout.orbSize * 0.26)
+                Text("Нажмите, чтобы подключиться").font(.geologica(16)).foregroundStyle(palette.muted)
+                Text("Подписка").font(.geologica(13)).foregroundStyle(palette.muted)
+                HStack(spacing: 7) {
+                    FlagBadge(flag: "🇩🇪").frame(width: 20, height: 20)
+                    Text(Locale.current.localizedString(forRegionCode: "DE") ?? "DE").font(.geologica(16, .medium))
+                }
+                Text("Проверить текущее\nподключение").font(.geologica(12)).foregroundStyle(palette.muted).padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
     }
 
     private var groupHeader: some View {

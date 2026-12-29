@@ -298,6 +298,16 @@ struct NativeTransportFields: View {
             .disabled(field.key == "rt_masque_server_bootstrap" && object["rt_masque"] as? Bool != true)
         } else if type == "mrtt", field.key == "workers", let count = current as? Int {
             PrefSliderRow(title: title, range: 1...max(1, min(100, object["max_workers"] as? Int ?? 100)), value: Binding(get: { count }, set: { write(field.path, $0) }))
+        } else if type == "qwdtt", field.key == "workers", let count = current as? Int {
+            PrefSliderRow(title: title, range: 9...162, step: 9, value: Binding(get: { count }, set: { write(field.path, $0) }))
+        } else if type == "wdttplus", field.key == "workers", let count = current as? Int {
+            let own = (object["max_workers"] as? Int ?? 0) / 9 * 9
+            let upper = own >= 9 ? min(own, 108) : 108
+            PrefSliderRow(title: title, range: 9...upper, step: 9, value: Binding(get: { count }, set: { write(field.path, $0) }))
+        } else if type == "csqtt", field.key == "workers", let count = current as? Int {
+            PrefSliderRow(title: title, range: 5...100, step: 5, value: Binding(get: { count }, set: { write(field.path, $0) }))
+        } else if type == "freeturn", field.key == "threads", let count = current as? Int {
+            PrefSliderRow(title: title, range: 1...64, value: Binding(get: { count }, set: { write(field.path, $0) }))
         } else if let base = NativeForms.choices(field.key, type: type, object: object) {
             let value = JSONKind.isBool(current) ? (current as? Bool == true ? "true" : "false") : current.map { "\($0)" } ?? ""
             let options = base.contains { $0.1 == value } || value.isEmpty ? base : base + [(value, value)]
@@ -439,6 +449,7 @@ struct PrefSliderRow: View {
     @Environment(\.palette) private var palette
     let title: String
     let range: ClosedRange<Int>
+    var step: Int = 1
     @Binding var value: Int
     @State private var dragged: Double?
 
@@ -451,7 +462,7 @@ struct PrefSliderRow: View {
                 Text(String(Int(shown))).font(.geologica(14)).foregroundStyle(palette.muted).monospacedDigit()
             }
             Slider(value: Binding(get: { shown }, set: { dragged = $0 }),
-                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1) { editing in
+                   in: Double(range.lowerBound)...Double(range.upperBound), step: Double(max(1, step))) { editing in
                 guard !editing, let picked = dragged else { return }
                 value = Int(picked)
                 dragged = nil

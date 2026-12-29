@@ -254,7 +254,43 @@ struct MobileHomeView: View {
 
     private var tilesPart: some View { topBar.padding(.top, 8) }
     private var chipPart: some View { groupBar.padding(.top, 14) }
-    private var controlPart: some View { VStack(spacing: 0) { orb; connectionLine } }
+    @ViewBuilder private var controlPart: some View {
+        if layout.switchControl {
+            VStack(spacing: 4) {
+                Button(action: toggle) {
+                    HStack(spacing: 12) {
+                        if let p = store.selected {
+                            FlagBadge(flag: CountryFlags.split(p.name).flag).frame(width: 26, height: 26)
+                        } else {
+                            Image(systemName: "power").font(.system(size: 18, weight: .semibold)).foregroundStyle(palette.accent).frame(width: 26, height: 26)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.selected?.name ?? String(localized: "Сервер не выбран"))
+                                .font(.geologica(16, .bold)).foregroundStyle(palette.text).lineLimit(1)
+                            Text(vpn.status == .connected ? String(localized: "Подключено")
+                                 : (vpn.status == .connecting || vpn.launching) ? String(localized: "Подключение…")
+                                 : String(localized: "Нажмите, чтобы подключиться"))
+                                .font(.geologica(12)).foregroundStyle(vpn.status == .connected ? palette.accent : palette.muted).lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        let active = vpn.status == .connected || vpn.status == .connecting || vpn.launching
+                        Capsule().fill(active ? palette.accent : palette.muted.opacity(0.28)).frame(width: 52, height: 32)
+                            .overlay(alignment: active ? .trailing : .leading) {
+                                Circle().fill(Color.white).frame(width: 26, height: 26).padding(3)
+                            }
+                            .animation(.easeInOut(duration: 0.18), value: active)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .glass(MobilePalette.row, tint: vpn.status == .connected ? palette.accent : nil)
+                }
+                .buttonStyle(PressScale())
+                .padding(.top, 8)
+                connectionLine
+            }
+        } else {
+            VStack(spacing: 0) { orb; connectionLine }
+        }
+    }
 
     private var diagnostics: some View { HomeDiagnostics(live: live) }
 
