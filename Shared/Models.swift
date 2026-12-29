@@ -68,6 +68,9 @@ struct Subscription: Codable, Identifiable, Hashable {
     /// The provider's routing (rlios.ProviderRoute JSON), applied while one of its servers runs.
     var route: String?
     var useRoute: Bool?
+    /// User overrides for provider routing geo files (geosite_url / geoip_url), preserved across subscription refreshes.
+    var customGeoSiteURL: String?
+    var customGeoIPURL: String?
     /// The link it came from was encrypted: its URL is not shown.
     var hidden: Bool?
     var lastError: String?

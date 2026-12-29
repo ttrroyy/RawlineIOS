@@ -16,6 +16,10 @@ struct SubscriptionView: View {
     @State private var urlError: String?
     @State private var minutes = ""
     @State private var timeout = ""
+    @State private var geoSiteURL = ""
+    @State private var geoIPURL = ""
+    @State private var geoURLError: String?
+    @State private var geoRefreshing = false
 
     init(sub: Subscription) {
         _sub = State(initialValue: sub)
@@ -23,6 +27,30 @@ struct SubscriptionView: View {
         _url = State(initialValue: sub.url)
         _minutes = State(initialValue: sub.updateMinutes.map(String.init) ?? "")
         _timeout = State(initialValue: sub.timeoutSeconds.map(String.init) ?? "")
+        let geo = Self.readGeoURLs(from: sub.route)
+        _geoSiteURL = State(initialValue: sub.customGeoSiteURL ?? geo.geoSite)
+        _geoIPURL = State(initialValue: sub.customGeoIPURL ?? geo.geoIP)
+    }
+
+    static func readGeoURLs(from routeJSON: String?) -> (geoSite: String, geoIP: String) {
+        guard let routeJSON, let data = routeJSON.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return ("", "") }
+        return ((obj["geosite_url"] as? String) ?? "", (obj["geoip_url"] as? String) ?? "")
+    }
+
+    static func applyGeoURLs(to routeJSON: String, geoSite: String?, geoIP: String?) -> String {
+        guard let data = routeJSON.data(using: .utf8),
+              var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return routeJSON }
+        if let gs = geoSite {
+            let trimmed = gs.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { obj.removeValue(forKey: "geosite_url") } else { obj["geosite_url"] = trimmed }
+        }
+        if let gi = geoIP {
+            let trimmed = gi.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { obj.removeValue(forKey: "geoip_url") } else { obj["geoip_url"] = trimmed }
+        }
+        guard let out = try? JSONSerialization.data(withJSONObject: obj) else { return routeJSON }
+        return String(decoding: out, as: UTF8.self)
     }
 
     private var servers: Int { store.count(sub.id.uuidString) }
@@ -117,10 +145,33 @@ struct SubscriptionView: View {
                 Toggle("Обновлять автоматически", isOn: Binding(get: { sub.autoUpdate != false }, set: { sub.autoUpdate = $0 }))
                 if sub.route != nil {
                     Toggle("Маршрутизация провайдера", isOn: Binding(get: { sub.useRoute != false }, set: { sub.useRoute = $0 }))
+                    TextField("Geosite URL", text: $geoSiteURL, axis: .vertical)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.footnote).lineLimit(1...3)
+                    TextField("Geoip URL", text: $geoIPURL, axis: .vertical)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.footnote).lineLimit(1...3)
+                    if let geoURLError { Text(geoURLError).font(.footnote).foregroundStyle(.red) }
+                    Button {
+                        save()
+                        guard geoURLError == nil, let route = sub.route, !route.isEmpty else { return }
+                        geoRefreshing = true
+                        Task.detached {
+                            ProfileStore.fetchProviderGeo(route)
+                            await MainActor.run { geoRefreshing = false }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Обновить geo-файлы")
+                            Spacer()
+                            if geoRefreshing { ProgressView() }
+                        }
+                    }
+                    .disabled(geoRefreshing)
                 }
             } footer: {
                 if sub.route != nil {
-                    Text("Провайдер прислал правила: какие сайты идут напрямую, через прокси или блокируются. Они действуют для серверов этой подписки.")
+                    Text("Провайдер прислал правила: какие сайты идут напрямую, через прокси или блокируются. Ссылки Geosite и Geoip можно заменить своими (например, Xray-rules-dat).")
                 }
             }
         }
@@ -130,6 +181,9 @@ struct SubscriptionView: View {
             url = sub.url
             minutes = sub.updateMinutes.map(String.init) ?? ""
             timeout = sub.timeoutSeconds.map(String.init) ?? ""
+            let geo = Self.readGeoURLs(from: sub.route)
+            geoSiteURL = sub.customGeoSiteURL ?? geo.geoSite
+            geoIPURL = sub.customGeoIPURL ?? geo.geoIP
         }
         .onDisappear(perform: save)
     }
@@ -163,6 +217,24 @@ struct SubscriptionView: View {
             sub.include = saved?.include
             sub.exclude = saved?.exclude
         }
+        if let currentRoute = sub.route, !currentRoute.isEmpty {
+            let gs = geoSiteURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let gi = geoIPURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let validURL: (String) -> Bool = { s in
+                if s.isEmpty { return true }
+                guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return false }
+                return true
+            }
+            if validURL(gs) && validURL(gi) {
+                geoURLError = nil
+                let orig = Self.readGeoURLs(from: currentRoute)
+                if gs != orig.geoSite || sub.customGeoSiteURL != nil { sub.customGeoSiteURL = gs.isEmpty ? nil : gs }
+                if gi != orig.geoIP || sub.customGeoIPURL != nil { sub.customGeoIPURL = gi.isEmpty ? nil : gi }
+                sub.route = Self.applyGeoURLs(to: currentRoute, geoSite: gs, geoIP: gi)
+            } else {
+                geoURLError = String(localized: "Ссылки Geosite/Geoip должны начинаться с http:// или https://")
+            }
+        }
         guard let before = read, var next = store.db.subscriptions.first(where: { $0.id == sub.id }) else { return }
         func keep<Value: Equatable>(_ field: WritableKeyPath<Subscription, Value>) {
             if sub[keyPath: field] != before[keyPath: field] { next[keyPath: field] = sub[keyPath: field] }
@@ -170,8 +242,13 @@ struct SubscriptionView: View {
         keep(\.name); keep(\.url); keep(\.sortRule); keep(\.include); keep(\.exclude); keep(\.ignoreFilters); keep(\.countries)
         keep(\.removeDuplicates); keep(\.removeInvalid); keep(\.showInfoCard); keep(\.timeoutSeconds); keep(\.userAgent)
         keep(\.updateMinutes); keep(\.allowInsecureRequests); keep(\.autoUpdate); keep(\.useRoute)
-        let rerouted = next.route != nil && (sub.useRoute != false) != (before.useRoute != false)
+        keep(\.route); keep(\.customGeoSiteURL); keep(\.customGeoIPURL)
+        let routeChanged = next.route != before.route
+        let rerouted = next.route != nil && ((sub.useRoute != false) != (before.useRoute != false) || routeChanged)
         store.updateSubscription(next)
+        if routeChanged, let updatedRoute = next.route, !updatedRoute.isEmpty {
+            Task.detached { ProfileStore.fetchProviderGeo(updatedRoute) }
+        }
         read = sub
         if rerouted, store.selected?.group == next.id.uuidString { vpn.reload(store) }
     }

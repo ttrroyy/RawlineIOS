@@ -441,20 +441,26 @@ final class ProfileStore: ObservableObject {
             db.profiles.removeAll { $0.group == sub.id.uuidString }
             db.profiles.append(contentsOf: fresh + own)
             // The selected server, its id kept, stays selected when the provider still lists it.
+            var effectiveRoute = route
             if let i = db.subscriptions.firstIndex(where: { $0.id == sub.id }) {
                 db.subscriptions[i].updated = Date()
                 db.subscriptions[i].info = info
                 db.subscriptions[i].lastError = nil
-                db.subscriptions[i].route = route.isEmpty ? nil : route
+                if !route.isEmpty {
+                    effectiveRoute = SubscriptionView.applyGeoURLs(to: route,
+                                                                   geoSite: db.subscriptions[i].customGeoSiteURL,
+                                                                   geoIP: db.subscriptions[i].customGeoIPURL)
+                }
+                db.subscriptions[i].route = effectiveRoute.isEmpty ? nil : effectiveRoute
                 if let title = info?.title, !title.isEmpty, [URL(string: sub.url)?.host, URL(string: db.subscriptions[i].url)?.host].contains(db.subscriptions[i].name) {
                     db.subscriptions[i].name = title
                 }
             }
             persist()
             RouteProfileStore.shared.replaceServers(successors)
-            Self.fetchProviderGeo(route)
+            Self.fetchProviderGeo(effectiveRoute)
             // The tunnel runs under this routing: it takes the new one, as on Android.
-            if sub.useRoute != false, (sub.route ?? "") != route, selected?.group == sub.id.uuidString { routeChanges += 1 }
+            if sub.useRoute != false, (sub.route ?? "") != effectiveRoute, selected?.group == sub.id.uuidString { routeChanges += 1 }
             let count = fresh.count, filtered = await applyCountries(sub.id)
             switch filtered {
             case .some(0) where unfit == 0: message = String(localized: "\(sub.name): \(count) серверов")
