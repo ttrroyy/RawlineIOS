@@ -76,6 +76,13 @@ def mrtt_hook(stage: Path, client: Path):
             raise ValueError("git passed over less_memory.patch")
     rawline = Path(os.environ["RLIOS_RAWLINE_QWDTT"])
     subprocess.run([sys.executable, str(rawline / "script" / "prepare_mrtt.py"), str(stage)], check=True)
+    # iOS compiles MRTT inside the sing-box module with a newer gVisor where udp.NewForwarder takes func(...) bool.
+    direct = stage / "direct.go"
+    if direct.exists():
+        src = direct.read_text(encoding="utf-8")
+        wrapped = "udp.NewForwarder(n.stack, func(r *udp.ForwarderRequest) { _ = n.serveUDP(r) }).HandlePacket"
+        if wrapped in src:
+            direct.write_text(src.replace(wrapped, "udp.NewForwarder(n.stack, n.serveUDP).HandlePacket", 1), encoding="utf-8", newline="\n")
     mrtt_mdtt_in_process(stage)
 
 
