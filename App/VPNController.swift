@@ -20,7 +20,7 @@ final class VPNController: ObservableObject {
     private var observer: NSObjectProtocol?
     /// A start asked for here that has neither come up nor failed yet, and whether iOS has taken it: a
     /// "disconnected" seen before that belongs to the tunnel that ran earlier.
-    private var launching = false
+    private(set) var launching = false
     private var launched = false
     /// The server the running tunnel was started with, for an app opened again while it runs.
     private static let runningKey = "running-profile"

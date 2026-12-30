@@ -99,7 +99,7 @@ enum AccountTransfer {
             }
         }
         guard count > 0 else { throw VKError(String(localized: "В пакете не найдено ни одного корректного аккаунта")) }
-        AccountEvents.shared.added()
+        AccountEvents.shared.changed()
         return count
     }
 }
