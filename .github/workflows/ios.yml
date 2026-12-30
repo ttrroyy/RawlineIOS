@@ -122,7 +122,7 @@ jobs:
   core:
     name: RawlineCore xcframework
     if: github.repository == 'ttrroyy/RawlineIOS'
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7

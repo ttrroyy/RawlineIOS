@@ -102,21 +102,45 @@ fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray
 PSIPHON=83aa73b9b982e7421e00117f5b0c5aceb5dda452
 fetch_upstream "$RAWLINE/.rlios-src/psiphon" https://github.com/CluvexStudio/psiphon-tunnel-core.git "$PSIPHON"
 # Go 1.27 added LocalCertificate [][]byte to crypto/tls.ConnectionState; psiphon-tls asserts exact struct match in init().
-PSIPHON_TLS="$RAWLINE/.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls"
+PSIPHON_VENDOR="$RAWLINE/.rlios-src/psiphon/vendor"
+PSIPHON_TLS="$PSIPHON_VENDOR/github.com/Psiphon-Labs/psiphon-tls"
+PSIPHON_WEBRTC="$PSIPHON_VENDOR/github.com/Psiphon-Labs/pion-webrtc/v4"
+PSIPHON_QUIC="$PSIPHON_VENDOR/github.com/Psiphon-Labs/quic-go"
 printf 'module github.com/Psiphon-Labs/psiphon-tls\n\ngo 1.26\n' > "$PSIPHON_TLS/go.mod"
-if go version | grep -Eq 'go1\.(2[7-9]|[3-9][0-9])'; then
-  "$PY" - "$PSIPHON_TLS/common.go" <<'PY'
-import sys
+printf 'module github.com/Psiphon-Labs/pion-webrtc/v4\n\ngo 1.26\n' > "$PSIPHON_WEBRTC/go.mod"
+printf 'module github.com/Psiphon-Labs/quic-go\n\ngo 1.26\n' > "$PSIPHON_QUIC/go.mod"
+rm -rf "$PSIPHON_QUIC/internal/qpackv4"
+cp -R "$PSIPHON_VENDOR/github.com/quic-go/qpack" "$PSIPHON_QUIC/internal/qpackv4"
+"$PY" - "$PSIPHON_TLS/common.go" "$PSIPHON_WEBRTC/dtlstransport.go" "$PSIPHON_QUIC/http3" "$(go version)" <<'PY'
+import re, sys
 from pathlib import Path
-p = Path(sys.argv[1])
-text = p.read_text(encoding="utf-8")
-if "LocalCertificate [][]byte" not in text:
-    anchor = "\tHelloRetryRequest bool\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n"
-    assert text.count(anchor) == 1, "psiphon-tls ConnectionState anchor changed"
-    p.write_text(text.replace(anchor, "\tHelloRetryRequest bool\n\n\tLocalCertificate [][]byte\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n", 1), encoding="utf-8", newline="\n")
+
+tls_common, dtls_transport, http3_dir, go_ver = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+if re.search(r"go1\.(2[7-9]|[3-9][0-9])", go_ver):
+    text = tls_common.read_text(encoding="utf-8")
+    if "LocalCertificate [][]byte" not in text:
+        anchor = "\tHelloRetryRequest bool\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n"
+        assert text.count(anchor) == 1, "psiphon-tls ConnectionState anchor changed"
+        tls_common.write_text(text.replace(anchor, "\tHelloRetryRequest bool\n\n\tLocalCertificate [][]byte\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n", 1), encoding="utf-8", newline="\n")
+
+# RawlineCore uses newer pion/srtp/v3 (transport/v5) while Psiphon's pion-webrtc uses transport/v4; inproxy WebRTC is disabled.
+dtls_text = dtls_transport.read_text(encoding="utf-8")
+buf_line = "\t\tBufferFactory: t.api.settingEngine.BufferFactory,\n"
+if buf_line in dtls_text:
+    dtls_transport.write_text(dtls_text.replace(buf_line, "", 1), encoding="utf-8", newline="\n")
+
+# RawlineCore uses newer quic-go/qpack; point Psiphon's quic-go/http3 at its own vendored qpack v0.4.0.
+for f in http3_dir.glob("*.go"):
+    t = f.read_text(encoding="utf-8")
+    if '"github.com/quic-go/qpack"' in t:
+        f.write_text(t.replace('"github.com/quic-go/qpack"', '"github.com/Psiphon-Labs/quic-go/internal/qpackv4"'), encoding="utf-8", newline="\n")
 PY
-fi
-(cd "$CORE" && go mod edit -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon -replace=github.com/Psiphon-Labs/psiphon-tls=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls)
+(cd "$CORE" && go mod edit \
+  -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 \
+  -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon \
+  -replace=github.com/Psiphon-Labs/psiphon-tls=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls \
+  -replace=github.com/Psiphon-Labs/pion-webrtc/v4=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/pion-webrtc/v4 \
+  -replace=github.com/Psiphon-Labs/quic-go=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/quic-go)
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$RAWLINE/.rlios-src/psiphon/go.mod" "$CORE"
 # The core's own pin of DTLS, which merge_gomod.py keeps, is older than two holes closed in 3.1.13: a server could be
 # impersonated (GHSA-7c2r-jhm9-43vf) and could fill the memory (GHSA-jm57-r6vj-mwg9). FreeTurn asks for this one.
