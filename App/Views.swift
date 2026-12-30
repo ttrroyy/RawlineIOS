@@ -170,7 +170,7 @@ struct LogView: View {
             return palette.light ? Color(red: 0x85 / 255, green: 0x54 / 255, blue: 0) : Color(red: 1, green: 0xA0 / 255, blue: 0)
         }
         if text.contains("INFO") || text.contains("[Info]") {
-            return palette.light ? Color(red: 0x28 / 255, green: 0x6A / 255, blue: 0x35 / 255) : Color(red: 0x86 / 255, green: 0xC1 / 255, blue: 0x66 / 255)
+            return palette.light ? Color(red: 0x15 / 255, green: 0x65 / 255, blue: 0xC0 / 255) : Color(red: 0x64 / 255, green: 0xB5 / 255, blue: 0xF6 / 255)
         }
         return palette.text
     }
