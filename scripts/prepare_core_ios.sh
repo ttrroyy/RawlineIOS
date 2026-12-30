@@ -111,9 +111,9 @@ from pathlib import Path
 p = Path(sys.argv[1])
 text = p.read_text(encoding="utf-8")
 if "LocalCertificate [][]byte" not in text:
-    anchor = "\tHelloRetryRequest bool\n"
+    anchor = "\tHelloRetryRequest bool\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n"
     assert text.count(anchor) == 1, "psiphon-tls ConnectionState anchor changed"
-    p.write_text(text.replace(anchor, anchor + "\n\tLocalCertificate [][]byte\n", 1), encoding="utf-8", newline="\n")
+    p.write_text(text.replace(anchor, "\tHelloRetryRequest bool\n\n\tLocalCertificate [][]byte\n\n\t// ekm is a closure exposed via ExportKeyingMaterial.\n", 1), encoding="utf-8", newline="\n")
 PY
 fi
 (cd "$CORE" && go mod edit -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon -replace=github.com/Psiphon-Labs/psiphon-tls=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls)
