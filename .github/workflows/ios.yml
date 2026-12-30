@@ -203,6 +203,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - { lib: csqtt, framework: RlCsqtt }

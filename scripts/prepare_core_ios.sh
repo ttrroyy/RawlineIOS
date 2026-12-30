@@ -96,6 +96,13 @@ EOF_UPSTREAM
 # scripts/build_carrier_clients.sh pins, grafted into the core's own Xray.
 fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray-core-fedarisha.git 5a3184e175b4126f585060f6a991d749844bdd56
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$("$PY" "$ROOT/go/patches/patch_fedarisha_ios.py" "$RAWLINE/.rlios-src/fedarisha" "$CORE" | tr -d '\r')" "$CORE"
+# Psiphon (CluvexStudio/psiphon-tunnel-core, same pinned commit as Rawline's script/build_psiphon.sh):
+# linked in-process for temporary WARP MASQUE region handshakes (an extension cannot spawn child binaries)
+# and stopped + GC'd immediately after the handshake completes.
+PSIPHON=83aa73b9b982e7421e00117f5b0c5aceb5dda452
+fetch_upstream "$RAWLINE/.rlios-src/psiphon" https://github.com/CluvexStudio/psiphon-tunnel-core.git "$PSIPHON"
+(cd "$CORE" && go mod edit -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon)
+"$PY" "$ROOT/go/patches/merge_gomod.py" "$RAWLINE/.rlios-src/psiphon/go.mod" "$CORE"
 # The core's own pin of DTLS, which merge_gomod.py keeps, is older than two holes closed in 3.1.13: a server could be
 # impersonated (GHSA-7c2r-jhm9-43vf) and could fill the memory (GHSA-jm57-r6vj-mwg9). FreeTurn asks for this one.
 (cd "$CORE" && go mod edit -require=github.com/pion/dtls/v3@v3.1.16)
