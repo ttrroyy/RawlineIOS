@@ -195,6 +195,17 @@ final class WarpMaker: ObservableObject {
             guard run == mine else { return nil }
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
+            if kind == "masque", outcome == .failed {
+                for altPort in [2408, 4500, 500] {
+                    guard let alt = Self.withMasquePort(profile, altPort) else { continue }
+                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:\(altPort))…") }
+                        ?? String(localized: "Проверяю подключение: \(title) (:\(altPort))…")
+                    let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
+                    guard run == mine else { return nil }
+                    if case .connected = altOutcome { return alt }
+                    if altOutcome == .busy { busy = true; break }
+                }
+            }
             // The plain WireGuard one is what an address search starts from.
             if first == nil { first = profile }
         }
@@ -212,6 +223,17 @@ final class WarpMaker: ObservableObject {
             problem = String(localized: "Напрямую WARP не подключается: в вашей сети этот адрес Cloudflare не отвечает. Найдите рабочий адрес или подключайте WARP через свой сервер.")
         }
         return nil
+    }
+
+    private static func withMasquePort(_ json: String, _ port: Int) -> String? {
+        guard var item = ProfileFormFields.object(json),
+              var outbound = item["outbound"] as? [String: Any],
+              (outbound["server_port"] as? Int) != port
+        else { return nil }
+        outbound["server_port"] = port
+        item["outbound"] = outbound
+        guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func busyText(_ server: StoredProfile) -> String {
