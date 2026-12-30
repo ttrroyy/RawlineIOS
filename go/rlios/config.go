@@ -469,8 +469,9 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if settings.BlockQUIC {
 		rules = guardQUIC(rules, quicFrom, final == tagProxy)
 	}
-	if len(set.endpoints) > 0 && (!settings.Sniff || (!settings.SniffOverride && !rulesNeedTCPSniff(rules[1:]))) {
-		// Keep UDP (DNS/QUIC) and TCP/53 DNS sniffing, while letting non-DNS TCP flows use sing-box's
+	if !settings.Sniff || (!settings.SniffOverride && !rulesNeedTCPSniff(rules[1:])) {
+		// Keep UDP (DNS/QUIC) and TCP/53 DNS sniffing, while letting non-DNS TCP flows bypass extra TCP
+		// sniffing/termination across all protocols (WireGuard, qWDTT, relays, etc.) when no domain/protocol rules follow.
 		// L3 PreMatchFlow directly into WireGuard/VPN endpoints without double TCP termination.
 		udpSniff := map[string]any{"network": "udp", "action": "sniff"}
 		tcpDnsSniff := map[string]any{"network": "tcp", "port": 53, "action": "sniff"}

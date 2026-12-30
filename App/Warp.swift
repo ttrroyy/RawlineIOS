@@ -218,16 +218,13 @@ final class WarpMaker: ObservableObject {
                     if case .connected = h2Outcome { return h2 }
                     if h2Outcome == .busy { busy = true }
                 }
-                if !busy {
-                    for altPort in [2408, 4500, 500] {
-                        guard let alt = Self.withMasquePort(profile, altPort) else { continue }
-                        status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:\(altPort))…") }
-                            ?? String(localized: "Проверяю подключение: \(title) (:\(altPort))…")
-                        let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
-                        guard run == mine else { return nil }
-                        if case .connected = altOutcome { return alt }
-                        if altOutcome == .busy { busy = true; break }
-                    }
+                if !busy, let alt = Self.withMasquePort(profile, 2408) {
+                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:2408)…") }
+                        ?? String(localized: "Проверяю подключение: \(title) (:2408)…")
+                    let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
+                    guard run == mine else { return nil }
+                    if case .connected = altOutcome { return alt }
+                    if altOutcome == .busy { busy = true }
                 }
             }
             // The plain WireGuard one is what an address search starts from.

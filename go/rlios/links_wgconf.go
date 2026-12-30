@@ -147,7 +147,7 @@ func parseWGConf(text, name string) (Profile, error) {
 		case key == "address":
 			addresses = append(addresses, splitList(strings.ReplaceAll(value, " ", ""))...)
 		case key == "dns":
-			dns = append(dns, splitList(strings.ReplaceAll(value, " ", ""))...)
+			dns = append(dns, splitList(strings.ReplaceAll(strings.ReplaceAll(value, "+", " "), " ", ""))...)
 		case key == "mtu":
 			mtu, _ = strconv.Atoi(value)
 		case key == "publickey":
