@@ -430,17 +430,24 @@ struct PrefChoiceRow: View {
     let title: String
     let options: [(String, String)]
     @Binding var selection: String
-    @State private var choosing = false
 
     var body: some View {
-        Button { choosing = true } label: {
+        Menu {
+            ForEach(options, id: \.1) { option in
+                Button {
+                    selection = option.1
+                } label: {
+                    if option.1 == selection {
+                        Label { Text(verbatim: option.0) } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        Text(verbatim: option.0)
+                    }
+                }
+            }
+        } label: {
             PrefLabel(title: title, summary: options.first { $0.1 == selection }?.0 ?? (selection.isEmpty ? "Не задано" : selection))
         }
         .buttonStyle(.plain)
-        .sheet(isPresented: $choosing) {
-            ChoiceSheet(title: Text(verbatim: title), options: options.map { (Text(verbatim: $0.0), $0.1) }, chosen: selection) { selection = $0 }
-                .mobileThemed()
-        }
     }
 }
 

@@ -122,7 +122,6 @@ struct ChoiceRow<Value: Hashable>: View {
     @Binding var selection: Value
     /// Shown when no option is the selection.
     var fallback: Text?
-    @State private var choosing = false
 
     init(_ title: LocalizedStringKey, selection: Binding<Value>, options: [(Text, Value)], fallback: Text? = nil) {
         self.init(Text(title), selection: selection, options: options, fallback: fallback)
@@ -136,7 +135,19 @@ struct ChoiceRow<Value: Hashable>: View {
     }
 
     var body: some View {
-        Button { choosing = true } label: {
+        Menu {
+            ForEach(options, id: \.1) { option in
+                Button {
+                    selection = option.1
+                } label: {
+                    if option.1 == selection {
+                        Label { option.0 } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        option.0
+                    }
+                }
+            }
+        } label: {
             HStack(spacing: 8) {
                 title.foregroundStyle(palette.text).multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -149,8 +160,5 @@ struct ChoiceRow<Value: Hashable>: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .sheet(isPresented: $choosing) {
-            ChoiceSheet(title: title, options: options, chosen: selection) { selection = $0 }.mobileThemed()
-        }
     }
 }
