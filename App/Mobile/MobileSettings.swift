@@ -7,11 +7,21 @@ struct MobileForm: ViewModifier {
     @Environment(\.palette) private var palette
 
     func body(content: Content) -> some View {
-        content
+        compact(content)
             .scrollContentBackground(.hidden)
             .background(MobileBackdrop())
             .foregroundStyle(palette.text)
             .font(.geologica(16))
+            .environment(\.defaultMinListHeaderHeight, 24)
+            .environment(\.defaultMinListRowHeight, 44)
+    }
+
+    @ViewBuilder private func compact(_ content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.listSectionSpacing(12)
+        } else {
+            content
+        }
     }
 }
 

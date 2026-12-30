@@ -366,7 +366,6 @@ struct PrefTextRow: View {
     var placeholder: String?
     /// Ready values: a tap offers them, with typing one's own last.
     var suggestions: [String] = []
-    @State private var choosing = false
     @State private var editing = false
     @State private var draft = ""
 
@@ -375,12 +374,24 @@ struct PrefTextRow: View {
             if suggestions.isEmpty {
                 Button(action: edit) { PrefLabel(title: title, summary: summary) }
             } else {
-                Button { choosing = true } label: { PrefLabel(title: title, summary: summary) }
-                    .sheet(isPresented: $choosing) {
-                        ChoiceSheet(title: Text(verbatim: title),
-                                    options: (value.isEmpty || suggestions.contains(value) ? suggestions : suggestions + [value]).map { (Text(verbatim: $0), $0) },
-                                    chosen: value, other: edit) { value = $0 }.mobileThemed()
+                Menu {
+                    let list = value.isEmpty || suggestions.contains(value) ? suggestions : suggestions + [value]
+                    ForEach(list, id: \.self) { item in
+                        Button {
+                            value = item
+                        } label: {
+                            if item == value {
+                                Label { Text(verbatim: item) } icon: { Image(systemName: "checkmark") }
+                            } else {
+                                Text(verbatim: item)
+                            }
+                        }
                     }
+                    Divider()
+                    Button("Ввести вручную", action: edit)
+                } label: {
+                    PrefLabel(title: title, summary: summary)
+                }
             }
         }
         .buttonStyle(.plain)
