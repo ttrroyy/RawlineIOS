@@ -98,16 +98,19 @@ struct HomeOrb: View {
         guard connected || connecting else { return String(localized: "Нажмите для подключения") }
         if let state = live.transports.first(where: { $0.error.isEmpty }) {
             let steps = ["mrtt", "csqtt"].contains(state.kind)
-            switch state.stage {
-            case "authorizing": return steps ? String(localized: "Получение TURN-кредов") : String(localized: "Авторизация VK…")
-            case "captcha": return steps ? String(localized: "Решение Smart Captcha") : String(localized: "Подтверждение VK…")
-            case "waiting_vk": return String(localized: "Ожидание VK…")
-            case "connecting": return steps ? String(localized: "Подключение через TURN") : String(localized: "Подключение…")
-            case "handshake": return steps ? String(localized: "Handshake с сервером") : String(localized: "Подключение…")
-            case "workers": return steps ? String(localized: "Активация воркеров") : String(localized: "Подключение…")
-            case "reconnecting": return String(localized: "Переподключение…")
-            case "preparing": return String(localized: "Подключение…")
-            default: break
+            let settled = connected && vpn.connectedDate.map { Date().timeIntervalSince($0) > 4 } == true
+            if !(settled && state.stage == "preparing") {
+                switch state.stage {
+                case "authorizing": return steps ? String(localized: "Получение TURN-кредов") : String(localized: "Авторизация VK…")
+                case "captcha": return steps ? String(localized: "Решение Smart Captcha") : String(localized: "Подтверждение VK…")
+                case "waiting_vk": return String(localized: "Ожидание VK…")
+                case "connecting": return steps ? String(localized: "Подключение через TURN") : String(localized: "Подключение…")
+                case "handshake": return steps ? String(localized: "Handshake с сервером") : String(localized: "Подключение…")
+                case "workers": return steps ? String(localized: "Активация воркеров") : String(localized: "Подключение…")
+                case "reconnecting": return String(localized: "Переподключение…")
+                case "preparing": return String(localized: "Подключение…")
+                default: break
+                }
             }
         }
         if vpn.status == .reasserting { return String(localized: "Переподключение…") }

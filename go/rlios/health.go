@@ -95,9 +95,13 @@ func (h *transportHealth) accept(line string) string {
 			h.wrapTimeouts++
 		}
 	}
-	if strings.Contains(line, "[READY]") || strings.Contains(line, "[CSQTT diagnostic] READY") || strings.Contains(line, "[MRTT diagnostic] READY") {
+	if strings.Contains(line, "[READY]") || strings.Contains(line, "[CSQTT diagnostic] READY") || strings.Contains(line, "[MRTT diagnostic] READY") ||
+		containsFold(line, "socks5 listening") || containsFold(line, "socks5 server listening") ||
+		containsFold(line, "proxy listening") || containsFold(line, "tunnel ready") ||
+		containsFold(line, "session established") || containsFold(line, "dtls connected") {
 		n := max(1, h.active())
 		h.workers = &n
+		h.everActive, h.wrapTimeouts = true, 0
 	}
 	if strings.HasPrefix(line, "transport stopped:") {
 		h.exited = true

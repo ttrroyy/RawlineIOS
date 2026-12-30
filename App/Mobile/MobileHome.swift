@@ -827,6 +827,14 @@ struct MobileHomeView: View {
                 .overlay(RoundedRectangle(cornerRadius: MobilePalette.card, style: .continuous).strokeBorder(palette.outline))
                 .padding(.horizontal, 16).padding(.bottom, 12)
                 .onTapGesture { store.message = nil }
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .onEnded { value in
+                            if value.translation.height > 18 || abs(value.translation.width) > 36 {
+                                withAnimation(.easeOut(duration: 0.16)) { store.message = nil }
+                            }
+                        }
+                )
                 .task(id: message) {
                     try? await Task.sleep(nanoseconds: 4_000_000_000)
                     if store.message == message { store.message = nil }
