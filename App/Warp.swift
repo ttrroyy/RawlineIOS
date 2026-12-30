@@ -482,7 +482,7 @@ struct WarpAddView: View {
     @State private var kind = "auto"
     @State private var server: UUID?
     @State private var usePsiphon = false
-    @State private var psiphonRegion = "DE"
+    @State private var psiphonRegion = ""
     @State private var chained = true
     @State private var handshakeOnly = false
     @State private var name = ""
@@ -491,6 +491,7 @@ struct WarpAddView: View {
     @State private var finding: StoredProfile?
 
     private static let psiphonRegions: [(code: String, label: String)] = [
+        ("", "Как у сервера (без Psiphon)"),
         ("DE", "🇩🇪 Германия (DE)"), ("NL", "🇳🇱 Нидерланды (NL)"), ("US", "🇺🇸 США (US)"),
         ("GB", "🇬🇧 Великобритания (GB)"), ("FR", "🇫🇷 Франция (FR)"), ("FI", "🇫🇮 Финляндия (FI)"),
         ("SE", "🇸🇪 Швеция (SE)"), ("CH", "🇨🇭 Швейцария (CH)"), ("PL", "🇵🇱 Польша (PL)"),
@@ -547,9 +548,9 @@ struct WarpAddView: View {
                         NavigationLink { WarpServerPicker(servers: servers, allowPsiphon: kind == "auto" || kind == "masque", choice: $server, usePsiphon: $usePsiphon) } label: {
                             LabeledContent("Подключать", value: usePsiphon ? String(localized: "Смена региона через Psiphon (напрямую)") : (through?.name ?? String(localized: "Напрямую, без сервера")))
                         }
-                        if usePsiphon {
-                            ChoiceRow("Страна", selection: $psiphonRegion,
-                                      options: Self.psiphonRegions.map { (Text(verbatim: $0.label), $0.code) })
+                        if usePsiphon || (through != nil && kind == "masque") {
+                            ChoiceRow("Страна Psiphon", selection: $psiphonRegion,
+                                      options: Self.psiphonRegions.filter { !usePsiphon || !$0.code.isEmpty }.map { (Text(verbatim: $0.label), $0.code) })
                         }
                         if through != nil {
                             // Only a connection that starts at the server changes the region.
@@ -606,7 +607,10 @@ struct WarpAddView: View {
                 WarpFinderView(profile: draft) { save($0) }.environmentObject(store).mobileThemed()
             }
         }
-        .onChange(of: usePsiphon) { on in if on && kind == "auto" { kind = "masque" } }
+        .onChange(of: usePsiphon) { on in
+            if on && kind == "auto" { kind = "masque" }
+            if on && psiphonRegion.isEmpty { psiphonRegion = "DE" }
+        }
         .onChange(of: kind) { newKind in
             if newKind != "auto" && newKind != "masque" && usePsiphon {
                 usePsiphon = false
@@ -617,7 +621,8 @@ struct WarpAddView: View {
     }
 
     private func start() {
-        let through = through, direct = direct, region = usePsiphon ? psiphonRegion : ""
+        let through = through, direct = direct
+        let region = (usePsiphon || (through != nil && kind == "masque")) ? psiphonRegion : ""
         let chosenKind = usePsiphon ? "masque" : kind
         Task {
             guard let made = await maker.make(chosenKind, through: through, handshakeOnly: direct, handshakeRegion: region,
@@ -628,7 +633,7 @@ struct WarpAddView: View {
 
     private func save(_ json: String) {
         do {
-            _ = try store.keepWarp(json, name: title, group: group, chainAfter: (!usePsiphon && (chained || direct)) ? server : nil)
+            _ = try store.keepWarp(json, name: title, group: group, chainAfter: (chained || direct) ? server : nil)
             dismiss()
         } catch { maker.failed(error) }
     }
