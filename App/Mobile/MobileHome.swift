@@ -693,6 +693,7 @@ struct MobileHomeView: View {
             Button { Task { await store.update(subscription) } } label: { Label("Обновить подписку", systemImage: "arrow.triangle.2.circlepath") }
         }
         Button { store.test(profiles) } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }
+        Button { for p in profiles where p.supported { store.ipTest(p) } } label: { Label("Тест выходного IP", systemImage: "globe") }.disabled(profiles.isEmpty)
         Button { tool = .compound(profiles) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }.disabled(profiles.isEmpty)
         if let subscription {
             Button { go(.subscription(subscription.id)) } label: { Label("Настройки", systemImage: "gearshape") }

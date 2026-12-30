@@ -732,7 +732,7 @@ final class ProfileStore: ObservableObject {
                 if !err.isEmpty {
                     self.exitInfo[id] = "✕ \(err)"
                 } else {
-                    self.exitInfo[id] = [ip, Self.flag(country)].filter { !$0.isEmpty }.joined(separator: " · ")
+                    self.exitInfo[id] = [Self.flag(country), ip].filter { !$0.isEmpty }.joined(separator: " ")
                 }
             },
             onDone: { [weak self] in
@@ -848,7 +848,7 @@ final class ProfileStore: ObservableObject {
                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let ip = json[ipKey] as? String, !ip.isEmpty else { continue }
                 let country = json[countryKey] as? String ?? ""
-                return [ip, flag(country)].filter { !$0.isEmpty }.joined(separator: " · ")
+                return [flag(country), ip].filter { !$0.isEmpty }.joined(separator: " ")
             } catch {
                 failure = error.localizedDescription
             }

@@ -113,7 +113,9 @@ enum WarpCheck {
         guard wanted() else { return .failed }
         let result = Result()
         var kept: URLTestCallback?
-        let timeout = Int32(max(8, min(30, settings.testTimeout)) * 1000)
+        let minSeconds = warp.contains("\"handshake_region\"") ? 30
+            : warp.contains("\"detour_handshake_only\":true") || warp.contains("\"detour_handshake_only\": true") ? 20 : 12
+        let timeout = Int32(max(minSeconds, min(45, settings.testTimeout)) * 1000)
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let callback = URLTestCallback(onResult: { _, ms in if ms >= 0 { result.latency = ms } }, onDone: { done.resume() })
             kept = callback
@@ -334,6 +336,9 @@ struct WarpView: View {
             }.mobileRow()
             Section {
                 Button { adding = true } label: { Label("Добавить WARP", systemImage: "plus") }
+                if let target = chosen ?? list.first {
+                    Button { finding = target } label: { Label("Найти рабочий адрес WARP", systemImage: "magnifyingglass") }
+                }
                 if list.isEmpty {
                     Text("Пока ни одного. Нажмите «Добавить WARP»: Rawline зарегистрирует его в Cloudflare, проверит подключение и только после этого добавит.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -521,7 +526,7 @@ struct WarpAddView: View {
                         }
                     } header: { Text("Вид") }.mobileRow()
                     Section {
-                        NavigationLink { WarpServerPicker(servers: servers, choice: $server, usePsiphon: $usePsiphon) } label: {
+                        NavigationLink { WarpServerPicker(servers: servers, allowPsiphon: kind == "auto" || kind == "masque", choice: $server, usePsiphon: $usePsiphon) } label: {
                             LabeledContent("Подключать", value: usePsiphon ? String(localized: "Смена региона через Psiphon (напрямую)") : (through?.name ?? String(localized: "Напрямую, без сервера")))
                         }
                         if usePsiphon {
@@ -583,7 +588,12 @@ struct WarpAddView: View {
                 WarpFinderView(profile: draft) { save($0) }.environmentObject(store).mobileThemed()
             }
         }
-        .onChange(of: usePsiphon) { on in if on { kind = "masque" } }
+        .onChange(of: usePsiphon) { on in if on && kind == "auto" { kind = "masque" } }
+        .onChange(of: kind) { newKind in
+            if newKind != "auto" && newKind != "masque" && usePsiphon {
+                usePsiphon = false
+            }
+        }
         .interactiveDismissDisabled(maker.running)
         .onDisappear { maker.cancel() }
     }
@@ -628,6 +638,7 @@ private struct WarpHostsView: View {
 private struct WarpServerPicker: View {
     @Environment(\.dismiss) private var dismiss
     let servers: [StoredProfile]
+    var allowPsiphon: Bool = true
     @Binding var choice: UUID?
     @Binding var usePsiphon: Bool
     @State private var search = ""
@@ -645,18 +656,20 @@ private struct WarpServerPicker: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    Button { usePsiphon = true; choice = nil; dismiss() } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Смена региона через Psiphon (напрямую)")
-                                Text("Выбор страны без своего сервера").font(.caption).foregroundStyle(.secondary)
+                    if allowPsiphon {
+                        Button { usePsiphon = true; choice = nil; dismiss() } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Смена региона через Psiphon (напрямую)")
+                                    Text("Выбор страны без своего сервера").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                ChoiceMark(usePsiphon)
                             }
-                            Spacer()
-                            ChoiceMark(usePsiphon)
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 ForEach(servers.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { profile in
                     Button { usePsiphon = false; choice = profile.id; dismiss() } label: {
