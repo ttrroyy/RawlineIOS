@@ -762,8 +762,36 @@ struct MobileHomeView: View {
             list.append(.choice("URL", "link") { copy(link) })
             list.append(.choice(String(localized: "QR-код"), "qrcode") { sharingQR = profile })
         }
+        if canExportConf(profile) {
+            list.append(.choice(".conf", "doc.text") { exportConf(profile) })
+        }
         list.append(.choice("JSON", "curlybraces") { copy(Self.pretty(profile.json)) })
         return list
+    }
+
+    private func canExportConf(_ profile: StoredProfile) -> Bool {
+        guard ["wireguard", "amneziawg"].contains(profile.type) else { return false }
+        var error: NSError?
+        return !RliosExportWGConf(profile.json, &error).isEmpty && error == nil
+    }
+
+    private func exportConf(_ profile: StoredProfile) {
+        var error: NSError?
+        let text = RliosExportWGConf(profile.json, &error)
+        guard error == nil, !text.isEmpty else {
+            store.message = error?.localizedDescription ?? String(localized: "Не удалось экспортировать .conf")
+            return
+        }
+        let safe = profile.name.replacingOccurrences(of: "[^A-Za-z0-9._-]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        let base = safe.isEmpty ? (profile.type == "amneziawg" ? "amneziawg" : "wireguard") : safe
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rawline-\(base).conf")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            sharing = ShareTarget(url: url)
+        } catch {
+            store.message = error.localizedDescription
+        }
     }
 
     private func copy(_ value: String) {
@@ -794,6 +822,11 @@ struct MobileHomeView: View {
         if let link = profile.shareLink {
             Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
             Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
+        }
+        if canExportConf(profile) {
+            Button { leave { exportConf(profile) } } label: {
+                Label(profile.type == "amneziawg" ? "Экспорт AmneziaWG (.conf)" : "Экспорт WireGuard (.conf)", systemImage: "doc.text")
+            }
         }
         if TurnChoice.takes(profile) {
             Button { leave { choosingTurn = profile } } label: { Label("Источник TURN", systemImage: "person.crop.circle") }

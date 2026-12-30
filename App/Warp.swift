@@ -210,7 +210,15 @@ final class WarpMaker: ObservableObject {
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
             if kind == "masque", outcome == .failed {
-                if !handshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile) {
+                if let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com") {
+                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (SNI)…") }
+                        ?? String(localized: "Проверяю подключение: \(title) (SNI)…")
+                    let sniOutcome = await WarpCheck.run(withSni, through: server, settings: settings, wanted: { run == mine })
+                    guard run == mine else { return nil }
+                    if case .connected = sniOutcome { return withSni }
+                    if sniOutcome == .busy { busy = true }
+                }
+                if !busy, !handshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile) {
                     status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (HTTP/2 TCP)…") }
                         ?? String(localized: "Проверяю подключение: \(title) (HTTP/2 TCP)…")
                     let h2Outcome = await WarpCheck.run(h2, through: server, settings: settings, wanted: { run == mine })
@@ -252,6 +260,21 @@ final class WarpMaker: ObservableObject {
         else { return nil }
         outbound["handshake_region"] = region
         outbound.removeValue(forKey: "detour_handshake_only")
+        item["outbound"] = outbound
+        guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func withMasqueSni(_ json: String, _ sni: String) -> String? {
+        guard var item = ProfileFormFields.object(json),
+              var outbound = item["outbound"] as? [String: Any]
+        else { return nil }
+        var tls = (outbound["tls"] as? [String: Any]) ?? ["enabled": true]
+        let current = (tls["server_name"] as? String) ?? ""
+        guard current.isEmpty else { return nil }
+        tls["enabled"] = true
+        tls["server_name"] = sni
+        outbound["tls"] = tls
         item["outbound"] = outbound
         guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
         return String(data: data, encoding: .utf8)

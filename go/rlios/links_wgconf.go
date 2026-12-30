@@ -6,7 +6,9 @@ package rlios
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"regexp"
@@ -309,4 +311,141 @@ func parsePhobos(link string) (Profile, error) {
 		return parsePhobosSocks(conf, name)
 	}
 	return parseWGConf(conf, name)
+}
+
+// ExportWGConf turns a stored WireGuard / AmneziaWG / WARP profile JSON into wg-quick / AmneziaWG .conf text.
+// Profiles using a wg-obfuscator / wgobfs wrapper return an error.
+func ExportWGConf(profileJSON string) (string, error) {
+	var p Profile
+	if err := json.Unmarshal([]byte(profileJSON), &p); err != nil {
+		return "", err
+	}
+	if p.Outbound == nil || p.Outbound["type"] != "wireguard" {
+		return "", errors.New("not a WireGuard profile")
+	}
+	if obfs, ok := p.Outbound["obfs"].(map[string]any); ok && len(obfs) > 0 {
+		return "", errors.New("obfuscated WireGuard uses Phobos config")
+	}
+	peers, _ := p.Outbound["peers"].([]any)
+	if len(peers) == 0 {
+		return "", errors.New("no peer")
+	}
+	peer, _ := peers[0].(map[string]any)
+	if peer == nil {
+		return "", errors.New("invalid peer")
+	}
+	str := func(m map[string]any, k string) string {
+		if v, ok := m[k]; ok && v != nil {
+			switch t := v.(type) {
+			case string:
+				return strings.TrimSpace(t)
+			case float64:
+				return strconv.FormatInt(int64(t), 10)
+			case bool:
+				if t {
+					return "true"
+				}
+			}
+		}
+		return ""
+	}
+	strList := func(m map[string]any, k string) []string {
+		var out []string
+		switch t := m[k].(type) {
+		case string:
+			if s := strings.TrimSpace(t); s != "" {
+				out = append(out, s)
+			}
+		case []any:
+			for _, item := range t {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					out = append(out, strings.TrimSpace(s))
+				}
+			}
+		}
+		return out
+	}
+	priv := str(p.Outbound, "private_key")
+	pub := str(peer, "public_key")
+	addr := str(peer, "address")
+	port := int(0)
+	if v, ok := peer["port"].(float64); ok {
+		port = int(v)
+	}
+	if priv == "" || pub == "" || addr == "" || port <= 0 || port > 65535 {
+		return "", errors.New("incomplete WireGuard profile")
+	}
+	endpoint := fmt.Sprintf("%s:%d", addr, port)
+	if strings.Contains(addr, ":") {
+		endpoint = fmt.Sprintf("[%s]:%d", addr, port)
+	}
+	addresses := strList(p.Outbound, "address")
+	dns := strList(p.Outbound, "dns")
+	allowed := strList(peer, "allowed_ips")
+	if len(allowed) == 0 {
+		allowed = []string{"0.0.0.0/0", "::/0"}
+	}
+	for _, s := range []string{priv, pub, str(peer, "pre_shared_key"), strings.Join(addresses, ","), strings.Join(dns, ","), endpoint} {
+		if strings.ContainsAny(s, "\r\n") {
+			return "", errors.New("invalid newline in profile field")
+		}
+	}
+	var b strings.Builder
+	b.WriteString("[Interface]\n")
+	b.WriteString("PrivateKey = " + priv + "\n")
+	b.WriteString("Address = " + strings.Join(addresses, ", ") + "\n")
+	if len(dns) > 0 {
+		b.WriteString("DNS = " + strings.Join(dns, ", ") + "\n")
+	}
+	if v, ok := p.Outbound["mtu"].(float64); ok && int(v) > 0 {
+		b.WriteString(fmt.Sprintf("MTU = %d\n", int(v)))
+	}
+	if awg, ok := p.Outbound["amnezia_wg"].(map[string]any); ok && len(awg) > 0 {
+		fields := [][2]string{
+			{"jc", "Jc"}, {"jmin", "Jmin"}, {"jmax", "Jmax"},
+			{"s1", "S1"}, {"s2", "S2"}, {"s3", "S3"}, {"s4", "S4"},
+			{"h1", "H1"}, {"h2", "H2"}, {"h3", "H3"}, {"h4", "H4"},
+			{"i1", "I1"}, {"i2", "I2"}, {"i3", "I3"}, {"i4", "I4"}, {"i5", "I5"},
+			{"header_protection_key", "HeaderProtectionKey"},
+			{"content_padding_addition", "ContentPaddingAddition"},
+			{"rekey_after_time", "RekeyAfterTime"},
+			{"rekey_timeout", "RekeyTimeout"},
+			{"reject_after_time", "RejectAfterTime"},
+			{"keepalive_timeout", "KeepaliveTimeout"},
+			{"max_handshake_attempts", "MaxHandshakeAttempts"},
+		}
+		for _, f := range fields {
+			if val := str(awg, f[0]); val != "" && !strings.ContainsAny(val, "\r\n") {
+				b.WriteString(f[1] + " = " + val + "\n")
+			}
+		}
+		if v, ok := awg["random_trailers"].(bool); ok && v {
+			b.WriteString("RandomTrailers = true\n")
+		}
+		if v, ok := awg["disable_cookies"].(bool); ok && v {
+			b.WriteString("DisableCookies = true\n")
+		}
+	}
+	b.WriteString("\n[Peer]\n")
+	b.WriteString("PublicKey = " + pub + "\n")
+	if psk := str(peer, "pre_shared_key"); psk != "" {
+		b.WriteString("PresharedKey = " + psk + "\n")
+	}
+	b.WriteString("AllowedIPs = " + strings.Join(allowed, ", ") + "\n")
+	b.WriteString("Endpoint = " + endpoint + "\n")
+	if ka := str(peer, "persistent_keepalive_interval"); ka != "" {
+		b.WriteString("PersistentKeepalive = " + ka + "\n")
+	}
+	if res, ok := peer["reserved"].([]any); ok && len(res) > 0 {
+		var parts []string
+		for _, item := range res {
+			if n, ok := item.(float64); ok {
+				parts = append(parts, strconv.Itoa(int(n)))
+			}
+		}
+		if len(parts) > 0 {
+			b.WriteString("# Reserved = " + strings.Join(parts, ",") + "\n")
+		}
+	}
+	return b.String(), nil
 }
