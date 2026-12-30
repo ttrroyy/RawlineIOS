@@ -479,6 +479,7 @@ struct AccountLabView: View {
 struct AppearanceView: View {
     @AppStorage("uiStyle") private var style = MobileStyle.neutral.rawValue
     @AppStorage("nightMode") private var night = MobileNight.system.rawValue
+    @AppStorage("showServerAddress") private var showServerAddress = true
     @Environment(\.palette) private var palette
 
     /// The theme on the screen while the system's light or dark mode decides it.
@@ -511,6 +512,7 @@ struct AppearanceView: View {
                 ChoiceRow("Тема", selection: theme, options: Self.themes.indices.map { (Text(verbatim: Self.themes[$0].name), $0) },
                           fallback: Text(verbatim: inEffect))
                 NavigationLink { MobileLayoutEditorView() } label: { Text("Редактировать интерфейс") }
+                Toggle("Показывать адрес сервера", isOn: $showServerAddress)
             }.mobileRow()
         }
         .mobileForm()

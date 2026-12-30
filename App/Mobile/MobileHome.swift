@@ -924,6 +924,7 @@ struct TightLabel: LabelStyle {
 /// in its colour, a pin, and the chevron to the editor; the chosen one is tinted.
 struct ServerRow: View {
     @Environment(\.palette) private var palette
+    @AppStorage("showServerAddress") private var showServerAddress = true
     let profile: StoredProfile
     let selected: Bool
     let latency: Int?
@@ -943,6 +944,9 @@ struct ServerRow: View {
                 HStack(spacing: 6) {
                     Text(split.rest).font(.geologica(17, .bold)).lineLimit(1)
                     if warp { WarpMark() }
+                }
+                if showServerAddress, !addressText.isEmpty {
+                    Text(addressText).font(.geologica(12)).foregroundStyle(palette.muted.opacity(0.85)).lineLimit(1)
                 }
                 Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
             }
@@ -964,10 +968,33 @@ struct ServerRow: View {
                 Spacer().frame(width: 14)
             }
         }
-        .frame(minHeight: 58)
+        .frame(minHeight: showServerAddress && !addressText.isEmpty ? 68 : 58)
         .glass(MobilePalette.row + 10, tint: selected ? palette.accent : nil)
         .contentShape(Rectangle())
         .movesAsOne()
+    }
+
+    private var addressText: String {
+        if profile.isGroup || profile.type == "chain" || profile.type == "autoselector" { return "" }
+        let direct = WarpProfiles.address(profile)
+        if !direct.isEmpty { return direct }
+        guard let root = ProfileFormFields.object(profile.json) else { return "" }
+        if let xray = root["xray"] as? [String: Any],
+           let settings = xray["settings"] as? [String: Any] {
+            let entry = (settings["vnext"] as? [[String: Any]])?.first ?? (settings["servers"] as? [[String: Any]])?.first
+            if let host = entry?["address"] as? String, !host.isEmpty {
+                let port = entry?["port"] as? Int
+                return (host.contains(":") ? "[\(host)]" : host) + (port.map { ":\($0)" } ?? "")
+            }
+        }
+        if let carrier = root["carrier"] as? [String: Any] {
+            let host = (carrier["host"] as? String) ?? (carrier["server"] as? String) ?? ""
+            if !host.isEmpty {
+                let port = (carrier["port"] as? Int) ?? (carrier["peer"] as? Int) ?? (carrier["server_port"] as? Int)
+                return (host.contains(":") ? "[\(host)]" : host) + (port.map { ":\($0)" } ?? "")
+            }
+        }
+        return ""
     }
 
     private var subtitle: String {
