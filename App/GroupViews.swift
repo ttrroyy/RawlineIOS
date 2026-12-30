@@ -27,7 +27,9 @@ struct GroupBuilderView: View {
     @State private var stallCheck = false
 
     private var candidates: [StoredProfile] {
-        store.db.profiles.filter { $0.supported && !$0.isGroup && $0.type != "fullconfig" }
+        store.db.profiles.filter {
+            $0.supported && $0.type != "fullconfig" && (!$0.isGroup || (kind == "chain" && $0.type == "urltest"))
+        }
     }
 
     var body: some View {
@@ -39,6 +41,11 @@ struct GroupBuilderView: View {
                         Text("Цепочка").tag("chain")
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: kind) { newKind in
+                        if newKind != "chain" {
+                            picked.removeAll { id in store.db.profiles.first(where: { $0.id == id })?.type == "urltest" }
+                        }
+                    }
                     TextField("Название", text: $name)
                 } footer: {
                     Text(kind == "chain"

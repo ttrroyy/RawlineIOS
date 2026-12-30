@@ -220,11 +220,11 @@ func (s *proxySet) addChain(p Profile, tag, detour string) error {
 	}
 	prev := detour
 	for i, m := range members {
-		if len(m.Members) > 0 {
+		if len(m.Members) > 0 && m.Type != "urltest" {
 			return errors.New("groups cannot be nested")
 		}
 		hop := tag + "-hop" + strconv.Itoa(i)
-		if i == len(p.Members)-1 {
+		if i == len(members)-1 {
 			hop = tag
 		}
 		if err := s.add(m, hop, prev); err != nil {
@@ -273,6 +273,9 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		// (its own is every 15 seconds) and no more probes at once than urltest has.
 		group["type"], group["stall_check"] = "auto-selector", true
 		group["watch_interval"], group["bench_interval"], group["concurrency"] = "5m", "30m", 10
+		if detour != "" {
+			group["upstream"] = detour
+		}
 	} else {
 		group["idle_timeout"] = "30m"
 	}
@@ -350,7 +353,7 @@ func NewGroup(kind, name string, members []Profile) (Profile, error) {
 		return Profile{}, fmt.Errorf("unknown group type %q", kind)
 	}
 	for _, m := range members {
-		if len(m.Members) > 0 {
+		if len(m.Members) > 0 && !(kind == "chain" && m.Type == "urltest") {
 			return Profile{}, errors.New("groups cannot be nested")
 		}
 	}
