@@ -78,6 +78,44 @@ func TestLANInbound(t *testing.T) {
 	}
 }
 
+func TestWireGuardSkipsTCPSniffWithoutDomainRules(t *testing.T) {
+	wg, err := ParseLink("wireguard://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA%3D@1.2.3.4:51820?publickey=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB%3D&address=10.0.0.2/32#Keenetic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Default settings (Sniff=true, no domain/rule_set rules): TCP sniff must be scoped to port 53 so
+	// sing-box 1.15 uses native L3 PreMatchFlow into endpoint/wireguard.
+	s := DefaultSettings()
+	s.Sniff = true
+	s.DirectRU = false
+	s.Adblock = false
+	run, err := BuildConfig(wg, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := run.Core["route"].(map[string]any)["rules"].([]any)
+	first := rules[0].(map[string]any)
+	second := rules[1].(map[string]any)
+	if first["action"] != "sniff" || first["network"] != "udp" {
+		t.Fatalf("want udp sniff first, got %v", first)
+	}
+	if second["action"] != "sniff" || second["network"] != "tcp" || second["port"] != 53 {
+		t.Fatalf("want tcp:53 sniff second, got %v", second)
+	}
+
+	// With DirectRU enabled, domain_suffix rules need full TCP sniffing.
+	s.DirectRU = true
+	runRU, err := BuildConfig(wg, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rulesRU := runRU.Core["route"].(map[string]any)["rules"].([]any)
+	firstRU := rulesRU[0].(map[string]any)
+	if firstRU["action"] != "sniff" || firstRU["network"] != nil {
+		t.Fatalf("want unscoped sniff when DirectRU is on, got %v", firstRU)
+	}
+}
+
 func TestRelayImportDefaults(t *testing.T) {
 	t.Cleanup(func() { _ = SetRelayImportDefaults("") })
 	if err := SetRelayImportDefaults(`{"qwdtt":{"mode":"raw","turn_tcp":false,"obfs":"video"},"wdttplus":{"prefer_teams":true,"tcp_only":true}}`); err != nil {

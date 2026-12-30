@@ -469,6 +469,17 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if settings.BlockQUIC {
 		rules = guardQUIC(rules, quicFrom, final == tagProxy)
 	}
+	if len(set.endpoints) > 0 && (!settings.Sniff || (!settings.SniffOverride && !rulesNeedTCPSniff(rules[1:]))) {
+		// Keep UDP (DNS/QUIC) and TCP/53 DNS sniffing, while letting non-DNS TCP flows use sing-box's
+		// L3 PreMatchFlow directly into WireGuard/VPN endpoints without double TCP termination.
+		udpSniff := map[string]any{"network": "udp", "action": "sniff"}
+		tcpDnsSniff := map[string]any{"network": "tcp", "port": 53, "action": "sniff"}
+		if !settings.Sniff {
+			udpSniff["sniffer"] = []string{"dns"}
+			tcpDnsSniff["sniffer"] = []string{"dns"}
+		}
+		rules = append([]any{udpSniff, tcpDnsSniff}, rules[1:]...)
+	}
 	dns := map[string]any{"servers": []any{remoteDNS, directDNS, bootstrapDNS}, "rules": dnsRules, "strategy": strategy}
 	dnsSets, err := applyDNSSettings(dns, settings, throughXray)
 	if err != nil {
@@ -571,6 +582,75 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	modernFragments(config)
 	run.Core = config
 	return run, nil
+}
+
+func rulesNeedTCPSniff(rules []any) bool {
+	for _, item := range rules {
+		rule, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if rule["type"] == "logical" {
+			if sub, ok := rule["rules"].([]any); ok && rulesNeedTCPSniff(sub) {
+				return true
+			}
+			continue
+		}
+		if netVal, hasNet := rule["network"]; hasNet {
+			allowsTCP := false
+			switch v := netVal.(type) {
+			case string:
+				allowsTCP = strings.EqualFold(v, "tcp")
+			case []string:
+				for _, s := range v {
+					if strings.EqualFold(s, "tcp") {
+						allowsTCP = true
+						break
+					}
+				}
+			case []any:
+				for _, s := range v {
+					if str, ok := s.(string); ok && strings.EqualFold(str, "tcp") {
+						allowsTCP = true
+						break
+					}
+				}
+			default:
+				allowsTCP = true
+			}
+			if !allowsTCP {
+				continue
+			}
+		}
+		for _, k := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "geosite", "rule_set", "client"} {
+			if _, exists := rule[k]; exists {
+				return true
+			}
+		}
+		if protoVal, hasProto := rule["protocol"]; hasProto {
+			switch v := protoVal.(type) {
+			case string:
+				if !strings.EqualFold(v, "dns") {
+					return true
+				}
+			case []string:
+				for _, s := range v {
+					if !strings.EqualFold(s, "dns") {
+						return true
+					}
+				}
+			case []any:
+				for _, s := range v {
+					if str, ok := s.(string); !ok || !strings.EqualFold(str, "dns") {
+						return true
+					}
+				}
+			default:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func firstNonEmpty(values ...string) string {
