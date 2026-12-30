@@ -111,9 +111,11 @@ for os in ios linux; do
   (cd "$CORE" && GOFLAGS=-mod=mod GOOS=$os GOARCH=arm64 CGO_ENABLED=0 go list -deps \
     -tags with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,rlios_core $(cat carriers/packages.txt) > /dev/null)
 done
-# go.sum for the bind itself (rlios with the grafted fedarisha package).
-(cd "$CORE" && GOFLAGS=-mod=mod GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go list -deps \
-  -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_low_memory,rlios_core ./mobile ./rlios > /dev/null)
+# go.sum for the bind itself (rlios with the grafted fedarisha and psiphon packages).
+for os in ios linux; do
+  (cd "$CORE" && GOFLAGS=-mod=mod GOOS=$os GOARCH=arm64 CGO_ENABLED=0 go list -deps \
+    -tags with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_low_memory,rlios_core ./mobile ./rlios > /dev/null)
+done
 
 # Same REALITY client overlay as script/build_android.sh, but for its patch_windows.py: the 96 MB it lets a connection
 # receive are not for a process of 50 MB, and patch_memory_ios.py keeps paused downloads from stopping a tunnel. Its
