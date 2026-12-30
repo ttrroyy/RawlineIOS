@@ -396,6 +396,9 @@ func parseMasque(link string) (Profile, error) {
 	if only := q.Get("detour_handshake_only"); only == "true" || only == "1" {
 		out["detour_handshake_only"] = true
 	}
+	if region := strings.ToUpper(strings.TrimSpace(q.Get("handshake_region"))); len(region) == 2 {
+		out["handshake_region"] = region
+	}
 	tls := tlsOptions(q, server, true)
 	delete(tls, "reality")
 	out["tls"] = tls
