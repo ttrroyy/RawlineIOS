@@ -177,7 +177,7 @@ func probeWarp(ctx context.Context, shake warpHandshake, targets []netip.AddrPor
 // FindWarp looks for addresses the WARP profile works on: handshakes with random addresses of Cloudflare's ranges on
 // the usual ports, then on all known ones, then with junk packets in front, then with more patience. An address counts
 // when a page opened through it, as filters often let the handshake alone through.
-func FindWarp(profileJSON, settingsJSON, testURL string, ipv6 bool, callback FinderCallback) error {
+func FindWarp(profileJSON, settingsJSON, testURL string, ipv6, extendedPorts bool, callback FinderCallback) error {
 	if callback == nil {
 		return errors.New("nil callback")
 	}
@@ -211,11 +211,18 @@ func FindWarp(profileJSON, settingsJSON, testURL string, ipv6 bool, callback Fin
 	ranges := warpWireGuardRanges
 	if p.Outbound["type"] == "masque" {
 		ranges = warpMasqueRanges
+		masquePorts := warpMasquePrimaryPorts
+		if extendedPorts {
+			masquePorts = warpMasquePorts
+		}
 		// More TLS handshakes at once lose answers.
-		passes = []pass{{plain, false, 8, warpMasquePorts, 16, 1500 * time.Millisecond}, {plain, false, 4, warpMasquePorts, 8, 4 * time.Second}}
+		passes = []pass{{plain, false, 8, masquePorts, 16, 1500 * time.Millisecond}, {plain, false, 4, masquePorts, 8, 4 * time.Second}}
 	} else {
 		all := slices.Concat(warpWireGuardPorts, warpWireGuardMore)
-		passes = []pass{{plain, false, 12, warpWireGuardPorts, finderSockets, time.Second}, {plain, false, 4, all, finderSockets, time.Second}}
+		passes = []pass{{plain, false, 12, warpWireGuardPorts, finderSockets, time.Second}}
+		if extendedPorts {
+			passes = append(passes, pass{plain, false, 4, all, finderSockets, time.Second})
+		}
 		if _, has := p.Outbound["amnezia_wg"]; !has {
 			hidden, err := withWarpTarget(p, netip.MustParseAddrPort("162.159.192.10:2408"), true)
 			if err != nil {
@@ -225,7 +232,10 @@ func FindWarp(profileJSON, settingsJSON, testURL string, ipv6 bool, callback Fin
 			if err != nil {
 				return err
 			}
-			passes = append(passes, pass{junked, true, 12, warpWireGuardPorts, finderSockets, time.Second}, pass{junked, true, 4, all, finderSockets, time.Second})
+			passes = append(passes, pass{junked, true, 12, warpWireGuardPorts, finderSockets, time.Second})
+			if extendedPorts {
+				passes = append(passes, pass{junked, true, 4, all, finderSockets, time.Second})
+			}
 		}
 		passes = append(passes, pass{plain, false, 6, warpWireGuardPorts, finderSockets, 3 * time.Second})
 	}

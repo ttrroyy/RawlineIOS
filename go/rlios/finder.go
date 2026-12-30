@@ -18,7 +18,8 @@ var (
 		7103, 7152, 7156, 7281, 7559, 8319, 8742, 8854, 8886}
 	warpMasqueRanges = []string{"162.159.198.0/24", "162.159.199.0/24", "2606:4700:103::1/128", "2606:4700:103::2/128",
 		"2606:4700:104::1/128", "2606:4700:104::2/128"}
-	warpMasquePorts = []uint16{443, 500, 1701, 4500, 4443, 8443, 8095}
+	warpMasquePrimaryPorts = []uint16{443, 500, 1701, 4500}
+	warpMasquePorts        = []uint16{443, 2408, 500, 1701, 4500, 4443, 8443, 8095}
 )
 
 // warpAddresses picks count different random addresses, the ranges taking turns.

@@ -101,6 +101,7 @@ struct WarpFinderView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = FinderModel()
     @State private var ipv6 = false
+    @State private var extendedPorts = false
     @State private var error: String?
 
     var body: some View {
@@ -108,6 +109,7 @@ struct WarpFinderView: View {
             Form {
                 Section {
                     Toggle("Искать адреса IPv6", isOn: $ipv6).disabled(model.running)
+                    Toggle("Расширенные порты", isOn: $extendedPorts).disabled(model.running)
                     Button(model.running ? "Остановить" : model.found.isEmpty ? "Начать поиск" : "Искать снова") {
                         if model.running { model.stop() } else { search() }
                     }
@@ -157,10 +159,10 @@ struct WarpFinderView: View {
             return
         }
         error = nil
-        let (json, settings, url, six) = (profile.json, store.settings.json, store.settings.testURL, ipv6)
+        let (json, settings, url, six, ext) = (profile.json, store.settings.json, store.settings.testURL, ipv6, extendedPorts)
         model.start { callback in
             var error: NSError?
-            return RliosFindWarp(json, settings, url, six, callback, &error) ? nil : error ?? NSError(domain: "Rawline", code: 4)
+            return RliosFindWarp(json, settings, url, six, ext, callback, &error) ? nil : error ?? NSError(domain: "Rawline", code: 4)
         }
     }
 
