@@ -210,14 +210,24 @@ final class WarpMaker: ObservableObject {
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
             if kind == "masque", outcome == .failed {
-                for altPort in [2408, 4500, 500] {
-                    guard let alt = Self.withMasquePort(profile, altPort) else { continue }
-                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:\(altPort))…") }
-                        ?? String(localized: "Проверяю подключение: \(title) (:\(altPort))…")
-                    let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
+                if !handshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile) {
+                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (HTTP/2 TCP)…") }
+                        ?? String(localized: "Проверяю подключение: \(title) (HTTP/2 TCP)…")
+                    let h2Outcome = await WarpCheck.run(h2, through: server, settings: settings, wanted: { run == mine })
                     guard run == mine else { return nil }
-                    if case .connected = altOutcome { return alt }
-                    if altOutcome == .busy { busy = true; break }
+                    if case .connected = h2Outcome { return h2 }
+                    if h2Outcome == .busy { busy = true }
+                }
+                if !busy {
+                    for altPort in [2408, 4500, 500] {
+                        guard let alt = Self.withMasquePort(profile, altPort) else { continue }
+                        status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:\(altPort))…") }
+                            ?? String(localized: "Проверяю подключение: \(title) (:\(altPort))…")
+                        let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
+                        guard run == mine else { return nil }
+                        if case .connected = altOutcome { return alt }
+                        if altOutcome == .busy { busy = true; break }
+                    }
                 }
             }
             // The plain WireGuard one is what an address search starts from.
@@ -245,6 +255,17 @@ final class WarpMaker: ObservableObject {
         else { return nil }
         outbound["handshake_region"] = region
         outbound.removeValue(forKey: "detour_handshake_only")
+        item["outbound"] = outbound
+        guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func withMasqueHttp2(_ json: String) -> String? {
+        guard var item = ProfileFormFields.object(json),
+              var outbound = item["outbound"] as? [String: Any]
+        else { return nil }
+        outbound["http_version"] = 2
+        outbound["server_port"] = 443
         item["outbound"] = outbound
         guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
         return String(data: data, encoding: .utf8)
