@@ -17,7 +17,10 @@ struct ProfileFormFields: View {
                 if !fields.isEmpty {
                     Section(section.title.isEmpty ? "Основное" : section.title) {
                         ForEach(fields, id: \.key) { field in
-                            if screen == "wireguard", field.key == "i1" { QuicSignatureRow(fill: sign) }
+                            if screen == "wireguard", field.key == "i1" {
+                                QuicSignatureRow(fill: sign)
+                                AwgAutoTuneRow(text: $text)
+                            }
                             row(field, object, screen)
                         }
                     }.mobileRow()
@@ -262,6 +265,98 @@ private struct QuicSignatureRow: View {
             running = false
             let packets = (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
             if error == nil, !packets.isEmpty { fill(packets) } else { (problem, failed) = (error ?? String(localized: "Ядро вернуло недопустимую подпись QUIC."), true) }
+        }
+    }
+}
+
+/// Separate button to sweep client-side AmneziaWG presets (Jc/Jmin/Jmax + I1-I5) without touching S1-S4 or H1-H4.
+private struct AwgAutoTuneRow: View {
+    private struct Preset { let name: String; let jc: Int; let jmin: Int; let jmax: Int; let packets: [String] }
+    @EnvironmentObject private var store: ProfileStore
+    @Binding var text: String
+    @State private var running = false
+    @State private var status = ""
+    @State private var alertTitle = ""
+    @State private var alertMessage = ""
+    @State private var showingAlert = false
+
+    var body: some View {
+        Button(action: run) {
+            PrefLabel(title: String(localized: "Подобрать маскировку AWG"),
+                      summary: running ? status : String(localized: "Перебирает клиентские пресеты (QUIC, QUIC+, DNS, STUN, Random), не меняя S1–S4 и H1–H4."),
+                      lines: nil)
+        }
+        .buttonStyle(.plain)
+        .disabled(running)
+        .alert(alertTitle, isPresented: $showingAlert) { Button("OK") {} } message: { Text(verbatim: alertMessage) }
+    }
+
+    private func run() {
+        guard let base = ProfileFormFields.object(text),
+              let priv = base["private_key"] as? String, !priv.trimmingCharacters(in: .whitespaces).isEmpty,
+              let peer = (base["peers"] as? [[String: Any]])?.first,
+              let pub = peer["public_key"] as? String, !pub.trimmingCharacters(in: .whitespaces).isEmpty,
+              let addr = peer["address"] as? String, !addr.trimmingCharacters(in: .whitespaces).isEmpty,
+              let port = peer["port"] as? Int, port > 0
+        else {
+            alertTitle = String(localized: "Подбор маскировки AWG")
+            alertMessage = String(localized: "Сначала заполните ключи и адрес сервера в основных настройках WireGuard.")
+            showingAlert = true
+            return
+        }
+        running = true
+        status = String(localized: "Подготовка пресетов…")
+        Task {
+            defer { running = false; status = "" }
+            let quicPackets = await Task.detached { () -> [String] in
+                var err: NSError?
+                let json = RliosQuicSignature("www.cloudflare.com", &err)
+                guard err == nil else { return [] }
+                return (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
+            }.value
+            var presets: [Preset] = []
+            if !quicPackets.isEmpty {
+                presets.append(Preset(name: "QUIC", jc: 4, jmin: 40, jmax: 70, packets: quicPackets))
+                presets.append(Preset(name: "QUIC+", jc: 6, jmin: 50, jmax: 150, packets: quicPackets))
+            }
+            presets.append(Preset(name: "DNS", jc: 4, jmin: 40, jmax: 80, packets: ["<r 2><b 0x01000001000000000000037777770a636c6f7564666c61726503636f6d0000010001>"]))
+            presets.append(Preset(name: "STUN", jc: 5, jmin: 40, jmax: 100, packets: ["<b 0x000100002112a442><r 12>"]))
+            presets.append(Preset(name: "Random", jc: 8, jmin: 64, jmax: 256, packets: []))
+
+            for preset in presets {
+                status = String(localized: "Проверяю \(preset.name)…")
+                var candidate = base
+                var awg = (candidate["amnezia_wg"] as? [String: Any]) ?? [:]
+                awg["jc"] = preset.jc
+                awg["jmin"] = preset.jmin
+                awg["jmax"] = preset.jmax
+                for i in 0..<5 {
+                    if preset.packets.indices.contains(i) { awg["i\(i + 1)"] = preset.packets[i] }
+                    else { awg.removeValue(forKey: "i\(i + 1)") }
+                }
+                candidate["amnezia_wg"] = awg
+                let wrapped: [String: Any] = ["name": "AWG", "type": "wireguard", "outbound": candidate]
+                guard let data = try? JSONSerialization.data(withJSONObject: wrapped) else { continue }
+                let outcome = await WarpCheck.run(String(decoding: data, as: UTF8.self), through: nil, settings: store.settings)
+                if case .connected(let ms) = outcome {
+                    if let outData = try? JSONSerialization.data(withJSONObject: candidate, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                        text = String(decoding: outData, as: UTF8.self)
+                    }
+                    alertTitle = String(localized: "Подбор маскировки AWG")
+                    alertMessage = String(localized: "Подошёл вариант \(preset.name) (\(ms) мс). Параметры Jc/Jmin/Jmax и I1–I5 заполнены.")
+                    showingAlert = true
+                    return
+                }
+                if outcome == .busy {
+                    alertTitle = String(localized: "Подбор маскировки AWG")
+                    alertMessage = String(localized: "Сессия занята активным туннелем. Отключите VPN и повторите.")
+                    showingAlert = true
+                    return
+                }
+            }
+            alertTitle = String(localized: "Подбор маскировки AWG")
+            alertMessage = String(localized: "Ни один клиентский пресет (QUIC, QUIC+, DNS, STUN, Random) не подключился. Возможно, в сети полностью закрыт UDP – попробуйте WARP MASQUE или другой адрес.")
+            showingAlert = true
         }
     }
 }
