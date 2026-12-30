@@ -66,10 +66,52 @@ struct ToggleIntent: AppIntent {
     }
 }
 
+private let automationPauseKey = "automation-paused-vpn"
+
+/// Experimental per-app bypass via Apple Shortcuts: disconnects VPN only if it was active
+/// and remembers that it was paused by automation so closing the app can restore it.
+struct PauseForAppIntent: AppIntent {
+    static var title: LocalizedStringResource = "Приостановить Rawline для приложения"
+    static var description = IntentDescription("Выключает VPN, только если он сейчас включён, и запоминает состояние для автоматического возврата при закрытии приложения.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let vpn = VPNController()
+        await vpn.load()
+        guard vpn.isActive else {
+            UserDefaults.standard.set(false, forKey: automationPauseKey)
+            return .result(dialog: "VPN уже отключён")
+        }
+        UserDefaults.standard.set(true, forKey: automationPauseKey)
+        await stop(vpn)
+        return .result(dialog: "VPN приостановлен")
+    }
+}
+
+/// Companion to PauseForAppIntent: reconnects VPN only if it was paused by the app-open automation.
+struct ResumeAfterAppIntent: AppIntent {
+    static var title: LocalizedStringResource = "Возобновить Rawline после приложения"
+    static var description = IntentDescription("Включает VPN обратно, только если он был приостановлен автоматизацией при открытии приложения.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard UserDefaults.standard.bool(forKey: automationPauseKey) else {
+            return .result(dialog: "VPN не был приостановлен")
+        }
+        UserDefaults.standard.set(false, forKey: automationPauseKey)
+        let vpn = VPNController()
+        await vpn.load()
+        if vpn.isActive { return .result(dialog: "VPN уже подключён") }
+        return .result(dialog: await connectSelected(vpn))
+    }
+}
+
 struct RawlineShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: ToggleIntent(), phrases: ["Переключи \(.applicationName)", "Toggle \(.applicationName)"])
         AppShortcut(intent: ConnectIntent(), phrases: ["Подключи \(.applicationName)", "Connect \(.applicationName)"])
         AppShortcut(intent: DisconnectIntent(), phrases: ["Отключи \(.applicationName)", "Disconnect \(.applicationName)"])
+        AppShortcut(intent: PauseForAppIntent(), phrases: ["Приостанови \(.applicationName) для приложения"])
+        AppShortcut(intent: ResumeAfterAppIntent(), phrases: ["Возобнови \(.applicationName) после приложения"])
     }
 }

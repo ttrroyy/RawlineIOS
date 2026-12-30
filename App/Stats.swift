@@ -11,9 +11,24 @@ enum CoreAPI {
     static func request(_ path: String, method: String = "GET", secret: String) -> URLRequest {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(statsPort)\(path)")!)
         request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 5
         return request
+    }
+
+    /// Reads the clash_api secret from the running tunnel's active config when available so a
+    /// restored backup or first-launch settings save never causes a 401 mismatch with the tunnel.
+    static func activeSecret(fallback: String) -> String {
+        guard let data = try? Data(contentsOf: AppGroup.activeConfigFile),
+              let run = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let core = run["core"] as? [String: Any],
+              let exp = core["experimental"] as? [String: Any],
+              let clash = exp["clash_api"] as? [String: Any],
+              let secret = clash["secret"] as? String, !secret.isEmpty else {
+            return fallback
+        }
+        return secret
     }
 }
 
@@ -96,11 +111,12 @@ final class StatsModel: ObservableObject {
     /// memory it is short of, so only the screens that show the list ask for it.
     func start(secret: String, connections: Bool = true) {
         stop()
-        tasks.append(Task { [weak self] in await self?.traffic(secret: secret) })
+        let effective = CoreAPI.activeSecret(fallback: secret)
+        tasks.append(Task { [weak self] in await self?.traffic(secret: effective) })
         guard connections else { return }
         tasks.append(Task { [weak self] in
             while !Task.isCancelled {
-                await self?.loadConnections(secret: secret)
+                await self?.loadConnections(secret: effective)
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         })
@@ -151,8 +167,13 @@ final class StatsModel: ObservableObject {
     private static let isoPlain = ISO8601DateFormatter()
 
     private func loadConnections(secret: String) async {
-        guard let (data, _) = try? await URLSession.shared.data(for: CoreAPI.request("/connections", secret: secret)),
-              let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        guard let (data, response) = try? await URLSession.shared.data(for: CoreAPI.request("/connections", secret: secret)),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            if !loaded { error = Self.unavailable }
+            return
+        }
+        error = nil
         totalUp = (doc["uploadTotal"] as? NSNumber)?.int64Value ?? 0
         totalDown = (doc["downloadTotal"] as? NSNumber)?.int64Value ?? 0
         let iso = Self.isoFraction, plainISO = Self.isoPlain
@@ -183,19 +204,21 @@ final class StatsModel: ObservableObject {
     }
 
     func close(_ id: String?, secret: String) async {
+        let effective = CoreAPI.activeSecret(fallback: secret)
         let path = id.map { "/connections/\($0)" } ?? "/connections"
-        _ = try? await URLSession.shared.data(for: CoreAPI.request(path, method: "DELETE", secret: secret))
-        await loadConnections(secret: secret)
+        _ = try? await URLSession.shared.data(for: CoreAPI.request(path, method: "DELETE", secret: effective))
+        await loadConnections(secret: effective)
     }
 
     /// False when the tunnel did not take one of them.
     func close(_ ids: [String], secret: String) async -> Bool {
+        let effective = CoreAPI.activeSecret(fallback: secret)
         var closed = true
         for id in ids {
-            let reply = try? await URLSession.shared.data(for: CoreAPI.request("/connections/\(id)", method: "DELETE", secret: secret))
+            let reply = try? await URLSession.shared.data(for: CoreAPI.request("/connections/\(id)", method: "DELETE", secret: effective))
             if !(200..<300).contains((reply?.1 as? HTTPURLResponse)?.statusCode ?? 0) { closed = false }
         }
-        await loadConnections(secret: secret)
+        await loadConnections(secret: effective)
         return closed
     }
 

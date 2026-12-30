@@ -64,9 +64,35 @@ final class ProfileStore: ObservableObject {
     /// The same for the settings: defaults are never saved over a file that could not be read.
     private var settingsUnread = VPNSettings.unreadable
 
+    private static let latencyKey = "profile-latency"
+
     init() {
         upgradeEngines()
-        if !unread { TurnChoice.settle(db.profiles) }
+        if !unread {
+            TurnChoice.settle(db.profiles)
+            loadLatency()
+        }
+    }
+
+    private func loadLatency() {
+        guard let raw = UserDefaults.standard.dictionary(forKey: Self.latencyKey) as? [String: Int] else { return }
+        let valid = Set(db.profiles.map(\.id))
+        var loaded: [UUID: Int] = [:]
+        for (k, v) in raw {
+            if let id = UUID(uuidString: k), valid.contains(id) { loaded[id] = v }
+        }
+        if !loaded.isEmpty { latency = loaded }
+    }
+
+    private func saveLatency() {
+        let valid = Set(db.profiles.map(\.id))
+        var raw: [String: Int] = [:]
+        for (id, ms) in latency where valid.contains(id) { raw[id.uuidString] = ms }
+        if raw.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.latencyKey)
+        } else {
+            UserDefaults.standard.set(raw, forKey: Self.latencyKey)
+        }
     }
 
     /// Reads the servers again when the first load could not (the app became active after an unlock).
@@ -85,6 +111,7 @@ final class ProfileStore: ObservableObject {
         unread = false
         upgradeEngines()
         TurnChoice.settle(db.profiles)
+        loadLatency()
     }
 
     /// Servers saved before VLESS REALITY moved to Xray (as RawlineMobile runs it) move now, from
@@ -318,14 +345,14 @@ final class ProfileStore: ObservableObject {
         await update(sub)
     }
 
-    func updateAll() async {
-        for sub in db.subscriptions { await update(sub) }
+    func updateAll(silent: Bool = false) async {
+        for sub in db.subscriptions { await update(sub, silent: silent) }
     }
 
     /// Fetches a subscription the way RawlineMobile does (SubscriptionClient, RequestIdentity): Happ's user agent,
     /// HWID headers when enabled, Happ's encrypted responses, the provider's metadata, routing and name filters.
     /// Goes through the tunnel when the VPN is on.
-    func update(_ sub: Subscription) async {
+    func update(_ sub: Subscription, silent: Bool = false) async {
         let inline = RliosIsInlineSubscription(sub.url)
         guard let url = inline ? URL(fileURLWithPath: "/") : URL(string: sub.url), !updating.contains(sub.id) else { return }
         updating.insert(sub.id)
@@ -458,18 +485,35 @@ final class ProfileStore: ObservableObject {
             }
             persist()
             RouteProfileStore.shared.replaceServers(successors)
+            if !successors.isEmpty {
+                var migratedLatency = latency
+                var migratedExit = exitInfo
+                for (old, next) in successors {
+                    if let ms = migratedLatency.removeValue(forKey: old), migratedLatency[next] == nil {
+                        migratedLatency[next] = ms
+                    }
+                    if let info = migratedExit.removeValue(forKey: old), migratedExit[next] == nil {
+                        migratedExit[next] = info
+                    }
+                }
+                latency = migratedLatency
+                exitInfo = migratedExit
+                saveLatency()
+            }
             Self.fetchProviderGeo(effectiveRoute)
             // The tunnel runs under this routing: it takes the new one, as on Android.
             if sub.useRoute != false, (sub.route ?? "") != effectiveRoute, selected?.group == sub.id.uuidString { routeChanges += 1 }
             let count = fresh.count, filtered = await applyCountries(sub.id)
-            switch filtered {
-            case .some(0) where unfit == 0: message = String(localized: "\(sub.name): \(count) серверов")
-            case .some(let tested):
-                let out = tested + unfit
-                message = String(localized: "\(sub.name): \(count - tested) серверов, по стране убрано \(out)")
-            case .none where unfit > 0:
-                message = String(localized: "\(sub.name): по стране убрано \(unfit), остальные серверы тоже не подходят под фильтр, но оставлены")
-            case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
+            if !silent {
+                switch filtered {
+                case .some(0) where unfit == 0: message = String(localized: "\(sub.name): \(count) серверов")
+                case .some(let tested):
+                    let out = tested + unfit
+                    message = String(localized: "\(sub.name): \(count - tested) серверов, по стране убрано \(out)")
+                case .none where unfit > 0:
+                    message = String(localized: "\(sub.name): по стране убрано \(unfit), остальные серверы тоже не подходят под фильтр, но оставлены")
+                case .none: message = String(localized: "\(sub.name): ни один сервер не подходит под фильтр стран, список оставлен")
+                }
             }
         } catch {
             // A load the system broke off (the view that started it went away) is no failure of the subscription.
@@ -478,7 +522,7 @@ final class ProfileStore: ObservableObject {
                 db.subscriptions[i].lastError = error.localizedDescription
                 persist()
             }
-            message = "\(sub.name): \(error.localizedDescription)"
+            if !silent { message = "\(sub.name): \(error.localizedDescription)" }
         }
     }
 
@@ -628,12 +672,14 @@ final class ProfileStore: ObservableObject {
                     self.latency[list[index].id] = ms
                     self.pinging.remove(list[index].id)
                 }
+                self.saveLatency()
             },
             onDone: { [weak self] in
                 guard let self, self.testRun == run else { return }
                 self.testing = false
                 self.pinging = []
                 self.testCallback = nil
+                self.saveLatency()
             })
         testCallback = callback
         preparing = true
@@ -836,14 +882,14 @@ final class ProfileStore: ObservableObject {
     func autoUpdateSubscriptions() async {
         for sub in db.subscriptions where sub.autoUpdate != false &&
             (sub.updated.map { Date().timeIntervalSince($0) > sub.interval } ?? true) {
-            await update(sub)
+            await update(sub, silent: true)
         }
     }
 
     /// What the user asked for when the app opens (RawlineMobile's sub_update_on_open, sub_ping_on_open); connecting
     /// is the app's (RawlineApp).
     func opened() async {
-        if settings.updateOnOpen { await updateAll() } else { await autoUpdateSubscriptions() }
+        if settings.updateOnOpen { await updateAll(silent: true) } else { await autoUpdateSubscriptions() }
         if settings.pingOnOpen { test(db.profiles.filter { $0.group == selected?.group }) }
     }
 
@@ -851,6 +897,7 @@ final class ProfileStore: ObservableObject {
     func clearLatency() {
         latency = [:]
         exitInfo = [:]
+        saveLatency()
     }
 
     func stopTests() {

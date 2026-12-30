@@ -950,7 +950,7 @@ struct ServerRow: View {
                 }
                 Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
             }
-            .padding(.leading, 12).padding(.vertical, 10)
+            .padding(.leading, 12).padding(.vertical, showServerAddress && !addressText.isEmpty ? 8 : 10)
             Spacer(minLength: 6)
             // Always in its place, 16 wide as on Android: it fades where it stands instead of flying over the
             // ping and the name while the row moves.
@@ -1106,30 +1106,34 @@ struct SwipeRow<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            // Each side's buttons show only in the strip the row uncovers: the row's glass is translucent.
-            if swiped, !shownLeading.isEmpty {
-                HStack(spacing: 6) { ForEach(shownLeading) { action in actionButton(action) } }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(x > 0 ? min(1, x / leftWidth) : 0)
-                    .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
+        content()
+            // While the buttons show, a tap on the row only closes them (RawlineMobile), it does not pick the server.
+            .overlay {
+                if offset != 0 {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { withAnimation(settle) { close() }; if open == id { open = nil } }
+                }
             }
-            if swiped, !trailing.isEmpty {
-                HStack(spacing: 6) { ForEach(trailing) { action in actionButton(action) } }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .opacity(x < 0 ? min(1, -x / rightWidth) : 0)
-                    .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -x)) }
-            }
-            content()
-                // While the buttons show, a tap on the row only closes them (RawlineMobile), it does not pick the server.
-                .overlay {
-                    if offset != 0 {
-                        Color.clear.contentShape(Rectangle())
-                            .onTapGesture { withAnimation(settle) { close() }; if open == id { open = nil } }
+            .offset(x: x)
+            // Placed behind the sliding row so the action buttons match its exact dynamic height.
+            .background {
+                ZStack {
+                    if swiped, !shownLeading.isEmpty {
+                        HStack(spacing: 6) { ForEach(shownLeading) { action in actionButton(action) } }
+                            .padding(.vertical, 3)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .opacity(x > 0 ? min(1, x / leftWidth) : 0)
+                            .mask(alignment: .leading) { Rectangle().frame(width: max(0, x)) }
+                    }
+                    if swiped, !trailing.isEmpty {
+                        HStack(spacing: 6) { ForEach(trailing) { action in actionButton(action) } }
+                            .padding(.vertical, 3)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                            .opacity(x < 0 ? min(1, -x / rightWidth) : 0)
+                            .mask(alignment: .trailing) { Rectangle().frame(width: max(0, -x)) }
                     }
                 }
-                .offset(x: x)
-        }
+            }
         // Recognized by the list itself (ListGestures.swift), so the list keeps its scroll.
         .background(RowProbeView(swipe: RowSwipe(
             allows: { x in offset != 0 || (x > 0 ? !shownLeading.isEmpty : !trailing.isEmpty) },
@@ -1183,10 +1187,10 @@ struct SwipeRow<Content: View>: View {
                     Text(label).font(.geologica(10)).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .foregroundStyle(palette.text)
-                .frame(width: button, height: 52).glass(26, tint: action.color)
+                .frame(width: button).frame(minHeight: 52, maxHeight: .infinity).glass(26, tint: action.color)
             } else {
                 MobileIcon(action.symbol, size: 22).foregroundStyle(action.color)
-                    .frame(width: button, height: 52).glass(26, tint: action.color)
+                    .frame(width: button).frame(minHeight: 52, maxHeight: .infinity).glass(26, tint: action.color)
             }
         }
         .buttonStyle(PressScale())

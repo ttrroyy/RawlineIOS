@@ -373,14 +373,22 @@ struct VPNSettings: Codable, Equatable {
         let file = AppGroup.settingsFile
         guard FileManager.default.fileExists(atPath: file.path) else {
             unreadable = false
-            return VPNSettings()
+            let fresh = VPNSettings()
+            try? fresh.save()
+            return fresh
         }
         guard let data = try? Data(contentsOf: file) else {
             unreadable = true
             return VPNSettings()
         }
         unreadable = false
-        return (try? JSONDecoder().decode(VPNSettings.self, from: data)) ?? VPNSettings()
+        let decoded = (try? JSONDecoder().decode(VPNSettings.self, from: data)) ?? VPNSettings()
+        // Persist a newly generated api_secret immediately so the app, widget, Shortcuts and extension share it.
+        if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           (raw["api_secret"] as? String ?? "").isEmpty {
+            try? decoded.save()
+        }
+        return decoded
     }
 
     func save() throws {

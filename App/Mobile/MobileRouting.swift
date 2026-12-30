@@ -36,6 +36,13 @@ struct MobileRoutingView: View {
             Section {
                 NavigationLink { DNSSettingsView() } label: { Text("Настройки DNS") }
                 Button { testing = true } label: { Text("Проверка маршрута").foregroundStyle(palette.text) }
+                NavigationLink { PerAppShortcutsGuideView() } label: {
+                    HStack {
+                        Text("По приложениям (Команды iOS)")
+                        Spacer()
+                        Text("Эксп.").font(.geologica(12)).foregroundStyle(palette.muted)
+                    }
+                }
             }.mobileRow()
         }
         .mobileForm()
@@ -429,5 +436,54 @@ struct RuleSetPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Experimental per-app VPN bypass guide via Apple Shortcuts Personal Automations.
+/// iOS does not expose app bundle IDs to NetworkExtension, so Apple Shortcuts automations
+/// ("When App is opened / closed") paired with Rawline's Pause/Resume intents are the native workaround.
+struct PerAppShortcutsGuideView: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Form {
+            Section {
+                Text("iOS не передаёт VPN-расширениям, какое приложение отправило трафик, поэтому прямое разделение по приложениям на уровне туннеля недоступно. Вместо этого можно автоматически приостанавливать Rawline при открытии выбранных приложений и возвращать его при сворачивании через встроенное приложение «Команды».")
+                    .font(.geologica(13)).foregroundStyle(palette.muted)
+            } header: { Text("Экспериментально") }.mobileRow()
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1. Откройте «Команды» → вкладка «Автоматизация» → «+».").font(.geologica(14))
+                    Text("2. Выберите триггер «Приложение» → укажите нужные приложения (например, банки или госуслуги).").font(.geologica(14))
+                    Text("3. Отметьте «Открыто» и «Немедленный запуск» → «Новая пустая автоматизация».").font(.geologica(14))
+                    Text("4. Найдите действие Rawline → «Приостановить Rawline для приложения».").font(.geologica(14))
+                }
+                .padding(.vertical, 4)
+            } header: { Text("Автоматизация 1: выключение при входе") }.mobileRow()
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1. Создайте вторую автоматизацию с теми же приложениями.").font(.geologica(14))
+                    Text("2. Отметьте «Закрыто» и «Немедленный запуск».").font(.geologica(14))
+                    Text("3. Добавьте действие Rawline → «Возобновить Rawline после приложения».").font(.geologica(14))
+                    Text("Если VPN изначально был выключен, при закрытии приложения он не включится сам.").font(.geologica(12)).foregroundStyle(palette.muted)
+                }
+                .padding(.vertical, 4)
+            } header: { Text("Автоматизация 2: включение при выходе") }.mobileRow()
+
+            Section {
+                Button {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                } label: {
+                    Label("Открыть приложение «Команды»", systemImage: "arrow.up.forward.app")
+                        .font(.geologica(15, .bold)).foregroundStyle(palette.accent)
+                }
+            }.mobileRow()
+        }
+        .mobileForm()
+        .navigationTitle("По приложениям")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
