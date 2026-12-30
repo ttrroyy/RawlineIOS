@@ -101,7 +101,22 @@ fetch_upstream "$RAWLINE/.rlios-src/fedarisha" https://github.com/Fedarisha/Xray
 # and stopped + GC'd immediately after the handshake completes.
 PSIPHON=83aa73b9b982e7421e00117f5b0c5aceb5dda452
 fetch_upstream "$RAWLINE/.rlios-src/psiphon" https://github.com/CluvexStudio/psiphon-tunnel-core.git "$PSIPHON"
-(cd "$CORE" && go mod edit -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon)
+# Go 1.27 added LocalCertificate [][]byte to crypto/tls.ConnectionState; psiphon-tls asserts exact struct match in init().
+PSIPHON_TLS="$RAWLINE/.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls"
+printf 'module github.com/Psiphon-Labs/psiphon-tls\n\ngo 1.26\n' > "$PSIPHON_TLS/go.mod"
+if go version | grep -Eq 'go1\.(2[7-9]|[3-9][0-9])'; then
+  "$PY" - "$PSIPHON_TLS/common.go" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+if "LocalCertificate [][]byte" not in text:
+    anchor = "\tHelloRetryRequest bool\n"
+    assert text.count(anchor) == 1, "psiphon-tls ConnectionState anchor changed"
+    p.write_text(text.replace(anchor, anchor + "\n\tLocalCertificate [][]byte\n", 1), encoding="utf-8", newline="\n")
+PY
+fi
+(cd "$CORE" && go mod edit -require=github.com/Psiphon-Labs/psiphon-tunnel-core@v0.0.0 -replace=github.com/Psiphon-Labs/psiphon-tunnel-core=../.rlios-src/psiphon -replace=github.com/Psiphon-Labs/psiphon-tls=../.rlios-src/psiphon/vendor/github.com/Psiphon-Labs/psiphon-tls)
 "$PY" "$ROOT/go/patches/merge_gomod.py" "$RAWLINE/.rlios-src/psiphon/go.mod" "$CORE"
 # The core's own pin of DTLS, which merge_gomod.py keeps, is older than two holes closed in 3.1.13: a server could be
 # impersonated (GHSA-7c2r-jhm9-43vf) and could fill the memory (GHSA-jm57-r6vj-mwg9). FreeTurn asks for this one.
