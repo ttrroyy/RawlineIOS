@@ -211,6 +211,9 @@ final class WarpMaker: ObservableObject {
                 }
                 if !explicitSni.isEmpty, let withSni = Self.withMasqueSni(profile, explicitSni, force: true) {
                     profile = withSni
+                } else if !region.isEmpty, let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com", force: true) {
+                    // Through Psiphon, NO-SNI gets handshake_failure while masque.cloudflareclient.com succeeds.
+                    profile = withSni
                 }
                 if explicitPort > 0, let withPort = Self.withMasquePort(profile, explicitPort) {
                     profile = withPort
@@ -230,13 +233,18 @@ final class WarpMaker: ObservableObject {
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
             if kind == "masque", outcome == .failed {
-                if explicitSni.isEmpty, let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com") {
-                    status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (SNI)…") }
-                        ?? String(localized: "Проверяю подключение: \(title) (SNI)…")
-                    let sniOutcome = await WarpCheck.run(withSni, through: server, settings: settings, wanted: { run == mine })
-                    guard run == mine else { return nil }
-                    if case .connected = sniOutcome { return withSni }
-                    if sniOutcome == .busy { busy = true }
+                if explicitSni.isEmpty {
+                    let altSni = region.isEmpty ? "masque.cloudflareclient.com" : ""
+                    if let withSni = Self.withMasqueSni(profile, altSni, force: true) {
+                        status = altSni.isEmpty
+                            ? String(localized: "Проверяю MASQUE (без SNI)…")
+                            : (server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (SNI)…") }
+                                ?? String(localized: "Проверяю подключение: \(title) (SNI)…"))
+                        let sniOutcome = await WarpCheck.run(withSni, through: server, settings: settings, wanted: { run == mine })
+                        guard run == mine else { return nil }
+                        if case .connected = sniOutcome { return withSni }
+                        if sniOutcome == .busy { busy = true }
+                    }
                 }
                 if !busy, explicitHttp == 0, !effectiveHandshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile, port: explicitPort > 0 ? explicitPort : 443) {
                     status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (HTTP/2 TCP)…") }
