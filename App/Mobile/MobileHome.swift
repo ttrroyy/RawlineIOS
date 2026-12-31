@@ -72,6 +72,7 @@ struct MobileHomeView: View {
     @State private var openGroupSwipe: UUID?
     /// The server whose menu is open (its row held and let go).
     @State private var menuProfile: StoredProfile?
+    @State private var selectedIDs: Set<UUID> = []
     /// What to do once the sheet on the screen has gone: a second one asked for at the same moment never opened.
     @State private var afterSheet: (() -> Void)?
     @State private var groupQR: QRLink?
@@ -119,20 +120,27 @@ struct MobileHomeView: View {
                 if !groupID.isEmpty, subscription == nil { groupID = "" }
                 reveal(store.revealed)
             }
+            .onChange(of: groupID) { _ in selectedIDs.removeAll() }
             .onChange(of: store.revealed) { reveal($0) }
             .modifier(importSheets)
             .modifier(HomeToolSheet(tool: $tool))
             .sheet(isPresented: $groupMenu, onDismiss: sheetGone) { groupSheet }
             .sheet(isPresented: $routeMenu, onDismiss: sheetGone) { routeSheet }
             .sheet(item: $menuProfile, onDismiss: sheetGone) { profile in
+                let targets = targetProfiles(for: profile)
                 FittedSheet {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(profile.name).font(.geologica(20, .bold)).lineLimit(2).padding(.horizontal, 6).padding(.top, 28).padding(.bottom, 6)
-                        profileMenu(profile)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(targets.count > 1 ? String(localized: "Выбрано: \(targets.count)") : profile.name)
+                                .font(.geologica(18, .bold)).lineLimit(2)
+                                .padding(.horizontal, 6).padding(.top, 22).padding(.bottom, 4)
+                            profileMenu(profile)
+                        }
+                        .buttonStyle(SheetRowStyle())
+                        .menuStyle(.button)
+                        .padding(.horizontal, 14).padding(.bottom, 16)
                     }
-                    .buttonStyle(SheetRowStyle())
-                    .menuStyle(.button)
-                    .padding(.horizontal, 14).padding(.bottom, 16)
+                    .frame(maxHeight: UIScreen.main.bounds.height * 0.72)
                 }
                 .mobileThemed()
             }
@@ -201,6 +209,8 @@ struct MobileHomeView: View {
                     Spacer(minLength: 40)
                 }
                 .padding(.horizontal, 16)
+                .contentShape(Rectangle())
+                .onTapGesture { if !selectedIDs.isEmpty { selectedIDs.removeAll() } }
             }
             .bouncesWhenLonger()
             if !layout.below.isEmpty {
@@ -723,11 +733,8 @@ struct MobileHomeView: View {
             ForEach(list) { profile in
                 let pin = pins.contains(profile.id)
                 // RawlineMobile's server swipe: (automatic selection's state,) tests, IP and services, share; pin and delete.
-                SwipeRow(id: profile.id, open: $openSwipe, leading: (profile.type == "urltest" ? [
-                    SwipeAction(symbol: "chart.xyaxis.line", color: Color(red: 105 / 255, green: 93 / 255, blue: 176 / 255)) { go(.autoSelect) },
-                ] : []) + [
+                SwipeRow(id: profile.id, open: $openSwipe, leading: [
                     SwipeAction(symbol: "rl.test", color: Color(red: 36 / 255, green: 171 / 255, blue: 85 / 255)) { store.test(profile) },
-                    SwipeAction(symbol: "globe", color: Color(red: 78 / 255, green: 110 / 255, blue: 171 / 255)) { store.ipTest(profile) },
                     SwipeAction.sharing(symbol: "arrowshape.turn.up.right", color: Color(red: 60 / 255, green: 132 / 255, blue: 190 / 255), choices: { shareChoices(profile) }),
                 ], trailing: [
                     SwipeAction(symbol: pin ? "pin.slash" : "pin", color: Color(red: 201 / 255, green: 140 / 255, blue: 40 / 255)) {
@@ -741,10 +748,18 @@ struct MobileHomeView: View {
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == chosen, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
-                              warp: profile.type != "fullconfig" && (WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp))) {
+                              warp: profile.type != "fullconfig" && (WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp)),
+                              multiSelected: selectedIDs.contains(profile.id)) {
                         editing = EditorTarget(profile: profile)
                     }
-                    .onTapGesture { if !SwipeGesture.justSwiped { choose(profile) } }
+                    .onTapGesture {
+                        if SwipeGesture.justSwiped { return }
+                        if !selectedIDs.isEmpty {
+                            toggleSelection(profile.id)
+                        } else {
+                            choose(profile)
+                        }
+                    }
                     .accessibilityAction(named: Text("Меню")) { menuProfile = profile }
                 }
                 .reorderable(profile.id, in: serverOrder) { menuProfile = profile }
@@ -806,43 +821,119 @@ struct MobileHomeView: View {
         return text
     }
 
+    private func targetProfiles(for profile: StoredProfile) -> [StoredProfile] {
+        if selectedIDs.contains(profile.id), selectedIDs.count > 1 {
+            return profiles.filter { selectedIDs.contains($0.id) }
+        }
+        return [profile]
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
+    }
+
     @ViewBuilder private func profileMenu(_ profile: StoredProfile) -> some View {
-        Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.type == "chain")
-        Button { leave { store.ipTest(profile) } } label: { Label("Узнать IP и страну", systemImage: "globe") }.disabled(!profile.supported)
-        Button { leave { store.test(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(!profile.supported)
-        if WarpProfiles.isWarp(profile) {
-            Button { leave { tool = .warp(profile) } } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }
-        }
-        if RliosCanFindResolvers(profile.json) {
-            Button { leave { tool = .resolvers(profile) } } label: { Label("Найти резолверы", systemImage: "magnifyingglass") }
-        }
-        if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
-            Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
-        }
-        if let link = profile.shareLink {
-            Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
-            Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
-        }
-        if canExportConf(profile) {
-            Button { leave { exportConf(profile) } } label: {
-                Label(profile.type == "amneziawg" ? "Экспорт AmneziaWG (.conf)" : "Экспорт WireGuard (.conf)", systemImage: "doc.text")
+        let targets = targetProfiles(for: profile)
+        let targetIDs = Set(targets.map(\.id))
+        let multi = targets.count > 1
+        let allPinned = targets.allSatisfy { pinned.contains($0.id.uuidString) }
+        Button {
+            leave {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    var set = pinned
+                    for t in targets {
+                        if allPinned { set.remove(t.id.uuidString) } else { set.insert(t.id.uuidString) }
+                    }
+                    pinnedRaw = set.sorted().joined(separator: ",")
+                }
             }
+        } label: { Label(allPinned ? "Открепить" : "Закрепить", systemImage: allPinned ? "pin.slash" : "pin") }
+        Divider()
+        if !multi {
+            let runningThis = vpn.isActive && store.selected?.id == profile.id
+            Button {
+                leave {
+                    if runningThis { vpn.disconnect() }
+                    else {
+                        store.select(profile)
+                        if vpn.isActive { vpn.reload(store) }
+                        else { Task { await vpn.connect(profile: profile, settings: store.settings) } }
+                    }
+                }
+            } label: { Label(runningThis ? "Остановить" : "Запустить", systemImage: runningThis ? "stop.fill" : "play.fill") }
+            if let link = profile.shareLink {
+                Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
+                Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
+            }
+            if canExportConf(profile) {
+                Button { leave { exportConf(profile) } } label: {
+                    Label(profile.type == "amneziawg" ? "Экспорт AmneziaWG (.conf)" : "Экспорт WireGuard (.conf)", systemImage: "doc.text")
+                }
+            }
+            Button { leave { editing = EditorTarget(profile: profile) } } label: { Label("Изменить", systemImage: "pencil") }.disabled(profile.type == "chain")
         }
-        if TurnChoice.takes(profile) {
-            Button { leave { choosingTurn = profile } } label: { Label("Источник TURN", systemImage: "person.crop.circle") }
+        Button(role: .destructive) {
+            leave {
+                if multi {
+                    selectedIDs.removeAll()
+                    _ = store.remove(targetIDs)
+                } else {
+                    confirmDelete = profile
+                }
+            }
+        } label: { Label("Удалить", systemImage: "trash") }
+        Divider()
+        Button { leave { selectedIDs = Set(profiles.map(\.id)) } } label: { Label("Выбрать все", systemImage: "checkmark.circle") }
+        if !selectedIDs.isEmpty {
+            Button { leave { selectedIDs.removeAll() } } label: { Label("Снять выделение", systemImage: "xmark.circle") }
         }
-        Button { leave { withAnimation(.easeInOut(duration: 0.25)) { togglePin(profile) } } } label: {
-            Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin")
-        }
+        Button {
+            leave {
+                store.duplicate(targets)
+                selectedIDs.removeAll()
+            }
+        } label: { Label("Дублировать", systemImage: "plus.square.on.square") }
         if !store.db.subscriptions.isEmpty {
             Menu {
-                if profile.group != nil { Button("Список серверов") { leave { store.move(profile, to: "") } } }
-                ForEach(store.db.subscriptions.filter { $0.id.uuidString != profile.group }) { sub in
-                    Button { leave { store.move(profile, to: sub.id.uuidString) } } label: { Text(verbatim: sub.name) }
+                if targets.contains(where: { $0.group != nil }) {
+                    Button("Список серверов") {
+                        leave {
+                            store.move(targets, to: "")
+                            selectedIDs.removeAll()
+                        }
+                    }
                 }
-            } label: { Label("Переместить в группу", systemImage: "folder") }
+                ForEach(store.db.subscriptions.filter { sub in targets.contains { $0.group != sub.id.uuidString } }) { sub in
+                    Button {
+                        leave {
+                            store.move(targets, to: sub.id.uuidString)
+                            selectedIDs.removeAll()
+                        }
+                    } label: { Text(verbatim: sub.name) }
+                }
+            } label: { Label(multi ? "Переместить (\(targets.count)) в группу" : "Переместить в группу", systemImage: "folder") }
         }
-        Button(role: .destructive) { leave { confirmDelete = profile } } label: { Label("Удалить", systemImage: "trash") }
+        Divider()
+        Button { leave { store.test(targets) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(targets.allSatisfy { !$0.supported })
+        if !multi {
+            Button { leave { store.ipTest(profile) } } label: { Label("Определить выходной IP", systemImage: "globe") }.disabled(!profile.supported)
+        }
+        Button { leave { tool = .compound(targets.filter(\.supported)) } } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }.disabled(targets.allSatisfy { !$0.supported })
+        if !multi {
+            if WarpProfiles.isWarp(profile) {
+                Button { leave { tool = .warp(profile) } } label: { Label("Найти адрес WARP", systemImage: "magnifyingglass") }
+            }
+            if RliosCanFindResolvers(profile.json) {
+                Button { leave { tool = .resolvers(profile) } } label: { Label("Найти резолверы", systemImage: "magnifyingglass") }
+            }
+            if ["qwdtt", "wdttplus", "csqtt"].contains(profile.type), !RliosProfileHashes(profile.json).isEmpty {
+                Button { leave { checkingHashes = profile } } label: { Label("Проверить хеши", systemImage: "checkmark.shield") }
+            }
+            if TurnChoice.takes(profile) {
+                Button { leave { choosingTurn = profile } } label: { Label("Источник TURN", systemImage: "person.crop.circle") }
+            }
+        }
+        Button { leave { store.clearLatency(for: targetIDs) } } label: { Label("Очистить результат теста", systemImage: "eraser") }
     }
 
     private func togglePin(_ profile: StoredProfile) {
@@ -968,6 +1059,7 @@ struct ServerRow: View {
     var testRun = 0
     /// Its traffic leaves through WARP.
     var warp = false
+    var multiSelected = false
     let edit: () -> Void
 
     var body: some View {
@@ -1003,7 +1095,15 @@ struct ServerRow: View {
             }
         }
         .frame(minHeight: showServerAddress && !addressText.isEmpty ? 68 : 58)
-        .glass(MobilePalette.row + 10, tint: selected ? palette.accent : nil)
+        .glass(MobilePalette.row + 10, tint: multiSelected ? .gray : (selected ? palette.accent : nil))
+        .overlay {
+            if multiSelected {
+                RoundedRectangle(cornerRadius: MobilePalette.row + 10, style: .continuous)
+                    .fill(Color.gray.opacity(0.22))
+                    .overlay(RoundedRectangle(cornerRadius: MobilePalette.row + 10, style: .continuous).strokeBorder(Color.gray.opacity(0.7), lineWidth: 1.5))
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .movesAsOne()
     }

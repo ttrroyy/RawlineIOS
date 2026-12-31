@@ -391,6 +391,10 @@ struct WarpView: View {
     @State private var removing: StoredProfile?
     @State private var results: [UUID: String] = [:]
     @State private var checking: UUID?
+    @State private var selectedIDs: Set<UUID> = []
+    @State private var tool: HomeTool?
+    @AppStorage("pinnedProfiles") private var pinnedRaw = ""
+    private var pinned: Set<String> { Set(pinnedRaw.split(separator: ",").map(String.init)) }
 
     private var warps: [StoredProfile] { store.db.profiles.filter(WarpProfiles.isWarp) }
     private var chosen: StoredProfile? { GlobalWarp.profile(store.settings.warpProfile, in: store.db.profiles) }
@@ -427,10 +431,70 @@ struct WarpView: View {
                 if list.isEmpty {
                     Text("Пока ни одного. Нажмите «Добавить WARP»: Rawline зарегистрирует его в Cloudflare, проверит подключение и только после этого добавит.")
                         .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 10) {
+                        WarpMark(size: 16)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "Все профили WARP (\(list.count))").font(.subheadline.weight(.semibold))
+                            Text("Виртуальная группа для общих проверок").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button { tool = .compound(list) } label: {
+                            Image(systemName: "speedometer").font(.system(size: 16))
+                        }.buttonStyle(.borderless)
+                        Menu {
+                            Button { selectedIDs = Set(list.map(\.id)) } label: { Label("Выбрать все", systemImage: "checkmark.circle") }
+                            if !selectedIDs.isEmpty {
+                                Button { selectedIDs.removeAll() } label: { Label("Снять выделение", systemImage: "xmark.circle") }
+                            }
+                            Divider()
+                            Button { store.test(list) } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }
+                            Button { tool = .compound(list) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }
+                            if let target = chosen ?? list.first {
+                                Button { finding = target } label: { Label("Найти рабочий адрес", systemImage: "magnifyingglass") }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").font(.system(size: 16))
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
                 ForEach(list) { profile in
-                    Button { actions = profile } label: { row(profile) }.buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) { Button("Удалить", role: .destructive) { removing = profile } }
+                    let isSel = selectedIDs.contains(profile.id)
+                    row(profile)
+                        .contentShape(Rectangle())
+                        .background(isSel ? Color.gray.opacity(0.28) : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay {
+                            if isSel {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.gray.opacity(0.65), lineWidth: 1.2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .onTapGesture {
+                            if !selectedIDs.isEmpty {
+                                if isSel { selectedIDs.remove(profile.id) } else { selectedIDs.insert(profile.id) }
+                            } else {
+                                editing = EditorTarget(profile: profile)
+                            }
+                        }
+                        .onLongPressGesture(minimumDuration: 0.4) { actions = profile }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button { check(profile) } label: { Label("Пинг тест", systemImage: "gauge.with.dots.needle.67percent") }.tint(.green)
+                            if let link = profile.shareLink {
+                                Button { UIPasteboard.general.string = link; store.message = String(localized: "Ссылка скопирована") } label: {
+                                    Label("Поделиться", systemImage: "arrowshape.turn.up.right")
+                                }.tint(.blue)
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button("Удалить", role: .destructive) { removing = profile }
+                            Button {
+                                var set = pinned
+                                if set.contains(profile.id.uuidString) { set.remove(profile.id.uuidString) } else { set.insert(profile.id.uuidString) }
+                                pinnedRaw = set.sorted().joined(separator: ",")
+                            } label: { Label(pinned.contains(profile.id.uuidString) ? "Открепить" : "Закрепить", systemImage: "pin") }.tint(.orange)
+                        }
                 }
             } header: { Text("Мои WARP") } footer: {
                 Text("Это обычные профили: к WARP можно подключиться и отдельно, поставить его в цепочку после сервера или выбрать в правиле маршрутизации.")
@@ -454,16 +518,108 @@ struct WarpView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: store.settings) { _ in store.saveSettings() }
         .onChange(of: effective) { _ in vpn.reload(store) }
+        .onChange(of: list.map(\.id)) { ids in selectedIDs.formIntersection(ids) }
+        .safeAreaInset(edge: .bottom) {
+            if !selectedIDs.isEmpty {
+                HStack(spacing: 12) {
+                    Text("Выбрано: \(selectedIDs.count)").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Снять") { selectedIDs.removeAll() }.font(.subheadline)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+        }
+        .modifier(HomeToolSheet(tool: $tool))
         .sheet(isPresented: $adding) { WarpAddView(server: WarpView.currentServer(store)?.id).environmentObject(store).mobileThemed() }
         .background {
             // Each window on a view of its own: several on one view would leave only the last.
             Color.clear.sheet(item: $actions) { profile in
-                MobileActionSheet(title: profile.name, actions: [
-                    .init(symbol: "gauge.with.dots.needle.67percent", title: "Проверить") { check(profile) },
-                    .init(symbol: "magnifyingglass", title: "Найти адрес") { finding = profile },
-                    .init(symbol: "square.and.pencil", title: "Изменить") { editing = EditorTarget(profile: profile) },
-                    .init(symbol: "trash", title: "Удалить", destructive: true) { removing = profile },
-                ]).mobileThemed()
+                let targets = (selectedIDs.contains(profile.id) && selectedIDs.count > 1) ? list.filter { selectedIDs.contains($0.id) } : [profile]
+                let targetIDs = Set(targets.map(\.id))
+                let multi = targets.count > 1
+                let allPinned = targets.allSatisfy { pinned.contains($0.id.uuidString) }
+                FittedSheet {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(multi ? "Выбрано: \(targets.count)" : profile.name)
+                                .font(.geologica(18, .bold)).lineLimit(2)
+                                .padding(.horizontal, 6).padding(.top, 22).padding(.bottom, 4)
+                            Button {
+                                var set = pinned
+                                for t in targets { if allPinned { set.remove(t.id.uuidString) } else { set.insert(t.id.uuidString) } }
+                                pinnedRaw = set.sorted().joined(separator: ",")
+                                actions = nil
+                            } label: { Label(allPinned ? "Открепить" : "Закрепить", systemImage: allPinned ? "pin.slash" : "pin") }
+                            Divider()
+                            if !multi {
+                                let runningThis = vpn.isActive && store.selected?.id == profile.id
+                                Button {
+                                    actions = nil
+                                    if runningThis { vpn.disconnect() }
+                                    else {
+                                        store.select(profile)
+                                        if vpn.isActive { vpn.reload(store) }
+                                        else { Task { await vpn.connect(profile: profile, settings: store.settings) } }
+                                    }
+                                } label: { Label(runningThis ? "Остановить" : "Запустить", systemImage: runningThis ? "stop.fill" : "play.fill") }
+                                if let link = profile.shareLink {
+                                    Button {
+                                        UIPasteboard.general.string = link
+                                        store.message = String(localized: "Ссылка скопирована")
+                                        actions = nil
+                                    } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
+                                }
+                                Button { actions = nil; editing = EditorTarget(profile: profile) } label: { Label("Изменить", systemImage: "pencil") }
+                            }
+                            Button(role: .destructive) {
+                                actions = nil
+                                if multi {
+                                    selectedIDs.removeAll()
+                                    _ = store.remove(targetIDs)
+                                } else {
+                                    removing = profile
+                                }
+                            } label: { Label("Удалить", systemImage: "trash") }
+                            Divider()
+                            Button { selectedIDs = Set(list.map(\.id)); actions = nil } label: { Label("Выбрать все", systemImage: "checkmark.circle") }
+                            if !selectedIDs.isEmpty {
+                                Button { selectedIDs.removeAll(); actions = nil } label: { Label("Снять выделение", systemImage: "xmark.circle") }
+                            }
+                            Button { store.duplicate(targets); selectedIDs.removeAll(); actions = nil } label: { Label("Дублировать", systemImage: "plus.square.on.square") }
+                            if !store.db.subscriptions.isEmpty {
+                                Menu {
+                                    if targets.contains(where: { $0.group != nil }) {
+                                        Button("Список серверов") { store.move(targets, to: ""); selectedIDs.removeAll(); actions = nil }
+                                    }
+                                    ForEach(store.db.subscriptions.filter { sub in targets.contains { $0.group != sub.id.uuidString } }) { sub in
+                                        Button { store.move(targets, to: sub.id.uuidString); selectedIDs.removeAll(); actions = nil } label: { Text(verbatim: sub.name) }
+                                    }
+                                } label: { Label(multi ? "Переместить (\(targets.count)) в группу" : "Переместить в группу", systemImage: "folder") }
+                            }
+                            Divider()
+                            Button { actions = nil; if multi { store.test(targets) } else { check(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.67percent") }
+                            if !multi {
+                                Button { actions = nil; store.ipTest(profile) } label: { Label("Определить выходной IP", systemImage: "globe") }
+                            }
+                            Button { actions = nil; tool = .compound(targets) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }
+                            if !multi {
+                                Button { actions = nil; finding = profile } label: { Label("Найти рабочий адрес", systemImage: "magnifyingglass") }
+                            }
+                            Button {
+                                store.clearLatency(for: targetIDs)
+                                for id in targetIDs { results.removeValue(forKey: id) }
+                                actions = nil
+                            } label: { Label("Очистить результат теста", systemImage: "eraser") }
+                        }
+                        .buttonStyle(SheetRowStyle())
+                        .menuStyle(.button)
+                        .padding(.horizontal, 14).padding(.bottom, 16)
+                    }
+                    .frame(maxHeight: UIScreen.main.bounds.height * 0.72)
+                }
+                .mobileThemed()
             }
             Color.clear.sheet(item: $finding, onDismiss: { results = [:] }) { WarpFinderView(profile: $0).environmentObject(store).mobileThemed() }
             Color.clear.sheet(item: $editing, onDismiss: { results = [:] }) { target in

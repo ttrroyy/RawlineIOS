@@ -172,11 +172,33 @@ final class ProfileStore: ObservableObject {
     /// Puts a server into another group ("" is the server list). In a subscription it counts as made here, so the
     /// subscription's update leaves it alone.
     func move(_ profile: StoredProfile, to group: String) {
-        guard let i = db.profiles.firstIndex(where: { $0.id == profile.id }) else { return }
-        db.profiles[i].group = group.isEmpty ? nil : group
-        db.profiles[i].local = group.isEmpty ? nil : true
-        // Its new group shows it at the end.
-        db.profiles.append(db.profiles.remove(at: i))
+        move([profile], to: group)
+    }
+
+    func move(_ profiles: [StoredProfile], to group: String) {
+        let ids = Set(profiles.map(\.id))
+        guard !ids.isEmpty else { return }
+        var moved: [StoredProfile] = []
+        db.profiles.removeAll { p in
+            guard ids.contains(p.id) else { return false }
+            var copy = p
+            copy.group = group.isEmpty ? nil : group
+            copy.local = group.isEmpty ? nil : true
+            moved.append(copy)
+            return true
+        }
+        db.profiles.append(contentsOf: moved)
+        persist()
+    }
+
+    func duplicate(_ profiles: [StoredProfile]) {
+        guard !profiles.isEmpty else { return }
+        for p in profiles {
+            var copy = p
+            copy.id = UUID()
+            copy.local = p.group == nil ? nil : true
+            db.profiles.append(copy)
+        }
         persist()
     }
 
@@ -897,6 +919,14 @@ final class ProfileStore: ObservableObject {
     func clearLatency() {
         latency = [:]
         exitInfo = [:]
+        saveLatency()
+    }
+
+    func clearLatency(for ids: Set<UUID>) {
+        for id in ids {
+            latency.removeValue(forKey: id)
+            exitInfo.removeValue(forKey: id)
+        }
         saveLatency()
     }
 
