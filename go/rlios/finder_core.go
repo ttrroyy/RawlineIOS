@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -174,6 +175,28 @@ func probeWarp(ctx context.Context, shake warpHandshake, targets []netip.AddrPor
 	return found
 }
 
+var finderPresetName = "balanced"
+
+// SetFinderPreset configures the WARP scanner profile: turbo, fast, balanced, thorough, ironclad.
+func SetFinderPreset(preset string) {
+	finderPresetName = strings.ToLower(strings.TrimSpace(preset))
+}
+
+func scaleFinder(parallel int, timeout time.Duration) (int, time.Duration) {
+	switch finderPresetName {
+	case "turbo":
+		return min(64, parallel*3/2), max(500*time.Millisecond, timeout*7/10)
+	case "fast":
+		return min(48, parallel*5/4), max(700*time.Millisecond, timeout*85/100)
+	case "thorough":
+		return max(4, parallel*3/4), min(6*time.Second, timeout*13/10)
+	case "ironclad":
+		return max(4, parallel/2), min(8*time.Second, timeout*18/10)
+	default:
+		return parallel, timeout
+	}
+}
+
 // FindWarp looks for addresses the WARP profile works on: handshakes with random addresses of Cloudflare's ranges on
 // the usual ports, then on all known ones, then with junk packets in front, then with more patience. An address counts
 // when a page opened through it, as filters often let the handshake alone through.
@@ -238,6 +261,9 @@ func FindWarp(profileJSON, settingsJSON, testURL string, ipv6, extendedPorts boo
 			}
 		}
 		passes = append(passes, pass{plain, false, 6, warpWireGuardPorts, finderSockets, 3 * time.Second})
+	}
+	for i := range passes {
+		passes[i].parallel, passes[i].timeout = scaleFinder(passes[i].parallel, passes[i].timeout)
 	}
 	ctx, cancel := startFinder(warpSearchBudget)
 	began := time.Now()

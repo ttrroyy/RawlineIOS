@@ -174,11 +174,22 @@ final class RouteImports: ObservableObject {
         }
     }
 
-    /// Through the chosen mirror first, then from the address itself.
+    /// Tries up to 5 mirrors for raw.githubusercontent.com (chosen mirror first, then fastly/cf/gcore/cdn/github).
     static func fetch(_ address: String) async throws -> String {
-        let mirror = RliosMirrorLink(address, ProfileStore.shared.settings.ruleSetMirror)
-        if mirror != address, let text = try? await download(mirror) { return text }
-        return try await download(address)
+        let preferred = ProfileStore.shared.settings.ruleSetMirror
+        let order = [preferred, 4, 1, 2, 5, 0, 3]
+        var candidates: [String] = []
+        for mirror in order {
+            let link = RliosMirrorLink(address, mirror)
+            if !candidates.contains(link) { candidates.append(link) }
+            if candidates.count >= 5 { break }
+        }
+        if candidates.isEmpty { candidates = [address] }
+        var lastError: Error = URLError(.cannotLoadFromNetwork)
+        for candidate in candidates {
+            do { return try await download(candidate) } catch { lastError = error }
+        }
+        throw lastError
     }
 
     private nonisolated static func download(_ address: String) async throws -> String {

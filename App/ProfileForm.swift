@@ -20,8 +20,12 @@ struct ProfileFormFields: View {
                             if screen == "wireguard", field.key == "i1" {
                                 QuicSignatureRow(fill: sign)
                                 AwgAutoTuneRow(text: $text)
+                                AwgTemplatesRow(text: $text)
                             }
                             row(field, object, screen)
+                            if screen == "wireguard", field.key == "dns" {
+                                DnsPresetsRow(text: $text)
+                            }
                         }
                     }.mobileRow()
                 }
@@ -357,6 +361,125 @@ private struct AwgAutoTuneRow: View {
             alertTitle = String(localized: "Подбор маскировки AWG")
             alertMessage = String(localized: "Ни один клиентский пресет (QUIC, QUIC+, DNS, STUN, Random) не подключился. Возможно, в сети полностью закрыт UDP – попробуйте WARP MASQUE или другой адрес.")
             showingAlert = true
+        }
+    }
+}
+
+/// Reusable saved AmneziaWG Jc/Jmin/Jmax + I1-I5 templates in 1 tap.
+private struct AwgTemplatesRow: View {
+    struct Template: Codable, Identifiable {
+        var id: String { name }
+        let name: String
+        let jc: Int
+        let jmin: Int
+        let jmax: Int
+        let packets: [String]
+    }
+    @Binding var text: String
+    @AppStorage("awg-templates") private var stored = ""
+    @State private var askingName = false
+    @State private var newName = ""
+
+    private var templates: [Template] {
+        guard let data = stored.data(using: .utf8),
+              let list = try? JSONDecoder().decode([Template].self, from: data)
+        else { return [] }
+        return list
+    }
+
+    var body: some View {
+        Menu {
+            Button("Сохранить текущие как шаблон…") {
+                newName = ""
+                askingName = true
+            }
+            if !templates.isEmpty {
+                Divider()
+                ForEach(templates) { tpl in
+                    Button("\(tpl.name) (Jc=\(tpl.jc), \(tpl.jmin)–\(tpl.jmax))") { apply(tpl) }
+                }
+                Menu("Удалить шаблон") {
+                    ForEach(templates) { tpl in
+                        Button(tpl.name, role: .destructive) { remove(tpl.name) }
+                    }
+                }
+            }
+        } label: {
+            PrefLabel(title: String(localized: "Шаблоны AWG"),
+                      summary: templates.isEmpty
+                        ? String(localized: "Сохраните свои Jc/Jmin/Jmax и I1–I5 для быстрого выбора")
+                        : String(localized: "Сохранённых шаблонов: \(templates.count)"),
+                      lines: nil)
+        }
+        .alert("Сохранить шаблон AWG", isPresented: $askingName) {
+            TextField("Название шаблона", text: $newName)
+            Button("Сохранить") { saveCurrent(newName) }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+
+    private func saveCurrent(_ rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let obj = ProfileFormFields.object(text) else { return }
+        let awg = (obj["amnezia_wg"] as? [String: Any]) ?? [:]
+        let packets = (1...5).map { (awg["i\($0)"] as? String) ?? "" }
+        let tpl = Template(name: name, jc: awg["jc"] as? Int ?? 0, jmin: awg["jmin"] as? Int ?? 0, jmax: awg["jmax"] as? Int ?? 0, packets: packets)
+        var list = templates.filter { $0.name != name }
+        list.append(tpl)
+        if let data = try? JSONEncoder().encode(list) { stored = String(decoding: data, as: UTF8.self) }
+    }
+
+    private func remove(_ name: String) {
+        let list = templates.filter { $0.name != name }
+        if let data = try? JSONEncoder().encode(list) { stored = String(decoding: data, as: UTF8.self) }
+    }
+
+    private func apply(_ tpl: Template) {
+        guard var obj = ProfileFormFields.object(text) else { return }
+        var awg = (obj["amnezia_wg"] as? [String: Any]) ?? [:]
+        awg["jc"] = tpl.jc
+        awg["jmin"] = tpl.jmin
+        awg["jmax"] = tpl.jmax
+        for i in 0..<5 {
+            if tpl.packets.indices.contains(i), !tpl.packets[i].isEmpty { awg["i\(i + 1)"] = tpl.packets[i] }
+            else { awg.removeValue(forKey: "i\(i + 1)") }
+        }
+        obj["amnezia_wg"] = awg
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            text = String(decoding: data, as: UTF8.self)
+        }
+    }
+}
+
+/// Quick DNS presets (IP + DoH) for WireGuard / WARP profiles.
+private struct DnsPresetsRow: View {
+    @Binding var text: String
+    private static let presets: [(label: String, values: [String])] = [
+        ("Cloudflare (IP)", ["1.1.1.1", "1.0.0.1"]),
+        ("Cloudflare (DoH)", ["https://cloudflare-dns.com/dns-query"]),
+        ("Google (IP)", ["8.8.8.8", "8.8.4.4"]),
+        ("Google (DoH)", ["https://dns.google/dns-query"]),
+        ("Quad9 (IP)", ["9.9.9.9", "149.112.112.112"]),
+        ("Quad9 (DoH)", ["https://dns.quad9.net/dns-query"]),
+        ("AdGuard (IP)", ["94.140.14.14", "94.140.15.15"]),
+        ("AdGuard (DoH)", ["https://dns.adguard-dns.com/dns-query"]),
+    ]
+
+    var body: some View {
+        Menu {
+            ForEach(Self.presets, id: \.label) { preset in
+                Button(preset.label) {
+                    guard var obj = ProfileFormFields.object(text) else { return }
+                    obj["dns"] = preset.values
+                    if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+                        text = String(decoding: data, as: UTF8.self)
+                    }
+                }
+            }
+        } label: {
+            PrefLabel(title: String(localized: "Пресеты DNS"),
+                      summary: String(localized: "Cloudflare, Google, Quad9, AdGuard (IP и DoH)"),
+                      lines: nil)
         }
     }
 }

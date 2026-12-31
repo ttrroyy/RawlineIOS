@@ -102,7 +102,16 @@ struct WarpFinderView: View {
     @StateObject private var model = FinderModel()
     @State private var ipv6 = false
     @State private var extendedPorts = false
+    @AppStorage("warp-finder-preset") private var preset = "balanced"
     @State private var error: String?
+
+    private static let presets: [(id: String, label: String)] = [
+        ("turbo", "Turbo"),
+        ("fast", "Fast"),
+        ("balanced", "Balanced"),
+        ("thorough", "Thorough"),
+        ("ironclad", "Ironclad"),
+    ]
 
     var body: some View {
         NavigationStack {
@@ -110,6 +119,8 @@ struct WarpFinderView: View {
                 Section {
                     Toggle("Искать адреса IPv6", isOn: $ipv6).disabled(model.running)
                     Toggle("Расширенные порты", isOn: $extendedPorts).disabled(model.running)
+                    ChoiceRow("Профиль сканирования", selection: $preset, options: Self.presets.map { (Text(verbatim: $0.label), $0.id) })
+                        .disabled(model.running)
                     Button(model.running ? "Остановить" : model.found.isEmpty ? "Начать поиск" : "Искать снова") {
                         if model.running { model.stop() } else { search() }
                     }
@@ -159,9 +170,10 @@ struct WarpFinderView: View {
             return
         }
         error = nil
-        let (json, settings, url, six, ext) = (profile.json, store.settings.json, store.settings.testURL, ipv6, extendedPorts)
+        let (json, settings, url, six, ext, chosenPreset) = (profile.json, store.settings.json, store.settings.testURL, ipv6, extendedPorts, preset)
         model.start { callback in
             var error: NSError?
+            RliosSetFinderPreset(chosenPreset)
             return RliosFindWarp(json, settings, url, six, ext, callback, &error) ? nil : error ?? NSError(domain: "Rawline", code: 4)
         }
     }
