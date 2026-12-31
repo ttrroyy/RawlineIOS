@@ -614,6 +614,10 @@ struct WarpView: View {
                                 } label: { Label(multi ? "Переместить (\(targets.count)) в группу" : "Переместить в группу", systemImage: "folder") }
                             }
                             Divider()
+                            if store.testing || !store.pinging.isEmpty {
+                                Button(role: .destructive) { actions = nil; store.stopTests() } label: { Label("Остановить тестирование", systemImage: "stop.circle") }
+                                Divider()
+                            }
                             Button { actions = nil; if multi { store.test(targets) } else { check(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.67percent") }
                             Button { actions = nil; store.speedTest(targets) } label: { Label("Тест скорости", systemImage: "speedometer") }
                             Button { actions = nil; store.ipTest(targets) } label: { Label(multi ? "Определить выходной IP выбранных" : "Определить выходной IP", systemImage: "globe") }
@@ -773,6 +777,9 @@ struct WarpAddView: View {
     private var direct: Bool { usesServer && handshakeOnly && (kind == "masque" || usesPsiphon) && through != nil }
 
     private var regionNote: LocalizedStringKey {
+        let savedNote = (usesServer && !chained && !direct)
+            ? "\nСохранится 1 профиль WARP (для цепочки или «Весь трафик через WARP»)."
+            : ""
         if routeMode == "direct_psiphon" {
             return "Рукопожатие: вы → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион \(psiphonRegion), напрямую на вашей скорости)"
         }
@@ -780,7 +787,7 @@ struct WarpAddView: View {
             return "Рукопожатие: вы → сервер → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион \(psiphonRegion), напрямую на вашей скорости)"
         }
         if usesServer && usesPsiphon {
-            return "Рукопожатие и трафик: вы → сервер → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nМедленнее, но скрывает ваш IP даже от Cloudflare"
+            return "Рукопожатие и трафик: вы → сервер → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nМедленнее, но скрывает ваш IP даже от Cloudflare\(savedNote)"
         }
         if !usesServer {
             return (kind == "auto" || kind == "masque")
@@ -791,9 +798,9 @@ struct WarpAddView: View {
             return "Рукопожатие: вы → сервер → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион как у сервера, напрямую). Нужен сервер с UDP."
         }
         if kind == "masque" {
-            return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера, весь трафик идёт через него."
+            return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера, весь трафик идёт через него.\(savedNote)"
         }
-        return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера. Режим «трафик напрямую» доступен только в MASQUE."
+        return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера. Режим «трафик напрямую» доступен только в MASQUE.\(savedNote)"
     }
 
     var body: some View {
