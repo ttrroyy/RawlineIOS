@@ -726,8 +726,9 @@ struct WarpAddView: View {
     @State private var kind = "auto"
     @State private var server: UUID?
     @State private var routeMode: String
+    @State private var useServerPsiphon = false
     @State private var psiphonRegion = "DE"
-    @State private var chained = true
+    @State private var chained = false
     @State private var handshakeOnly = false
     @State private var masqueSni = ""
     @State private var masquePort = ""
@@ -741,7 +742,6 @@ struct WarpAddView: View {
         ("direct", "User → WARP"),
         ("direct_psiphon", "User → Psiphon → WARP"),
         ("server", "User → Server → WARP"),
-        ("server_psiphon", "User → Server → Psiphon → WARP"),
     ]
 
     private static let psiphonRegions: [(code: String, label: String)] = [
@@ -765,34 +765,35 @@ struct WarpAddView: View {
         return typed.isEmpty ? WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)) : typed
     }
 
-    private var usesPsiphon: Bool { routeMode == "direct_psiphon" || routeMode == "server_psiphon" }
-    private var usesServer: Bool { routeMode == "server" || routeMode == "server_psiphon" }
+    private var allowPsiphon: Bool { kind == "auto" || kind == "masque" }
+    private var usesServer: Bool { routeMode == "server" }
+    private var usesPsiphon: Bool { routeMode == "direct_psiphon" || (usesServer && useServerPsiphon && allowPsiphon) }
     private var through: StoredProfile? { usesServer ? WarpView.servers(store).first { $0.id == server } : nil }
     /// The server (and optional Psiphon) only opens the tunnel and gives it its region.
-    private var direct: Bool { usesServer && handshakeOnly && kind == "masque" && through != nil }
+    private var direct: Bool { usesServer && handshakeOnly && (kind == "masque" || usesPsiphon) && through != nil }
 
     private var regionNote: LocalizedStringKey {
         if routeMode == "direct_psiphon" {
-            return "User → Psiphon (\(psiphonRegion)) → WARP. Свой сервер не нужен: Psiphon откроет WARP в выбранной стране, трафик пойдёт напрямую."
+            return "Рукопожатие: вы → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион \(psiphonRegion), напрямую на вашей скорости)"
         }
-        if routeMode == "server_psiphon" && direct {
-            return "User → Server → Psiphon (\(psiphonRegion)) → WARP (трафик напрямую). Работает даже если WARP и Psiphon заблокированы, сам трафик пойдёт напрямую."
+        if usesServer && usesPsiphon && direct {
+            return "Рукопожатие: вы → сервер → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион \(psiphonRegion), напрямую на вашей скорости)"
         }
-        if routeMode == "server_psiphon" {
-            return "User → Server → Psiphon (\(psiphonRegion)) → WARP. Сначала ваш сервер, затем Psiphon нужной страны и WARP – весь трафик пойдёт через цепочку."
+        if usesServer && usesPsiphon {
+            return "Рукопожатие и трафик: вы → сервер → Psiphon (\(psiphonRegion)) → Cloudflare WARP\nМедленнее, но скрывает ваш IP даже от Cloudflare"
         }
         if !usesServer {
             return (kind == "auto" || kind == "masque")
-                ? "User → WARP. Регион останется вашим. Для смены страны выберите режим с Psiphon или сервером."
-                : "User → WARP. Регион останется вашим. Режимы с Psiphon доступны только для MASQUE."
+                ? "Рукопожатие и трафик: вы → Cloudflare WARP\nРегион останется вашим. Для смены страны выберите режим с Psiphon или сервером."
+                : "Рукопожатие и трафик: вы → Cloudflare WARP\nРегион останется вашим. Режимы с Psiphon доступны только для MASQUE."
         }
         if direct {
-            return "User → Server → WARP (трафик напрямую). Регион станет как у сервера, трафик пойдёт напрямую. Нужен сервер с UDP."
+            return "Рукопожатие: вы → сервер → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион как у сервера, напрямую). Нужен сервер с UDP."
         }
         if kind == "masque" {
-            return "User → Server → WARP. Регион станет как у сервера, весь трафик пойдёт через него."
+            return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера, весь трафик идёт через него."
         }
-        return "User → Server → WARP. Регион станет как у сервера, трафик пойдёт через него. Смена региона без пропуска трафика доступна только в MASQUE."
+        return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера. Режим «трафик напрямую» доступен только в MASQUE."
     }
 
     var body: some View {
@@ -826,14 +827,17 @@ struct WarpAddView: View {
                             NavigationLink { WarpServerPicker(servers: servers, choice: $server) } label: {
                                 LabeledContent("Сервер", value: through?.name ?? String(localized: "Выберите сервер…"))
                             }
+                            if allowPsiphon {
+                                Toggle("Использовать Psiphon для смены страны", isOn: $useServerPsiphon)
+                            }
                         }
                         if usesPsiphon {
                             ChoiceRow("Страна Psiphon", selection: $psiphonRegion,
                                       options: Self.psiphonRegions.map { (Text(verbatim: $0.label), $0.code) })
                         }
                         if usesServer {
-                            Toggle("Добавить готовую цепочку «сервер → WARP»", isOn: Binding(get: { chained || direct }, set: { chained = $0 })).disabled(direct)
-                            if kind == "masque" { Toggle("Только смена региона (трафик напрямую)", isOn: $handshakeOnly) }
+                            if kind == "masque" || usesPsiphon { Toggle("Только смена региона (трафик напрямую)", isOn: $handshakeOnly) }
+                            Toggle("Также создать готовую цепочку «Сервер → WARP»", isOn: Binding(get: { chained || direct }, set: { chained = $0 })).disabled(direct)
                         }
                         Text(regionNote).font(.footnote).foregroundStyle(.secondary)
                         if usesPsiphon || kind == "masque" {
@@ -903,16 +907,17 @@ struct WarpAddView: View {
             }
         }
         .onChange(of: routeMode) { newMode in
-            if (newMode == "direct_psiphon" || newMode == "server_psiphon") && kind == "auto" {
-                kind = "masque"
-            }
-            if (newMode == "direct_psiphon" || newMode == "server_psiphon") && masqueHttp == 2 {
-                masqueHttp = 0
-            }
+            if newMode == "direct_psiphon" && kind == "auto" { kind = "masque" }
+            if newMode == "direct_psiphon" && masqueHttp == 2 { masqueHttp = 0 }
+        }
+        .onChange(of: useServerPsiphon) { on in
+            if on && kind == "auto" { kind = "masque" }
+            if on && masqueHttp == 2 { masqueHttp = 0 }
         }
         .onChange(of: kind) { newKind in
-            if newKind != "auto" && newKind != "masque" && usesPsiphon {
-                routeMode = routeMode == "server_psiphon" ? "server" : "direct"
+            if newKind != "auto" && newKind != "masque" {
+                if routeMode == "direct_psiphon" { routeMode = "direct" }
+                useServerPsiphon = false
             }
         }
         .interactiveDismissDisabled(maker.running)
