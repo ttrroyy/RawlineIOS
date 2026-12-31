@@ -539,8 +539,8 @@ struct WarpAddView: View {
     @AppStorage("warp-terms") private var accepted = false
     @State private var kind = "auto"
     @State private var server: UUID?
-    @State private var usePsiphon = false
-    @State private var psiphonRegion = ""
+    @State private var routeMode: String
+    @State private var psiphonRegion = "DE"
     @State private var chained = true
     @State private var handshakeOnly = false
     @State private var masqueSni = ""
@@ -551,8 +551,14 @@ struct WarpAddView: View {
     @State private var asking = false
     @State private var finding: StoredProfile?
 
+    private static let routeModes: [(code: String, label: String)] = [
+        ("direct", "Напрямую → WARP"),
+        ("direct_psiphon", "Напрямую → Psiphon → WARP"),
+        ("server", "Сервер → WARP"),
+        ("server_psiphon", "Сервер → Psiphon → WARP"),
+    ]
+
     private static let psiphonRegions: [(code: String, label: String)] = [
-        ("", "Как у сервера (без Psiphon)"),
         ("DE", "🇩🇪 Германия (DE)"), ("NL", "🇳🇱 Нидерланды (NL)"), ("US", "🇺🇸 США (US)"),
         ("GB", "🇬🇧 Великобритания (GB)"), ("FR", "🇫🇷 Франция (FR)"), ("FI", "🇫🇮 Финляндия (FI)"),
         ("SE", "🇸🇪 Швеция (SE)"), ("CH", "🇨🇭 Швейцария (CH)"), ("PL", "🇵🇱 Польша (PL)"),
@@ -563,23 +569,44 @@ struct WarpAddView: View {
         ("BG", "🇧🇬 Болгария (BG)"), ("IE", "🇮🇪 Ирландия (IE)"), ("AU", "🇦🇺 Австралия (AU)"),
     ]
 
-    init(server: UUID?) { _server = State(initialValue: server) }
+    init(server: UUID?) {
+        _server = State(initialValue: server)
+        _routeMode = State(initialValue: server != nil ? "server" : "direct")
+    }
 
     private var title: String {
         let typed = name.trimmingCharacters(in: .whitespaces)
         return typed.isEmpty ? WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)) : typed
     }
 
-    private var through: StoredProfile? { usePsiphon ? nil : WarpView.servers(store).first { $0.id == server } }
-    /// The server only opens the tunnel and gives it its region.
-    private var direct: Bool { !usePsiphon && handshakeOnly && kind == "masque" && through != nil }
+    private var usesPsiphon: Bool { routeMode == "direct_psiphon" || routeMode == "server_psiphon" }
+    private var usesServer: Bool { routeMode == "server" || routeMode == "server_psiphon" }
+    private var through: StoredProfile? { usesServer ? WarpView.servers(store).first { $0.id == server } : nil }
+    /// The server (and optional Psiphon) only opens the tunnel and gives it its region.
+    private var direct: Bool { usesServer && handshakeOnly && kind == "masque" && through != nil }
 
     private var regionNote: LocalizedStringKey {
-        if usePsiphon { return "Psiphon откроет туннель в выбранной стране, а весь трафик пойдёт напрямую через Cloudflare WARP. Свой сервер не нужен." }
-        if through == nil { return "Регион останется вашим. Чтобы сменить его, выберите Psiphon или сервер в нужной стране." }
-        if direct { return "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения. Подключайтесь к готовой цепочке." }
-        if kind == "masque" { return "Регион станет как у сервера, но весь трафик пойдёт через него. Включите галку выше, чтобы трафик шёл напрямую." }
-        return "Регион станет как у сервера, но весь трафик пойдёт через него. Менять регион и пускать трафик напрямую умеет только MASQUE."
+        if routeMode == "direct_psiphon" {
+            return "Схема: Вы → Psiphon (\(psiphonRegion)) → WARP. Свой сервер не нужен: Psiphon откроет WARP в выбранной стране, трафик пойдёт напрямую."
+        }
+        if routeMode == "server_psiphon" && direct {
+            return "Схема: Вы → сервер → Psiphon (\(psiphonRegion)) → WARP (только смена региона). Работает даже если WARP и Psiphon заблокированы, сам трафик пойдёт напрямую."
+        }
+        if routeMode == "server_psiphon" {
+            return "Схема: Вы → сервер → Psiphon (\(psiphonRegion)) → WARP. Сначала ваш сервер, затем Psiphon нужной страны и WARP – весь трафик пойдёт через цепочку."
+        }
+        if !usesServer {
+            return (kind == "auto" || kind == "masque")
+                ? "Схема: Вы → WARP. Регион останется вашим. Для смены страны выберите режим с Psiphon или сервером."
+                : "Схема: Вы → WARP. Регион останется вашим. Режимы с Psiphon доступны только для MASQUE."
+        }
+        if direct {
+            return "Схема: Вы → сервер → WARP (только смена региона). Регион станет как у сервера, трафик пойдёт напрямую. Нужен сервер с UDP."
+        }
+        if kind == "masque" {
+            return "Схема: Вы → сервер → WARP. Регион станет как у сервера, весь трафик пойдёт через него."
+        }
+        return "Схема: Вы → сервер → WARP. Регион станет как у сервера, трафик пойдёт через него. Смена региона без пропуска трафика доступна только в MASQUE."
     }
 
     var body: some View {
@@ -606,21 +633,25 @@ struct WarpAddView: View {
                         }
                     } header: { Text("Вид") }.mobileRow()
                     Section {
-                        NavigationLink { WarpServerPicker(servers: servers, allowPsiphon: kind == "auto" || kind == "masque", choice: $server, usePsiphon: $usePsiphon) } label: {
-                            LabeledContent("Подключать", value: usePsiphon ? String(localized: "Смена региона через Psiphon (напрямую)") : (through?.name ?? String(localized: "Напрямую, без сервера")))
+                        let allowPsiphon = kind == "auto" || kind == "masque"
+                        let availableRoutes = Self.routeModes.filter { allowPsiphon || ($0.code == "direct" || $0.code == "server") }
+                        ChoiceRow("Режим", selection: $routeMode, options: availableRoutes.map { (Text(verbatim: $0.label), $0.code) })
+                        if usesServer {
+                            NavigationLink { WarpServerPicker(servers: servers, choice: $server) } label: {
+                                LabeledContent("Сервер", value: through?.name ?? String(localized: "Выберите сервер…"))
+                            }
                         }
-                        if usePsiphon || (through != nil && kind == "masque") {
+                        if usesPsiphon {
                             ChoiceRow("Страна Psiphon", selection: $psiphonRegion,
-                                      options: Self.psiphonRegions.filter { !usePsiphon || !$0.code.isEmpty }.map { (Text(verbatim: $0.label), $0.code) })
+                                      options: Self.psiphonRegions.map { (Text(verbatim: $0.label), $0.code) })
                         }
-                        if through != nil {
-                            // Only a connection that starts at the server changes the region.
-                            Toggle("Добавить и готовую цепочку «сервер → WARP»", isOn: Binding(get: { chained || direct }, set: { chained = $0 })).disabled(direct)
-                            if kind == "masque" { Toggle("Сменить регион через сервер, а трафик пускать напрямую", isOn: $handshakeOnly) }
+                        if usesServer {
+                            Toggle("Добавить готовую цепочку «сервер → WARP»", isOn: Binding(get: { chained || direct }, set: { chained = $0 })).disabled(direct)
+                            if kind == "masque" { Toggle("Только смена региона (трафик напрямую)", isOn: $handshakeOnly) }
                         }
                         Text(regionNote).font(.footnote).foregroundStyle(.secondary)
-                        if usePsiphon || kind == "masque" {
-                            let requiresH3 = usePsiphon || (through != nil && kind == "masque" && (handshakeOnly || !psiphonRegion.isEmpty))
+                        if usesPsiphon || kind == "masque" {
+                            let requiresH3 = usesPsiphon || direct
                             LabeledContent("SNI MASQUE") {
                                 TextField("Пусто – без SNI", text: $masqueSni)
                                     .textInputAutocapitalization(.never)
@@ -685,13 +716,17 @@ struct WarpAddView: View {
                 WarpFinderView(profile: draft) { save($0) }.environmentObject(store).mobileThemed()
             }
         }
-        .onChange(of: usePsiphon) { on in
-            if on && kind == "auto" { kind = "masque" }
-            if on && psiphonRegion.isEmpty { psiphonRegion = "DE" }
+        .onChange(of: routeMode) { newMode in
+            if (newMode == "direct_psiphon" || newMode == "server_psiphon") && kind == "auto" {
+                kind = "masque"
+            }
+            if (newMode == "direct_psiphon" || newMode == "server_psiphon") && masqueHttp == 2 {
+                masqueHttp = 0
+            }
         }
         .onChange(of: kind) { newKind in
-            if newKind != "auto" && newKind != "masque" && usePsiphon {
-                usePsiphon = false
+            if newKind != "auto" && newKind != "masque" && usesPsiphon {
+                routeMode = routeMode == "server_psiphon" ? "server" : "direct"
             }
         }
         .interactiveDismissDisabled(maker.running)
@@ -699,9 +734,13 @@ struct WarpAddView: View {
     }
 
     private func start() {
+        if usesServer && through == nil {
+            maker.failed(NSError(domain: "Rawline", code: 1, userInfo: [NSLocalizedDescriptionKey: "Выберите сервер или переключите режим на «Напрямую»."]))
+            return
+        }
         let through = through, direct = direct
-        let region = (usePsiphon || (through != nil && kind == "masque")) ? psiphonRegion : ""
-        let chosenKind = usePsiphon ? "masque" : kind
+        let region = usesPsiphon ? psiphonRegion : ""
+        let chosenKind = usesPsiphon ? "masque" : kind
         let parsedPort = Int(masquePort.trimmingCharacters(in: .whitespaces)) ?? 0
         let requiresH3 = !region.isEmpty || direct
         let chosenHttp = (requiresH3 && masqueHttp == 2) ? 0 : masqueHttp
@@ -717,7 +756,7 @@ struct WarpAddView: View {
 
     private func save(_ json: String) {
         do {
-            _ = try store.keepWarp(json, name: title, group: group, chainAfter: (chained || direct) ? server : nil)
+            _ = try store.keepWarp(json, name: title, group: group, chainAfter: usesServer && (chained || direct) ? server : nil)
             dismiss()
         } catch { maker.failed(error) }
     }
@@ -745,48 +784,21 @@ private struct WarpHostsView: View {
 private struct WarpServerPicker: View {
     @Environment(\.dismiss) private var dismiss
     let servers: [StoredProfile]
-    var allowPsiphon: Bool = true
     @Binding var choice: UUID?
-    @Binding var usePsiphon: Bool
     @State private var search = ""
 
     var body: some View {
         Form {
             Section {
-                if search.isEmpty {
-                    Button { usePsiphon = false; choice = nil; dismiss() } label: {
-                        HStack {
-                            Text("Напрямую, без сервера")
-                            Spacer()
-                            ChoiceMark(!usePsiphon && choice == nil)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if allowPsiphon {
-                        Button { usePsiphon = true; choice = nil; dismiss() } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Смена региона через Psiphon (напрямую)")
-                                    Text("Выбор страны без своего сервера").font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                ChoiceMark(usePsiphon)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
                 ForEach(servers.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { profile in
-                    Button { usePsiphon = false; choice = profile.id; dismiss() } label: {
+                    Button { choice = profile.id; dismiss() } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: profile.name)
                                 Text(verbatim: ProtocolLabel.of(profile)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            ChoiceMark(!usePsiphon && choice == profile.id)
+                            ChoiceMark(choice == profile.id)
                         }
                         .contentShape(Rectangle())
                     }
@@ -796,7 +808,7 @@ private struct WarpServerPicker: View {
         }
         .mobileForm()
         .searchable(text: $search, prompt: "Сервер")
-        .navigationTitle("Подключать")
+        .navigationTitle("Сервер")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
