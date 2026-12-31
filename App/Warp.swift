@@ -156,7 +156,9 @@ final class WarpMaker: ObservableObject {
 
     /// The profile of the first kind that opened a page; nil with `problem` set, or when the window was closed. With
     /// `handshakeOnly` the server only opens a MASQUE tunnel.
-    func make(_ kind: String, through server: StoredProfile?, handshakeOnly: Bool, handshakeRegion: String = "", settings: VPNSettings, registration: String) async -> String? {
+    func make(_ kind: String, through server: StoredProfile?, handshakeOnly: Bool, handshakeRegion: String = "",
+              masqueSni: String = "", masquePort: Int = 0, masqueHttpVersion: Int = 0,
+              settings: VPNSettings, registration: String) async -> String? {
         run += 1
         let mine = run
         (running, problem, draft, status) = (true, nil, nil, nil)
@@ -197,12 +199,30 @@ final class WarpMaker: ObservableObject {
             }
             var error: NSError?
             let region = handshakeRegion.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            var profile = RliosWarpProfileJSON(kind, identity, region.isEmpty && handshakeOnly, &error)
+            let explicitSni = masqueSni.trimmingCharacters(in: .whitespacesAndNewlines)
+            let explicitPort = (1...65535).contains(masquePort) ? masquePort : 0
+            let explicitHttp = (masqueHttpVersion == 2 || masqueHttpVersion == 3) ? masqueHttpVersion : 0
+            let effectiveHandshakeOnly = handshakeOnly && (region.isEmpty || server != nil)
+            var profile = RliosWarpProfileJSON(kind, identity, effectiveHandshakeOnly, &error)
             guard error == nil, !profile.isEmpty else { continue }
-            if kind == "masque", !region.isEmpty, let withReg = Self.withHandshakeRegion(profile, region) {
-                profile = withReg
+            if kind == "masque" {
+                if !region.isEmpty, let withReg = Self.withHandshakeRegion(profile, region, keepHandshakeOnly: effectiveHandshakeOnly) {
+                    profile = withReg
+                }
+                if !explicitSni.isEmpty, let withSni = Self.withMasqueSni(profile, explicitSni, force: true) {
+                    profile = withSni
+                }
+                if explicitPort > 0, let withPort = Self.withMasquePort(profile, explicitPort) {
+                    profile = withPort
+                }
+                if explicitHttp == 2, region.isEmpty, !effectiveHandshakeOnly, let h2 = Self.withMasqueHttp2(profile, port: explicitPort > 0 ? explicitPort : 443) {
+                    profile = h2
+                } else if explicitHttp == 3, let h3 = Self.withMasqueHttp3(profile) {
+                    profile = h3
+                }
             }
-            status = !region.isEmpty ? String(localized: "Проверяю подключение через Psiphon (\(region)): \(title)…")
+            status = (!region.isEmpty && server != nil) ? String(localized: "Проверяю подключение через «\(server!.name)» → Psiphon (\(region)): \(title)…")
+                : !region.isEmpty ? String(localized: "Проверяю подключение через Psiphon (\(region)): \(title)…")
                 : server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title)…") }
                 ?? String(localized: "Проверяю подключение: \(title)…")
             let outcome = await WarpCheck.run(profile, through: server, settings: settings, wanted: { run == mine })
@@ -210,7 +230,7 @@ final class WarpMaker: ObservableObject {
             if case .connected = outcome { return profile }
             if outcome == .busy { busy = true }
             if kind == "masque", outcome == .failed {
-                if let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com") {
+                if explicitSni.isEmpty, let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com") {
                     status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (SNI)…") }
                         ?? String(localized: "Проверяю подключение: \(title) (SNI)…")
                     let sniOutcome = await WarpCheck.run(withSni, through: server, settings: settings, wanted: { run == mine })
@@ -218,7 +238,7 @@ final class WarpMaker: ObservableObject {
                     if case .connected = sniOutcome { return withSni }
                     if sniOutcome == .busy { busy = true }
                 }
-                if !busy, !handshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile) {
+                if !busy, explicitHttp == 0, !effectiveHandshakeOnly, region.isEmpty, let h2 = Self.withMasqueHttp2(profile, port: explicitPort > 0 ? explicitPort : 443) {
                     status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (HTTP/2 TCP)…") }
                         ?? String(localized: "Проверяю подключение: \(title) (HTTP/2 TCP)…")
                     let h2Outcome = await WarpCheck.run(h2, through: server, settings: settings, wanted: { run == mine })
@@ -226,7 +246,7 @@ final class WarpMaker: ObservableObject {
                     if case .connected = h2Outcome { return h2 }
                     if h2Outcome == .busy { busy = true }
                 }
-                if !busy, let alt = Self.withMasquePort(profile, 2408) {
+                if !busy, explicitPort == 0, region.isEmpty, let alt = Self.withMasquePort(profile, 2408) {
                     status = server.map { String(localized: "Проверяю подключение через «\($0.name)»: \(title) (:2408)…") }
                         ?? String(localized: "Проверяю подключение: \(title) (:2408)…")
                     let altOutcome = await WarpCheck.run(alt, through: server, settings: settings, wanted: { run == mine })
@@ -254,24 +274,28 @@ final class WarpMaker: ObservableObject {
         return nil
     }
 
-    private static func withHandshakeRegion(_ json: String, _ region: String) -> String? {
+    private static func withHandshakeRegion(_ json: String, _ region: String, keepHandshakeOnly: Bool) -> String? {
         guard var item = ProfileFormFields.object(json),
               var outbound = item["outbound"] as? [String: Any]
         else { return nil }
         outbound["handshake_region"] = region
-        outbound.removeValue(forKey: "detour_handshake_only")
+        if keepHandshakeOnly {
+            outbound["detour_handshake_only"] = true
+        } else {
+            outbound.removeValue(forKey: "detour_handshake_only")
+        }
         item["outbound"] = outbound
         guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    private static func withMasqueSni(_ json: String, _ sni: String) -> String? {
+    private static func withMasqueSni(_ json: String, _ sni: String, force: Bool = false) -> String? {
         guard var item = ProfileFormFields.object(json),
               var outbound = item["outbound"] as? [String: Any]
         else { return nil }
         var tls = (outbound["tls"] as? [String: Any]) ?? ["enabled": true]
         let current = (tls["server_name"] as? String) ?? ""
-        guard current.isEmpty else { return nil }
+        if !force { guard current.isEmpty else { return nil } }
         tls["enabled"] = true
         tls["server_name"] = sni
         outbound["tls"] = tls
@@ -280,12 +304,23 @@ final class WarpMaker: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func withMasqueHttp2(_ json: String) -> String? {
+    private static func withMasqueHttp2(_ json: String, port: Int = 443) -> String? {
         guard var item = ProfileFormFields.object(json),
               var outbound = item["outbound"] as? [String: Any]
         else { return nil }
         outbound["http_version"] = 2
-        outbound["server_port"] = 443
+        outbound["server_port"] = port
+        item["outbound"] = outbound
+        guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func withMasqueHttp3(_ json: String) -> String? {
+        guard var item = ProfileFormFields.object(json),
+              var outbound = item["outbound"] as? [String: Any]
+        else { return nil }
+        outbound["http_version"] = 3
+        outbound["disable_version_fallback"] = true
         item["outbound"] = outbound
         guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
         return String(data: data, encoding: .utf8)
@@ -508,6 +543,9 @@ struct WarpAddView: View {
     @State private var psiphonRegion = ""
     @State private var chained = true
     @State private var handshakeOnly = false
+    @State private var masqueSni = ""
+    @State private var masquePort = ""
+    @State private var masqueHttp = 0
     @State private var name = ""
     @State private var group = ""
     @State private var asking = false
@@ -581,6 +619,23 @@ struct WarpAddView: View {
                             if kind == "masque" { Toggle("Сменить регион через сервер, а трафик пускать напрямую", isOn: $handshakeOnly) }
                         }
                         Text(regionNote).font(.footnote).foregroundStyle(.secondary)
+                        if usePsiphon || kind == "masque" {
+                            let requiresH3 = usePsiphon || (through != nil && kind == "masque" && (handshakeOnly || !psiphonRegion.isEmpty))
+                            LabeledContent("SNI MASQUE") {
+                                TextField("Пусто – без SNI", text: $masqueSni)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .multilineTextAlignment(.trailing)
+                            }
+                            LabeledContent("Порт MASQUE") {
+                                TextField("443", text: $masquePort)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                            ChoiceRow("Версия HTTP", selection: $masqueHttp,
+                                      options: [(Text("Авто (HTTP/3 → HTTP/2)"), 0), (Text(verbatim: "HTTP/3 (UDP)"), 3)] +
+                                          (requiresH3 ? [] : [(Text(verbatim: "HTTP/2 (TCP)"), 2)]))
+                        }
                         LabeledContent("Название") {
                             TextField(WarpProfiles.nextName(store.db.profiles.filter(WarpProfiles.isWarp).map(\.name)), text: $name)
                                 .multilineTextAlignment(.trailing)
@@ -647,9 +702,15 @@ struct WarpAddView: View {
         let through = through, direct = direct
         let region = (usePsiphon || (through != nil && kind == "masque")) ? psiphonRegion : ""
         let chosenKind = usePsiphon ? "masque" : kind
+        let parsedPort = Int(masquePort.trimmingCharacters(in: .whitespaces)) ?? 0
+        let requiresH3 = !region.isEmpty || direct
+        let chosenHttp = (requiresH3 && masqueHttp == 2) ? 0 : masqueHttp
         Task {
             guard let made = await maker.make(chosenKind, through: through, handshakeOnly: direct, handshakeRegion: region,
-                                             settings: store.settings, registration: WarpRegistration.json()) else { return }
+                                              masqueSni: chosenKind == "masque" ? masqueSni : "",
+                                              masquePort: chosenKind == "masque" ? parsedPort : 0,
+                                              masqueHttpVersion: chosenKind == "masque" ? chosenHttp : 0,
+                                              settings: store.settings, registration: WarpRegistration.json()) else { return }
             save(made)
         }
     }
