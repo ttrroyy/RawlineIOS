@@ -915,9 +915,9 @@ struct MobileHomeView: View {
         }
         Divider()
         Button { leave { store.test(targets) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(targets.allSatisfy { !$0.supported })
-        if !multi {
-            Button { leave { store.ipTest(profile) } } label: { Label("Определить выходной IP", systemImage: "globe") }.disabled(!profile.supported)
-        }
+        Button { leave { store.speedTest(targets) } } label: { Label("Тест скорости", systemImage: "speedometer") }.disabled(targets.allSatisfy { !$0.supported })
+        Button { leave { store.ipTest(targets) } } label: { Label(multi ? "Определить выходной IP выбранных" : "Определить выходной IP", systemImage: "globe") }.disabled(targets.allSatisfy { !$0.supported })
+        Button { leave { store.serviceTest(targets) } } label: { Label("Проверка сервисов", systemImage: "checkmark.shield") }.disabled(targets.allSatisfy { !$0.supported })
         Button { leave { tool = .compound(targets.filter(\.supported)) } } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }.disabled(targets.allSatisfy { !$0.supported })
         if !multi {
             if WarpProfiles.isWarp(profile) {

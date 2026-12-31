@@ -449,6 +449,9 @@ struct WarpView: View {
                             }
                             Divider()
                             Button { store.test(list) } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }
+                            Button { store.speedTest(list) } label: { Label("Тест скорости", systemImage: "speedometer") }
+                            Button { store.ipTest(list) } label: { Label("Определить выходной IP выбранных", systemImage: "globe") }
+                            Button { store.serviceTest(list) } label: { Label("Проверка сервисов", systemImage: "checkmark.shield") }
                             Button { tool = .compound(list) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }
                             if let target = chosen ?? list.first {
                                 Button { finding = target } label: { Label("Найти рабочий адрес", systemImage: "magnifyingglass") }
@@ -600,9 +603,9 @@ struct WarpView: View {
                             }
                             Divider()
                             Button { actions = nil; if multi { store.test(targets) } else { check(profile) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.67percent") }
-                            if !multi {
-                                Button { actions = nil; store.ipTest(profile) } label: { Label("Определить выходной IP", systemImage: "globe") }
-                            }
+                            Button { actions = nil; store.speedTest(targets) } label: { Label("Тест скорости", systemImage: "speedometer") }
+                            Button { actions = nil; store.ipTest(targets) } label: { Label(multi ? "Определить выходной IP выбранных" : "Определить выходной IP", systemImage: "globe") }
+                            Button { actions = nil; store.serviceTest(targets) } label: { Label("Проверка сервисов", systemImage: "checkmark.shield") }
                             Button { actions = nil; tool = .compound(targets) } label: { Label("Комплексный тест", systemImage: "square.3.layers.3d") }
                             if !multi {
                                 Button { actions = nil; finding = profile } label: { Label("Найти рабочий адрес", systemImage: "magnifyingglass") }

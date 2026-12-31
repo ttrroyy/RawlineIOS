@@ -48,6 +48,7 @@ final class ProfileStore: ObservableObject {
     /// Exit IP and country per profile ("203.0.113.5 · DE"), or the error.
     @Published private(set) var exitInfo: [UUID: String] = [:]
     private var ipCallbacks: [UUID: IPTestCallback] = [:]
+    private var extraTestCallback: AnyObject?
     @Published private(set) var testRun = 0
     /// Moves on when an update changed the routing the selected server runs under: a running tunnel reloads.
     @Published private(set) var routeChanges = 0
@@ -739,6 +740,92 @@ final class ProfileStore: ObservableObject {
     /// A test's result in the row, in the exit address's place.
     func show(_ text: String, for id: UUID) { exitInfo[id] = text }
 
+    /// Exit IP and country of one or more servers, measured in the app process.
+    func ipTest(_ profiles: [StoredProfile]) {
+        for profile in profiles where profile.supported { ipTest(profile) }
+    }
+
+    /// Standalone speed test of one or more servers, showing the result in each row.
+    func speedTest(_ profiles: [StoredProfile]) {
+        let targets = profiles.filter { $0.supported && !Self.busy($0) }
+        guard !targets.isEmpty else {
+            message = String(localized: "Нет доступных серверов для теста скорости")
+            return
+        }
+        guard extraTestCallback == nil else {
+            message = String(localized: "Другой тест уже выполняется")
+            return
+        }
+        for p in targets { exitInfo[p.id] = String(localized: "Тест скорости…") }
+        let options = settings.json
+        let cb = InlineSpeedCallback(
+            onResult: { [weak self] index, download, failure in
+                guard let self, targets.indices.contains(index) else { return }
+                self.exitInfo[targets[index].id] = failure.isEmpty ? "↓ " + download : "✕ \(failure)"
+            },
+            onDone: { [weak self] in
+                self?.extraTestCallback = nil
+                for p in targets where self?.exitInfo[p.id] == String(localized: "Тест скорости…") {
+                    self?.exitInfo[p.id] = nil
+                }
+            })
+        extraTestCallback = cb
+        Task.detached { [weak self] in
+            let json = "[" + (await VPNController.testJSON(targets)).joined(separator: ",") + "]"
+            var error: NSError?
+            if !RliosSpeedTest(json, options, false, cb, &error) {
+                let err = error?.localizedDescription
+                await MainActor.run {
+                    self?.extraTestCallback = nil
+                    for p in targets { self?.exitInfo[p.id] = nil }
+                    self?.message = err
+                }
+            }
+        }
+    }
+
+    /// Standalone service availability check of one or more servers, showing open/total count in each row.
+    func serviceTest(_ profiles: [StoredProfile]) {
+        let targets = profiles.filter { $0.supported && !Self.busy($0) }
+        guard !targets.isEmpty else {
+            message = String(localized: "Нет доступных серверов для проверки сервисов")
+            return
+        }
+        guard extraTestCallback == nil else {
+            message = String(localized: "Другой тест уже выполняется")
+            return
+        }
+        let ids = ["telegram_web", "youtube_web", "chatgpt", "claude", "gemini", "netflix"]
+        for p in targets { exitInfo[p.id] = String(localized: "Проверка сервисов…") }
+        let options = settings.json
+        let cb = InlineServiceCallback(
+            onResult: { [weak self] index, openCount, totalCount, failure in
+                guard let self, targets.indices.contains(index) else { return }
+                self.exitInfo[targets[index].id] = failure.isEmpty ? "✓ \(openCount)/\(totalCount)" : "✕ \(failure)"
+            },
+            total: ids.count,
+            onDone: { [weak self] in
+                self?.extraTestCallback = nil
+                for p in targets where self?.exitInfo[p.id] == String(localized: "Проверка сервисов…") {
+                    self?.exitInfo[p.id] = nil
+                }
+            })
+        extraTestCallback = cb
+        let idsCSV = ids.joined(separator: ",")
+        Task.detached { [weak self] in
+            let json = "[" + (await VPNController.testJSON(targets)).joined(separator: ",") + "]"
+            var error: NSError?
+            if !RliosServiceTestOnly(json, options, idsCSV, cb, &error) {
+                let err = error?.localizedDescription
+                await MainActor.run {
+                    self?.extraTestCallback = nil
+                    for p in targets { self?.exitInfo[p.id] = nil }
+                    self?.message = err
+                }
+            }
+        }
+    }
+
     /// Exit IP and country of one server, measured in the app process.
     func ipTest(_ profile: StoredProfile) {
         guard ipCallbacks[profile.id] == nil else { return }
@@ -1033,6 +1120,45 @@ final class IPTestCallback: NSObject, RliosIPTestCallbackProtocol {
     func onDone() {
         Task { @MainActor in done() }
     }
+}
+
+private final class InlineSpeedCallback: NSObject, RliosSpeedTestCallbackProtocol {
+    private let result: @MainActor (Int, String, String) -> Void
+    private let done: @MainActor () -> Void
+
+    init(onResult: @escaping @MainActor (Int, String, String) -> Void, onDone: @escaping @MainActor () -> Void) {
+        result = onResult
+        done = onDone
+    }
+
+    func onResult(_ index: Int32, download: String?, upload: String?, latencyMs: Int32, server: String?, err: String?) {
+        let (idx, d, e) = (Int(index), download ?? "", err ?? "")
+        Task { @MainActor in result(idx, d, e) }
+    }
+
+    func onDone() { Task { @MainActor in done() } }
+}
+
+private final class InlineServiceCallback: NSObject, RliosServiceTestCallbackProtocol {
+    private let result: @MainActor (Int, Int, Int, String) -> Void
+    private let total: Int
+    private let done: @MainActor () -> Void
+
+    init(onResult: @escaping @MainActor (Int, Int, Int, String) -> Void, total: Int, onDone: @escaping @MainActor () -> Void) {
+        result = onResult
+        self.total = total
+        done = onDone
+    }
+
+    func onResult(_ index: Int32, resultJSON: String?, err: String?) {
+        let doc = (try? JSONSerialization.jsonObject(with: Data((resultJSON ?? "").utf8))) as? [String: Any]
+        let open = (doc?["checks"] as? [[String: Any]] ?? [])
+            .filter { ["ok", "available", "partial"].contains(($0["status"] as? String ?? "").lowercased()) }.count
+        let (idx, tot, e) = (Int(index), total, err ?? "")
+        Task { @MainActor in result(idx, open, tot, e) }
+    }
+
+    func onDone() { Task { @MainActor in done() } }
 }
 
 extension StoredProfile {
