@@ -211,8 +211,8 @@ final class WarpMaker: ObservableObject {
                 }
                 if !explicitSni.isEmpty, let withSni = Self.withMasqueSni(profile, explicitSni, force: true) {
                     profile = withSni
-                } else if !region.isEmpty, let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com", force: true) {
-                    // Through Psiphon, NO-SNI gets handshake_failure while masque.cloudflareclient.com succeeds.
+                } else if (!region.isEmpty || server == nil), let withSni = Self.withMasqueSni(profile, "masque.cloudflareclient.com", force: true) {
+                    // Direct to Cloudflare or through Psiphon, NO-SNI gets handshake_failure while masque.cloudflareclient.com succeeds.
                     profile = withSni
                 }
                 if explicitPort > 0, let withPort = Self.withMasquePort(profile, explicitPort) {
@@ -234,7 +234,8 @@ final class WarpMaker: ObservableObject {
             if outcome == .busy { busy = true }
             if kind == "masque", outcome == .failed {
                 if explicitSni.isEmpty {
-                    let altSni = region.isEmpty ? "masque.cloudflareclient.com" : ""
+                    let preferSni = !region.isEmpty || server == nil
+                    let altSni = preferSni ? "" : "masque.cloudflareclient.com"
                     if let withSni = Self.withMasqueSni(profile, altSni, force: true) {
                         status = altSni.isEmpty
                             ? String(localized: "Проверяю MASQUE (без SNI)…")
@@ -560,10 +561,10 @@ struct WarpAddView: View {
     @State private var finding: StoredProfile?
 
     private static let routeModes: [(code: String, label: String)] = [
-        ("direct", "Напрямую → WARP"),
-        ("direct_psiphon", "Напрямую → Psiphon → WARP"),
-        ("server", "Сервер → WARP"),
-        ("server_psiphon", "Сервер → Psiphon → WARP"),
+        ("direct", "User → WARP"),
+        ("direct_psiphon", "User → Psiphon → WARP"),
+        ("server", "User → Server → WARP"),
+        ("server_psiphon", "User → Server → Psiphon → WARP"),
     ]
 
     private static let psiphonRegions: [(code: String, label: String)] = [
@@ -595,26 +596,26 @@ struct WarpAddView: View {
 
     private var regionNote: LocalizedStringKey {
         if routeMode == "direct_psiphon" {
-            return "Схема: Вы → Psiphon (\(psiphonRegion)) → WARP. Свой сервер не нужен: Psiphon откроет WARP в выбранной стране, трафик пойдёт напрямую."
+            return "User → Psiphon (\(psiphonRegion)) → WARP. Свой сервер не нужен: Psiphon откроет WARP в выбранной стране, трафик пойдёт напрямую."
         }
         if routeMode == "server_psiphon" && direct {
-            return "Схема: Вы → сервер → Psiphon (\(psiphonRegion)) → WARP (только смена региона). Работает даже если WARP и Psiphon заблокированы, сам трафик пойдёт напрямую."
+            return "User → Server → Psiphon (\(psiphonRegion)) → WARP (трафик напрямую). Работает даже если WARP и Psiphon заблокированы, сам трафик пойдёт напрямую."
         }
         if routeMode == "server_psiphon" {
-            return "Схема: Вы → сервер → Psiphon (\(psiphonRegion)) → WARP. Сначала ваш сервер, затем Psiphon нужной страны и WARP – весь трафик пойдёт через цепочку."
+            return "User → Server → Psiphon (\(psiphonRegion)) → WARP. Сначала ваш сервер, затем Psiphon нужной страны и WARP – весь трафик пойдёт через цепочку."
         }
         if !usesServer {
             return (kind == "auto" || kind == "masque")
-                ? "Схема: Вы → WARP. Регион останется вашим. Для смены страны выберите режим с Psiphon или сервером."
-                : "Схема: Вы → WARP. Регион останется вашим. Режимы с Psiphon доступны только для MASQUE."
+                ? "User → WARP. Регион останется вашим. Для смены страны выберите режим с Psiphon или сервером."
+                : "User → WARP. Регион останется вашим. Режимы с Psiphon доступны только для MASQUE."
         }
         if direct {
-            return "Схема: Вы → сервер → WARP (только смена региона). Регион станет как у сервера, трафик пойдёт напрямую. Нужен сервер с UDP."
+            return "User → Server → WARP (трафик напрямую). Регион станет как у сервера, трафик пойдёт напрямую. Нужен сервер с UDP."
         }
         if kind == "masque" {
-            return "Схема: Вы → сервер → WARP. Регион станет как у сервера, весь трафик пойдёт через него."
+            return "User → Server → WARP. Регион станет как у сервера, весь трафик пойдёт через него."
         }
-        return "Схема: Вы → сервер → WARP. Регион станет как у сервера, трафик пойдёт через него. Смена региона без пропуска трафика доступна только в MASQUE."
+        return "User → Server → WARP. Регион станет как у сервера, трафик пойдёт через него. Смена региона без пропуска трафика доступна только в MASQUE."
     }
 
     var body: some View {
@@ -743,7 +744,7 @@ struct WarpAddView: View {
 
     private func start() {
         if usesServer && through == nil {
-            maker.failed(NSError(domain: "Rawline", code: 1, userInfo: [NSLocalizedDescriptionKey: "Выберите сервер или переключите режим на «Напрямую»."]))
+            maker.failed(NSError(domain: "Rawline", code: 1, userInfo: [NSLocalizedDescriptionKey: "Выберите сервер или переключите режим на «User → WARP»."]))
             return
         }
         let through = through, direct = direct
