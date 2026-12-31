@@ -20,8 +20,12 @@ enum WarpProfiles {
     static func isWarp(_ profile: StoredProfile) -> Bool { profile.type != "chain" && usesWarp(profile) }
 
     static func modeName(_ profile: StoredProfile) -> String {
-        if let region = handshakeRegion(profile) { return String(localized: "MASQUE · \(region) (напрямую)") }
-        if opensThroughServer(profile) { return String(localized: "MASQUE, смена региона") }
+        if let region = handshakeRegion(profile) {
+            return opensThroughServer(profile)
+                ? String(localized: "MASQUE · \(region) (регион через Psiphon, трафик напрямую)")
+                : String(localized: "MASQUE · \(region) (весь трафик через Psiphon)")
+        }
+        if opensThroughServer(profile) { return String(localized: "MASQUE (регион через сервер, трафик напрямую)") }
         return profile.type == "masque" ? "MASQUE" : profile.json.contains("\"amnezia_wg\"") || profile.json.contains("\"jc\"") ? "AmneziaWG" : "WireGuard"
     }
 
@@ -439,10 +443,16 @@ struct WarpView: View {
                             Text("Виртуальная группа для общих проверок").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button { tool = .compound(list) } label: {
+                        Button { store.speedTest(list) } label: {
                             Image(systemName: "speedometer").font(.system(size: 16))
+                                .frame(width: 34, height: 34)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.35)))
                         }.buttonStyle(.borderless)
                         Menu {
+                            if store.testing {
+                                Button(role: .destructive) { store.stopTests() } label: { Label("Остановить тестирование", systemImage: "stop.circle") }
+                                Divider()
+                            }
                             Button { selectedIDs = Set(list.map(\.id)) } label: { Label("Выбрать все", systemImage: "checkmark.circle") }
                             if !selectedIDs.isEmpty {
                                 Button { selectedIDs.removeAll() } label: { Label("Снять выделение", systemImage: "xmark.circle") }
@@ -458,6 +468,8 @@ struct WarpView: View {
                             }
                         } label: {
                             Image(systemName: "ellipsis").font(.system(size: 16))
+                                .frame(width: 34, height: 34)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.35)))
                         }
                     }
                     .padding(.vertical, 2)
@@ -650,9 +662,15 @@ struct WarpView: View {
                 if let result = results[profile.id] { Text(verbatim: result).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 8)
-            if checking == profile.id { ProgressView() } else {
-                Image(systemName: "ellipsis").font(.system(size: 15)).foregroundStyle(.secondary)
+            if checking == profile.id || store.pinging.contains(profile.id) {
+                ProgressView()
+            } else if let info = store.exitInfo[profile.id], !info.isEmpty {
+                Text(verbatim: info).font(.caption).foregroundStyle(info.hasPrefix("✕") ? .red : .green).lineLimit(1)
+            } else if let ms = store.latency[profile.id] {
+                if ms > 0 { Text("\(ms) ms").font(.caption).foregroundStyle(ServerRow.color(ms)) }
+                else { Text("недоступен").font(.caption).foregroundStyle(.secondary) }
             }
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
     }

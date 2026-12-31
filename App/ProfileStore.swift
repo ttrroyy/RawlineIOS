@@ -336,7 +336,7 @@ final class ProfileStore: ObservableObject {
         if let first = db.profiles.first(where: { $0.id == server }) {
             do {
                 var error: NSError?
-                let chain = RliosNewGroupJSON("chain", first.name + " + " + name, "[" + first.json + "," + warp + "]", &error)
+                let chain = RliosNewGroupJSON("chain", first.name + " → " + name, "[" + first.json + "," + warp + "]", &error)
                 if let error { throw error }
                 try saveEdited(profileJSON: chain, replacing: nil, group: place, local: true)
             } catch {

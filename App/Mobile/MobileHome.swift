@@ -699,6 +699,10 @@ struct MobileHomeView: View {
     }
 
     @ViewBuilder private var groupActions: some View {
+        if store.testing {
+            Button(role: .destructive) { store.stopTests() } label: { Label("Остановить тестирование", systemImage: "stop.circle") }
+            Divider()
+        }
         if let subscription {
             Button { Task { await store.update(subscription) } } label: { Label("Обновить подписку", systemImage: "arrow.triangle.2.circlepath") }
         }
@@ -914,6 +918,10 @@ struct MobileHomeView: View {
             } label: { Label(multi ? "Переместить (\(targets.count)) в группу" : "Переместить в группу", systemImage: "folder") }
         }
         Divider()
+        if store.testing {
+            Button(role: .destructive) { leave { store.stopTests() } } label: { Label("Остановить тестирование", systemImage: "stop.circle") }
+            Divider()
+        }
         Button { leave { store.test(targets) } } label: { Label("Тест задержки", systemImage: "gauge.with.dots.needle.33percent") }.disabled(targets.allSatisfy { !$0.supported })
         Button { leave { store.speedTest(targets) } } label: { Label("Тест скорости", systemImage: "speedometer") }.disabled(targets.allSatisfy { !$0.supported })
         Button { leave { store.ipTest(targets) } } label: { Label(multi ? "Определить выходной IP выбранных" : "Определить выходной IP", systemImage: "globe") }.disabled(targets.allSatisfy { !$0.supported })
