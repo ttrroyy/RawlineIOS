@@ -795,7 +795,7 @@ final class ProfileStore: ObservableObject {
             message = String(localized: "Другой тест уже выполняется")
             return
         }
-        let ids = ["telegram_web", "youtube_web", "chatgpt", "claude", "gemini", "netflix"]
+        let ids = CompoundTest.services.map(\.id)
         for p in targets { exitInfo[p.id] = String(localized: "Проверка сервисов…") }
         let options = settings.json
         let cb = InlineServiceCallback(
