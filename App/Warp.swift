@@ -443,8 +443,8 @@ struct WarpView: View {
                             Text("Виртуальная группа для общих проверок").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button { store.speedTest(list) } label: {
-                            Image(systemName: "speedometer").font(.system(size: 16))
+                        Button { store.test(list) } label: {
+                            Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 16))
                                 .frame(width: 34, height: 34)
                                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.secondary.opacity(0.35)))
                         }.buttonStyle(.borderless)
