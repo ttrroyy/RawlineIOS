@@ -3980,6 +3980,486 @@
           }
         }
       }
+    },
+    "DNS для VK": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS for VK"
+          }
+        }
+      }
+    },
+    "DNS клиента": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client DNS"
+          }
+        }
+      }
+    },
+    "DNS оператора": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carrier DNS"
+          }
+        }
+      }
+    },
+    "DoH Яндекс": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DoH Yandex"
+          }
+        }
+      }
+    },
+    "SEI: кадров в пакете": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SEI: frames per packet"
+          }
+        }
+      }
+    },
+    "SEI: кадров/с": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SEI: frames/s"
+          }
+        }
+      }
+    },
+    "UDP и TCP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UDP and TCP"
+          }
+        }
+      }
+    },
+    "VK Teams (без аккаунта)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VK Teams (no account)"
+          }
+        }
+      }
+    },
+    "VP8: кадров в пакете": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VP8: frames per packet"
+          }
+        }
+      }
+    },
+    "VP8: кадров/с": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VP8: frames/s"
+          }
+        }
+      }
+    },
+    "Автоматически": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically"
+          }
+        }
+      }
+    },
+    "Автоматически, с окном браузера при неудаче": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically, with a browser window on failure"
+          }
+        }
+      }
+    },
+    "Аудио": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "Аудио + видео": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio + video"
+          }
+        }
+      }
+    },
+    "Видео": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        }
+      }
+    },
+    "Включён (принимаю условия Cloudflare)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On (I accept the Cloudflare terms)"
+          }
+        }
+      }
+    },
+    "Вход": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in"
+          }
+        }
+      }
+    },
+    "Выключен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "Выключено": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "Движок": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine"
+          }
+        }
+      }
+    },
+    "Для движка Sanity с транспортом TCP/TLS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For the Sanity engine with the TCP/TLS transport"
+          }
+        }
+      }
+    },
+    "Для ссылок wdtt:// старого формата": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For old-format wdtt:// links"
+          }
+        }
+      }
+    },
+    "Для ссылок без хешей звонков": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For links without call hashes"
+          }
+        }
+      }
+    },
+    "Дробление TCP/TLS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TCP/TLS fragmentation"
+          }
+        }
+      }
+    },
+    "Если ссылка не называет движок": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the link names no engine"
+          }
+        }
+      }
+    },
+    "Если ссылка не называет сервис и не несёт привязку": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the link names no service and carries no binding"
+          }
+        }
+      }
+    },
+    "Когда профиль работает на движке qWDTT": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the profile runs on the qWDTT engine"
+          }
+        }
+      }
+    },
+    "Лёгкое": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        }
+      }
+    },
+    "Не проверять": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do not check"
+          }
+        }
+      }
+    },
+    "Обработка капчи": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captcha handling"
+          }
+        }
+      }
+    },
+    "Обфускация": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obfuscation"
+          }
+        }
+      }
+    },
+    "Окно браузера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser window"
+          }
+        }
+      }
+    },
+    "Отпечаток TLS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TLS fingerprint"
+          }
+        }
+      }
+    },
+    "Перед подключением": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before connecting"
+          }
+        }
+      }
+    },
+    "Потоков на учётку": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streams per credential"
+          }
+        }
+      }
+    },
+    "Проверка VK Calls": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VK Calls check"
+          }
+        }
+      }
+    },
+    "Режим SRTP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTP mode"
+          }
+        }
+      }
+    },
+    "Режим qWDTT": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "qWDTT mode"
+          }
+        }
+      }
+    },
+    "Режим туннеля": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel mode"
+          }
+        }
+      }
+    },
+    "Резерв WARP MASQUE": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WARP MASQUE fallback"
+          }
+        }
+      }
+    },
+    "Сильное": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strong"
+          }
+        }
+      }
+    },
+    "Случайный": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Random"
+          }
+        }
+      }
+    },
+    "Среднее": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
+          }
+        }
+      }
+    },
+    "Только TURN/TLS, TCP и MASQUE HTTP/2": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TURN/TLS, TCP and MASQUE HTTP/2 only"
+          }
+        }
+      }
+    },
+    "Транспорт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
+          }
+        }
+      }
+    },
+    "Транспорт TURN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TURN transport"
+          }
+        }
+      }
+    },
+    "Яндекс": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yandex"
+          }
+        }
+      }
+    },
+    "Яндекс (77.88.8.8)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yandex (77.88.8.8)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # For the memory check on Linux (go/memcheck): a Rust transport the extension has, of the same commit and with the same
 # changes, and its server. Both from the pins of build_rust_ios.sh and build_aivpn_ios.sh.
-#   csqtt, csqtt-compat, csqttr, csqtt26:  <the client as the qWDTT bridge starts it>, <lib>-server
+#   csqtt, csqtt-compat, csqttr, csqttr3, csqtt26:  <the client as the qWDTT bridge starts it>, <lib>-server
 #   aivpn:                                 libaivpn_core.so, aivpn-server, masks/
 #   slipstream:                            slipstream-client (the library with a main of its own), slipstream-server
 set -euo pipefail
-LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26, slipstream or aivpn}
+LIB=${1:?csqtt, csqtt-compat, csqttr, csqttr3, csqtt26, slipstream or aivpn}
 OUT=${2:?output folder}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -54,8 +54,15 @@ git -C "$WORK/rawline" checkout -q FETCH_HEAD -- script
 for try in 1 2 3; do rustup toolchain install "$TOOLCHAIN" --profile minimal && break; [ "$try" -lt 3 ]; sleep 20; done
 rustup target add --toolchain "$TOOLCHAIN" "$TARGET"
 # The server first: the preparation is of the client alone.
-(cd "$WORK/src/rust-server" && cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET")
-cp "$WORK/src/rust-server/target/$TARGET/release/csqtt" "$OUT/$LIB-server"
+if [ "$LIB" = csqttr3 ]; then
+  # 3.0.0 carries its server ready-made, without the source.
+  SERVER="$WORK/src/frontend/android/app/src/main/assets/csqtt-linux-amd64"
+  echo "caa2ae3eaa205af10f594d5b6bd7a34311cecec0e97d975c5299dd1e3e163f09  $SERVER" | sha256sum -c
+  install -m755 "$SERVER" "$OUT/$LIB-server"
+else
+  (cd "$WORK/src/rust-server" && cargo +"$TOOLCHAIN" build --release --locked --target "$TARGET")
+  cp "$WORK/src/rust-server/target/$TARGET/release/csqtt" "$OUT/$LIB-server"
+fi
 python3 "$WORK/rawline/script/$PREPARE" "$WORK/src"
 # The library of the phone, with a main of its own.
 python3 "$ROOT/go/patches/rust_ios.py" csqtt "$WORK/src/rust-client" "$SYMBOL" "$NAME"

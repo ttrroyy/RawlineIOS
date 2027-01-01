@@ -128,7 +128,7 @@ func relaySamples(dir string, port int) []sample {
 		csqtt("2.5.0", "csqtt", 10), csqtt("2.5.0", "csqtt", 100),
 		csqtt("2.1.9", "csqtt-compat", 10), csqtt("2.1.9", "csqtt-compat", 100),
 		csqtt("2.5.3", "csqttr", 10), csqtt("2.5.3", "csqttr", 100),
-		csqtt("3.0.0", "csqttr", 100),
+		csqtt("3.0.0", "csqttr3", 10), csqtt("3.0.0", "csqttr3", 100),
 		csqtt("2.6.0", "csqtt26", 10), csqtt("2.6.0", "csqtt26", 100),
 		{name: "aivpn", relay: true, link: aivpnLink(peer), program: "memcheck-aivpn", serve: func() {
 			at := os.Getenv("SERVERS")
@@ -167,7 +167,7 @@ func relaySamples(dir string, port int) []sample {
 				program("s3bypass", "run", "-c", file("s3.json", string(config)))
 			}},
 		uneven(mrtt(9, "udp")), uneven(mrtt(100, "udp")), uneven(wdttplus(18)), uneven(qwdtt(9)),
-		uneven(freeturn(12)), uneven(csqtt("2.5.3", "csqttr", 10)), uneven(csqtt("2.6.0", "csqtt26", 100)),
+		uneven(freeturn(12)), uneven(csqtt("2.5.3", "csqttr", 10)), uneven(csqtt("3.0.0", "csqttr3", 10)), uneven(csqtt("2.6.0", "csqtt26", 100)),
 	}
 }
 

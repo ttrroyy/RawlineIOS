@@ -76,7 +76,7 @@ enum NativeForms {
         "turn_transport": "Транспорт TURN", "srtp_mode": "Режим SRTP", "fingerprint": "TLS-профиль VK",
         "client_ids": "Client ID VK", "custom_turn_ips": "Серверы TURN", "vk_access_token": "VK access token",
         "direct_port": "Порт Direct", "diag_key": "Ключ диагностики", "raw_port": "Порт RAW", "engine": "Движок",
-        "csqtt_version": "Версия CSQTT", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS VK",
+        "csqtt_version": "Движок", "wg_port": "Порт WG", "local_port": "Локальный порт", "obfs": "Маскировка", "go_dns": "DNS VK",
         "dpi_split": "Дробление TCP/TLS",
         "device_id": "Идентификатор устройства", "vk_anon_path": "Авторизация VK", "captcha_mode": "Режим капчи",
         "tcp_only": "TCP/TLS", "turn_sni": "Внешний SNI", "rt_masque": "Резерв MASQUE", "rt_masque_server_bootstrap": "Регистрация MASQUE по SSH",
@@ -170,7 +170,7 @@ enum NativeForms {
             return zip2(["default", "speed", "survival", "tcp-survival", "master-storm"], ["Default", "Speed", "Survival", "TCP Survival", "Master/Storm"])
         case (_, "method"): return zip2(["chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"])
         case (_, "engine"): return zip2(["wdttplus", "qwdtt"], ["TARVIS (WDTT Plus)", "qWDTT"])
-        case (_, "csqtt_version"): return zip2(["2.5.0", "2.5.3", "3.0.0", "2.6.0", "2.1.9"], ["CSQTT 2.5.0", "CSQTTR 2.5.3", "CSQTTR 3.0", "CSQTT 2.6 (SanityProtocol)", "CSQTT 2.1.9"])
+        case (_, "csqtt_version"): return zip2(["2.5.0", "2.1.9", "3.0.0", "2.5.3", "2.6.0"], ["CSQTT 2.5.0", "CSQTT 2.1.9", "csqttr 3.0", "csqttr 2.5.3", "Sanity"])
         case (_, "tunnel_mode"): return zip2(["udp", "tcp"], ["UDP: встроенный WireGuard", "TCP: первое звено цепочки"])
         case (_, "relay_transport"): return zip2(["tcp", "udp"], ["TCP/TLS", "UDP"])
         case (_, "obf_profile"): return zip2(["none", "rtpopus", "rtpopus2", "rtpopus3"])

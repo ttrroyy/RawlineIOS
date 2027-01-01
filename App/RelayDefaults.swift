@@ -83,13 +83,13 @@ enum RelayDefaults {
                 Option(value: "firefox", label: "Firefox"), Option(value: "chrome", label: "Chrome"), Option(value: "safari", label: "Safari"),
                 Option(value: "edge", label: "Edge"), Option(value: "opera", label: "Opera"),
             ], builtin: "firefox"),
-            Field(key: "csqtt_version", title: "Версия", options: [Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.5.3", label: "CSQTTR 2.5.3"),
-                                                                 Option(value: "3.0.0", label: "CSQTTR 3.0"), Option(value: "2.6.0", label: "CSQTT 2.6 (SanityProtocol)"),
-                                                                 Option(value: "2.1.9", label: "CSQTT 2.1.9")], builtin: "2.5.0", hint: "Если ссылка не называет версию"),
+            Field(key: "csqtt_version", title: "Движок", options: [Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.1.9", label: "CSQTT 2.1.9"),
+                                                                 Option(value: "3.0.0", label: "csqttr 3.0"), Option(value: "2.5.3", label: "csqttr 2.5.3"),
+                                                                 Option(value: "2.6.0", label: "Sanity")], builtin: "2.5.0", hint: "Если ссылка не называет движок"),
             numbers("workers", "Потоки", [5, 10, 20, 30, 40, 50, 100], 10),
             Field(key: "dpi_split", title: "Дробление TCP/TLS", options: [Option(value: "off", label: "Выключено"), Option(value: "light", label: "Лёгкое"),
                                                                        Option(value: "medium", label: "Среднее"), Option(value: "heavy", label: "Сильное")],
-                  builtin: "off", hint: "Для CSQTT 2.6 с транспортом TCP/TLS"),
+                  builtin: "off", hint: "Для движка Sanity с транспортом TCP/TLS"),
         ]),
         // The mode, the bond and the obfuscation must match the server: its link names them, so they are not offered here.
         RelayKind(kind: "freeturn", title: "FreeTurn", fields: [
@@ -149,10 +149,13 @@ enum RelayDefaults {
         let parts = `protocol`.fields.compactMap { field -> String? in
             let current = value(`protocol`.kind, field)
             guard current != field.builtin, let option = field.options.first(where: { $0.value == current }) else { return nil }
-            return field.title + ": " + option.label
+            return shown(field.title) + ": " + shown(option.label)
         }
         return parts.isEmpty ? String(localized: "Стандартные параметры") : parts.joined(separator: " · ")
     }
+
+    /// The texts of the list above in the app's language.
+    static func shown(_ text: String) -> String { text.isEmpty ? text : String(localized: String.LocalizationValue(text)) }
 }
 
 struct RelayDefaultsView: View {
@@ -166,7 +169,7 @@ struct RelayDefaultsView: View {
                         RelayProtocolDefaultsView(proto: proto).onDisappear { tick += 1 }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(proto.title)
+                            Text(RelayDefaults.shown(proto.title))
                             Text(RelayDefaults.summary(proto)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
                     }
@@ -192,7 +195,7 @@ struct RelayProtocolDefaultsView: View {
             }
         }
         .mobileForm()
-        .navigationTitle(proto.title)
+        .navigationTitle(RelayDefaults.shown(proto.title))
     }
 
     private func binding(_ field: RelayDefaults.Field) -> Binding<AnyHashable> {
@@ -206,10 +209,10 @@ struct RelayProtocolDefaultsView: View {
 
     private func section(_ field: RelayDefaults.Field) -> some View {
         Section {
-            ChoiceRow(Text(field.title), selection: binding(field),
-                      options: field.options.map { (option: RelayDefaults.Option) in (Text(option.label), option.value) })
+            ChoiceRow(Text(RelayDefaults.shown(field.title)), selection: binding(field),
+                      options: field.options.map { (option: RelayDefaults.Option) in (Text(RelayDefaults.shown(option.label)), option.value) })
         } footer: {
-            Text(field.hint)
+            Text(RelayDefaults.shown(field.hint))
         }
         .mobileRow()
     }

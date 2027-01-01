@@ -617,7 +617,8 @@ def netstacks(core: Path):
         tuning = carriers / name / "netstack_tuning.go"
         replace(tuning, "receive := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4 << 10, Default: 1 << 20, Max: 8 << 20}",
                 f"receive := tcpip.TCPReceiveBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_RECEIVE}}}")
-        send_max = "4 << 20" if "Max: 4 << 20" in tuning.read_text(encoding="utf-8") else "2 << 20"
+        source = tuning.read_text(encoding="utf-8")
+        send_max = next(most for most in ("netstackSendMost", "4 << 20", "2 << 20") if f"Default: 1 << 20, Max: {most}}}" in source)
         replace(tuning, f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: 1 << 20, Max: {send_max}}}",
                 f"send := tcpip.TCPSendBufferSizeRangeOption{{Min: 4 << 10, Default: {STACK_DEFAULT}, Max: {STACK_SEND}}}")
     # FreeTurn's stack: 512 packets of its queue hold a whole send buffer of ours.

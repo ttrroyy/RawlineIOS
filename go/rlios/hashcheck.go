@@ -103,6 +103,8 @@ func csqttClient(profileJSON string) string {
 		return "csqtt-compat"
 	case "csqttr":
 		return "csqttr-transport"
+	case "csqttr3":
+		return "csqttr3-transport"
 	case "csqtt26":
 		return "csqtt26-transport"
 	}

@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        lib: [csqtt, csqtt-compat, csqttr, csqtt26, slipstream, aivpn]
+        lib: [csqtt, csqtt-compat, csqttr, csqttr3, csqtt26, slipstream, aivpn]
     steps:
       - uses: actions/checkout@v7
       - id: cache
@@ -209,6 +209,7 @@ jobs:
           - { lib: csqtt, framework: RlCsqtt }
           - { lib: csqtt-compat, framework: RlCsqttCompat }
           - { lib: csqttr, framework: RlCsqttr }
+          - { lib: csqttr3, framework: RlCsqttr3 }
           - { lib: csqtt26, framework: RlCsqtt26 }
           - { lib: slipstream, framework: RlSlipstream }
     steps:
@@ -309,7 +310,7 @@ jobs:
           for d in . PlugIns/RawlineTunnel.appex PlugIns/RawlineWidget.appex; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/$d/PrivacyInfo.xcprivacy"
           done
-          for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqtt26 RlSlipstream AivpnCore; do
+          for f in RlCsqtt RlCsqttCompat RlCsqttr RlCsqttr3 RlCsqtt26 RlSlipstream AivpnCore; do
             test -f "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
             python3 scripts/check_macho_align.py "build/Build/Products/Release-iphoneos/Rawline.app/Frameworks/$f.framework/$f"
           done

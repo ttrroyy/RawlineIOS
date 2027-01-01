@@ -59,17 +59,19 @@ def csqtt(client: Path, symbol: str, framework: str):
     if "packet_pool_size(MAX_WORKERS)" in s:
         s = once(s, "packet_pool_size(MAX_WORKERS)", "packet_pool_size(arguments.workers.clamp(1, MAX_WORKERS))", "csqtt packet pool")
     else:
-        assert "packet_pool_size(workers)" in s, "csqtt packet pool changed upstream"
+        assert re.search(r"packet_pool_size\((configured_)?workers\)", s), "csqtt packet pool changed upstream"
     start, end = main_body(s)
     body = s[start:end]
     body = body.replace("fn main() {\n", "pub fn rlios_main() -> i32 {\n", 1)
     body = re.sub(r"std::process::exit\(([A-Za-z_0-9]+)\);", r"return \1;", body)
     assert "process::exit" not in body
-    body = once(body, "Arguments::parse_from(normalized_arguments())",
-                "match Arguments::try_parse_from(normalized_arguments()) {\n"
-                "        Ok(arguments) => arguments,\n"
-                "        Err(error) => {\n            eprintln!(\"{error}\");\n            return 2;\n        }\n    }",
-                "csqtt main")
+    # csqttr 3.0 has no clap: Rawline's own rawline_config reads the run and returns its errors.
+    if "match rawline_config(" not in body:
+        body = once(body, "Arguments::parse_from(normalized_arguments())",
+                    "match Arguments::try_parse_from(normalized_arguments()) {\n"
+                    "        Ok(arguments) => arguments,\n"
+                    "        Err(error) => {\n            eprintln!(\"{error}\");\n            return 2;\n        }\n    }",
+                    "csqtt main")
     body = body.replace("logging::shutdown(", "logging::rlios_flush(")
     # main() of the 2.1.9 client ends without a value.
     if not re.search(r"return [A-Za-z_0-9]+;\n}\n$", body):

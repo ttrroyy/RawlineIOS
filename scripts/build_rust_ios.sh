@@ -3,13 +3,14 @@
 # Extension opens when a profile needs it (go/patches/rust_ios.py has the changes):
 #   csqtt         RlCsqtt.xcframework        CSQTT 2.5.0 Legacy (ttrroyy/MRTT legacy-2.5.0)
 #   csqtt-compat  RlCsqttCompat.xcframework  CSQTT 2.1.9 (ttrroyy/MRTT legacy-2.1.9)
-#   csqttr        RlCsqttr.xcframework       CSQTTR 2.5.3 (Afteroid/csqttr)
-#   csqtt26       RlCsqtt26.xcframework      CSQTT 2.6.0 (SanityProtocol/csqtt)
+#   csqttr        RlCsqttr.xcframework       csqttr 2.5.3 (Afteroid/csqttr)
+#   csqttr3       RlCsqttr3.xcframework      csqttr 3.0 (Afteroid/csqttr)
+#   csqtt26       RlCsqtt26.xcframework      Sanity (SanityProtocol/csqtt 2.6.1)
 #   slipstream    RlSlipstream.xcframework   slipstream-rust's client (Mygod/slipstream-rust)
 # Pins, toolchain and Rawline's own adaptations as Rawline's script/build_csqtt.sh (Rawline e5f59f8) and
 # RawlineMobile's scripts/build_carrier_clients.sh. Device and arm64 simulator slices.
 set -euo pipefail
-LIB=${1:?csqtt, csqtt-compat, csqttr, csqtt26 or slipstream}
+LIB=${1:?csqtt, csqtt-compat, csqttr, csqttr3, csqtt26 or slipstream}
 OUT=${2:?output folder}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TOOLCHAIN=1.97.1
@@ -48,8 +49,10 @@ case "$LIB" in
     PIN=446293aa2e873ac5323ef6fd2316d9b81d966c11; PREPARE=prepare_csqtt_compat.py ;;
   csqttr) NAME=RlCsqttr; SYMBOL=rlios_csqttr_main; URL=https://github.com/Afteroid/csqttr.git
     PIN=cdea5ccda317a5c2398b89b135cd47719ecca81d; PREPARE=prepare_csqtt.py ;;
+  csqttr3) NAME=RlCsqttr3; SYMBOL=rlios_csqttr3_main; URL=https://github.com/Afteroid/csqttr.git
+    PIN=8cc217a2c486c5bd69ae845be1d8f9f33e332c26; PREPARE=prepare_csqttr3.py ;;
   csqtt26) NAME=RlCsqtt26; SYMBOL=rlios_csqtt26_main; URL=https://github.com/SanityProtocol/csqtt.git
-    PIN=c0f5605868fc29165a10fc330d927903343cd9b8; PREPARE=prepare_csqtt.py ;;
+    PIN=2f2b8554effc9ca076aa5fa37bea84dcd21f5f7d; PREPARE=prepare_csqtt.py ;;
   slipstream) NAME=RlSlipstream; URL=https://github.com/Mygod/slipstream-rust.git
     PIN=7de506b222c83ae97a19a618e33fe26899af1bd5 ;;
   *) echo "unknown library $LIB" >&2; exit 2 ;;
@@ -89,6 +92,12 @@ else
   done
   DYLIB=lib$(echo "$NAME" | tr '[:upper:]' '[:lower:]').dylib
   LICENSE="$SRC/LICENSE"
+  if [ "$LIB" = csqttr3 ]; then
+    # The 3.0.0 source names its licence (PolyForm Noncommercial) without the text: it is the one of 2.5.3.
+    grep -q PolyForm-Noncommercial "$SRC/rust-client/Cargo.toml"
+    fetch "$WORK/license" "$URL" cdea5ccda317a5c2398b89b135cd47719ecca81d
+    LICENSE="$WORK/license/LICENSE"
+  fi
 fi
 
 framework() { # <target> <platform> <dir>
