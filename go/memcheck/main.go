@@ -872,7 +872,17 @@ func envInt(name string, or int) int {
 	return or
 }
 
+// psiphonCheck is psiphon.go's, in the build that has Psiphon.
+var psiphonCheck func(mode string) error
+
 func main() {
+	if psiphonCheck != nil && len(os.Args) == 3 && os.Args[1] == "psiphon" {
+		if err := psiphonCheck(os.Args[2]); err != nil {
+			fmt.Println("psiphon", os.Args[2], "FAILED:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) == 6 {
 		port, mixedPort := must(strconv.Atoi(os.Args[4])), must(strconv.Atoi(os.Args[5]))
 		if os.Args[1] == "phone" { // it is the same for every sample

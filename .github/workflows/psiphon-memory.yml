@@ -1,0 +1,23 @@
+name: Psiphon memory (manual)
+# What the VPN process holds while Psiphon runs inside it. It asks real servers, so it is no part of every build.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  memory:
+    if: github.repository == 'ttrroyy/RawlineIOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read core.properties
+        run: grep -v '^#' core.properties >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Checkout and prepare Rawline core
+        run: bash scripts/checkout_core_linux.sh
+      - name: Memory with Psiphon in the process
+        run: bash scripts/memcheck_psiphon.sh
