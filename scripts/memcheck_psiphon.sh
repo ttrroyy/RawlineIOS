@@ -16,6 +16,8 @@ for old, new in [("//go:build rlios_core && ios\n", "//go:build memcheck_psiphon
 Path(sys.argv[2]).write_text(text, encoding="utf-8", newline="\n")
 PY
 cd "$CORE"
+# Only Linux builds this one, and Psiphon's version of it does not fit the core's vishvananda/netlink.
+GOFLAGS=-mod=mod go get github.com/tailscale/netlink@v1.1.1-0.20240822203006-4d49adab4de7
 TAGS=memcheck,memcheck_psiphon,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp
 CGO_ENABLED=0 GOFLAGS=-mod=mod go build -ldflags=-checklinkname=0 -tags "$TAGS" -o "$RUNNER_TEMP/psiphoncheck" ./cmd/memcheck
 echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled > /dev/null
