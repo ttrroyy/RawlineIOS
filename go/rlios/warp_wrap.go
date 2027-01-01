@@ -275,6 +275,10 @@ func overTCP(warp Profile, server string) (Profile, error) {
 	if warp.Outbound["type"] != "masque" {
 		return warp, fmt.Errorf("WARP в режиме WireGuard работает по UDP, а «%s» передаёт только TCP: выберите WARP в режиме MASQUE", server)
 	}
+	if str(warp.Outbound["handshake_region"]) != "" {
+		// Psiphon needs only TCP from the server, and plain HTTP/2 would go past it and lose the region.
+		return warp, nil
+	}
 	if warp.Outbound["detour_handshake_only"] == true {
 		return warp, fmt.Errorf("WARP может перейти на прямое подключение только по UDP, а «%s» передаёт только TCP: "+
 			"выберите другой сервер или выключите в WARP «Сменить регион через сервер»", server)

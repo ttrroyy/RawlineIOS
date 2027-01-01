@@ -259,6 +259,16 @@ func TestMasqueLinkValues(t *testing.T) {
 	}
 }
 
+func TestPsiphonRegionSurvivesTCPOnlyServer(t *testing.T) {
+	warp := Profile{Type: "masque", Outbound: map[string]any{"type": "masque", "http_version": 3, "handshake_region": "CH"}}
+	for _, only := range []bool{false, true} {
+		warp.Outbound["detour_handshake_only"] = only
+		if got, err := overTCP(warp, "ssh"); err != nil || got.Outbound["http_version"] != 3 || got.Outbound["handshake_region"] != "CH" {
+			t.Fatal(only, got.Outbound, err)
+		}
+	}
+}
+
 func TestMasqueOpenedThroughServer(t *testing.T) {
 	p, err := WarpProfile("masque", WarpIdentity{PrivateKey: "KEY", PeerPublicKey: "PEER", Endpoint: "162.159.198.1", IPv4: "172.16.0.2"})
 	if err != nil || p.Outbound["detour_handshake_only"] != nil {

@@ -3411,6 +3411,16 @@
         }
       }
     },
+    "Сейчас: вы → WARP «%@» → сайт. Регион даёт Psiphon (%@), трафик через него не идёт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now: you → WARP “%@” → site. Psiphon (%@) gives the region; the traffic does not pass it."
+          }
+        }
+      }
+    },
     "зависит от приложения, устройства или сети: здесь не проверяется": {
       "localizations": {
         "en": {

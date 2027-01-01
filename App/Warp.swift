@@ -206,7 +206,8 @@ final class WarpMaker: ObservableObject {
             let explicitSni = masqueSni.trimmingCharacters(in: .whitespacesAndNewlines)
             let explicitPort = (1...65535).contains(masquePort) ? masquePort : 0
             let explicitHttp = (masqueHttpVersion == 2 || masqueHttpVersion == 3) ? masqueHttpVersion : 0
-            let effectiveHandshakeOnly = handshakeOnly && (region.isEmpty || server != nil)
+            // Without a server Psiphon only gives the region: the traffic goes directly.
+            let effectiveHandshakeOnly = handshakeOnly || (kind == "masque" && !region.isEmpty && server == nil)
             var profile = RliosWarpProfileJSON(kind, identity, effectiveHandshakeOnly, &error)
             guard error == nil, !profile.isEmpty else { continue }
             if kind == "masque" {
@@ -685,6 +686,9 @@ struct WarpView: View {
         guard let chosen else { return String(localized: "Включено, но WARP не выбран: подключение не запустится. Выберите WARP ниже или добавьте новый.") }
         // A WARP itself is not put behind another, so the server only matters to one that has it before itself.
         if WarpProfiles.opensThroughServer(chosen), store.selected.map({ !WarpProfiles.usesWarp($0) }) ?? true {
+            if let region = WarpProfiles.handshakeRegion(chosen) {
+                return String(localized: "Сейчас: вы → WARP «\(chosen.name)» → сайт. Регион даёт Psiphon (\(region)), трафик через него не идёт.")
+            }
             return String(localized: "Сейчас: вы → WARP «\(chosen.name)» → сайт. Регион даёт \(server), трафик через него не идёт.")
         }
         return String(localized: "Сейчас: вы → \(server) → WARP «\(chosen.name)» → сайт")
