@@ -249,6 +249,10 @@ func clashLink(p map[string]any) (string, error) {
 		if tls {
 			v["tls"] = "tls"
 		}
+		if streamNeedsXray("vmess", q) {
+			q.Set("encryption", str(v["scy"]))
+			return "vmess://" + user(clashString(p, "uuid")) + "@" + host + "?" + queryString(q) + frag, nil
+		}
 		b, _ := json.Marshal(v)
 		return "vmess://" + base64.StdEncoding.EncodeToString(b), nil
 	case "vless":
@@ -465,6 +469,16 @@ func clashTransport(p map[string]any, q url.Values) {
 		}
 		if m := clashString(x, "mode"); m != "" {
 			q.Set("mode", m)
+		}
+		// Clash names a second server for the download in its own words, which Xray does not read.
+		options := camelOptions(x, "path", "host", "mode", "reuse-settings", "download-settings")
+		if reuse := clashObj(x, "reuse-settings"); len(reuse) > 0 {
+			options["xmux"] = camelOptions(reuse)
+		}
+		if len(options) > 0 {
+			if b, err := json.Marshal(options); err == nil {
+				q.Set("extra", string(b))
+			}
 		}
 	default:
 		q.Set("type", network)

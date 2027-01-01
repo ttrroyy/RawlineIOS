@@ -571,6 +571,9 @@ func parseVMess(link string) (Profile, error) {
 		if err := linkTLSError(q); err != nil {
 			return Profile{}, err
 		}
+		if streamNeedsXray("vmess", q) {
+			return xrayServer("vmess", fragmentName(link, ""), server, port, u.User.Username(), q.Get("encryption"), q)
+		}
 		if tls := tlsOptions(q, server, false); tls != nil {
 			out["tls"] = tls
 		}
@@ -628,6 +631,9 @@ func parseVMess(link string) (Profile, error) {
 	// What the v2rayN schema has no place for: Rawline writes it as a link's query, older versions and RawlineMobile
 	// under the other name.
 	extra, _ := url.ParseQuery(strings.ReplaceAll(firstNonEmpty(str("rawlineExtra"), str("throneExtra")), "+", "%2B"))
+	if stream := v2rayNStream(v, str, extra); streamNeedsXray("vmess", stream) {
+		return xrayServer("vmess", str("ps"), server, port, str("id"), str("scy"), stream)
+	}
 	q := url.Values{}
 	for key, values := range extra {
 		q[key] = values
@@ -693,6 +699,12 @@ func parseTrojan(link string) (Profile, error) {
 	}
 	if err := linkTLSError(q); err != nil {
 		return Profile{}, err
+	}
+	if linkSecurity(q) == "" {
+		q.Set("security", "tls") // Trojan is TLS unless the link says otherwise
+	}
+	if streamNeedsXray("trojan", q) {
+		return xrayServer("trojan", fragmentName(link, ""), server, port, userSecret(u), "", q)
 	}
 	if linkSecurity(q) != "none" {
 		out["tls"] = tlsOptions(q, server, true)
@@ -761,6 +773,9 @@ func parseShadowsocks(link string) (Profile, error) {
 	method = strings.ToLower(strings.TrimSpace(method))
 	if method == "" {
 		return Profile{}, errors.New("missing method")
+	}
+	if streamNeedsXray("shadowsocks", u.Query()) {
+		return xrayServer("shadowsocks", name, server, port, password, method, u.Query())
 	}
 	out := map[string]any{"type": "shadowsocks", "server": server, "server_port": port, "method": method, "password": password}
 	if uot := strings.TrimSpace(u.Query().Get("uot")); uot == "true" || uot != "" && uot[0] >= '1' && uot[0] <= '9' {
@@ -1367,6 +1382,10 @@ func parseJSON(text string) ([]Profile, error) {
 			if strings.EqualFold(k, "detour") {
 				delete(own, k)
 			}
+		}
+		if p, ok := singBoxXray(firstNonEmpty(str(obj["tag"]), typ), own); ok {
+			p.insecureAssumed = assumed
+			return p
 		}
 		return Profile{Name: firstNonEmpty(str(obj["tag"]), typ), Type: profileType(typ), Outbound: own, Endpoint: endpointTypes[typ], Supported: true, insecureAssumed: assumed}
 	}

@@ -73,7 +73,7 @@ download() {
     printf '%s  %s\n' "$3" "$2" | sha256sum --check --status
 }
 download "https://go.dev/dl/go1.27.2.linux-$arch.tar.gz" "$stage/go.tar.gz" "$go_sha"
-download https://codeload.github.com/ghostlane-project/olcrtc/tar.gz/d79316302c56a0515504f28225afb4221bb8a44d "$stage/source.tar.gz" 44114662749ca28d20e1b09fcee5638136ad1effdf853b5dcd11888ea73f0768
+download https://codeload.github.com/ghostlane-project/olcrtc/tar.gz/cf51dfab67eaeb9a43b960be043fc1b7f9d87a48 "$stage/source.tar.gz" ca66b40f0bfd3869a4447993d17a37b0afbe44eb3ce8322a9d25158341834097
 mkdir "$stage/source"
 tar -xzf "$stage/go.tar.gz" -C "$stage"
 tar -xzf "$stage/source.tar.gz" -C "$stage/source" --strip-components=1

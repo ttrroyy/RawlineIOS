@@ -57,6 +57,29 @@ func rejectionMessage(code string) string {
 
 var rejectionCode = regexp.MustCompile(`(?:SERVER_REJECTED_V1\||DENIED:)([a-z_]+)`)
 
+// olcRTCFailures are the fixed words the olcRTC helper ends with, as the user reads them.
+var olcRTCFailures = map[string]string{
+	"key":         "Ключ olcRTC не подходит к серверу. Возьмите у владельца сервера новую ссылку",
+	"protocol":    "Версии olcRTC у клиента и сервера несовместимы. Обновите сервер olcRTC",
+	"server-key":  "В комнате отвечает другой сервер olcRTC: его ключ не совпал с ключом из ссылки",
+	"guests":      "Контур.Толк не пускает гостей в эту комнату. Разрешите вход без регистрации или возьмите другую комнату",
+	"room":        "Контур.Толк не знает такой комнаты. Проверьте ссылку",
+	"no-server":   "В комнате olcRTC нет сервера. Проверьте, что он запущен и вошёл в эту же комнату",
+	"silent":      "Сервер olcRTC в комнате есть, но не отвечает. Перезапустите или обновите его",
+	"certificate": "Сертификат сервиса olcRTC не прошёл проверку. Проверьте дату на устройстве и не подменяет ли сеть сертификаты",
+	"unreachable": "Контур.Толк не отвечает из этой сети",
+}
+
+var olcRTCFailed = regexp.MustCompile(`^(FATAL_OLCRTC|OLCRTC_FAILED): ([a-z-]+)$`)
+
+// exitReason is what a transport says when it stops for something the next attempt may pass.
+func exitReason(line string) string {
+	if m := olcRTCFailed.FindStringSubmatch(line); m != nil {
+		return olcRTCFailures[m[2]]
+	}
+	return ""
+}
+
 func after(line, marker string) string {
 	_, rest, _ := strings.Cut(line, marker)
 	return strings.TrimSpace(rest)
@@ -83,6 +106,8 @@ func startupFailure(line string) string {
 		return aivpnRefusalMessage(after(line, aivpnRefusal))
 	case strings.Contains(line, "FATAL_FREETURN:"):
 		return "Ошибка FreeTurn: " + after(line, "FATAL_FREETURN:")
+	case strings.HasPrefix(line, "FATAL_OLCRTC:"):
+		return exitReason(line)
 	case strings.Contains(line, "SSTP_AUTH_FAILED"):
 		return "Сервер SSTP отклонил авторизацию: проверьте имя пользователя и пароль"
 	case strings.Contains(line, "SSTP_TLS_FAILED"):

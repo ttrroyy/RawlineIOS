@@ -1,7 +1,11 @@
 package main
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
+	"github.com/openlibrecommunity/olcrtc/internal/auth/ktalk"
+	olc "github.com/openlibrecommunity/olcrtc/internal/client"
 	"github.com/openlibrecommunity/olcrtc/pkg/olcrtc/client"
 	"strings"
 	"testing"
@@ -98,6 +102,23 @@ func TestGuestDataChannelServices(t *testing.T) {
 		c.Transport = "vp8channel"
 		if _, err := makeClient(c); err == nil {
 			t.Fatalf("%s accepted a VP8 channel", provider)
+		}
+	}
+}
+
+func TestServerKeyAndFailureNames(t *testing.T) {
+	c := fixture()
+	c.Options = map[string]json.RawMessage{"server-key": json.RawMessage(`"` + strings.Repeat("ab", 32) + `"`)}
+	if got, err := makeClient(c); err != nil || got.ServerKey != strings.Repeat("ab", 32) {
+		t.Fatal("the server key of the link is lost")
+	}
+	for err, want := range map[error]string{
+		olc.ErrPeerSilent: "OLCRTC_FAILED: silent", olc.ErrNoPeer: "OLCRTC_FAILED: no-server", olc.ErrKeyMismatch: "FATAL_OLCRTC: key",
+		ktalk.ErrGuestsRefused: "FATAL_OLCRTC: guests",
+		fmt.Errorf("%w: %w", ktalk.ErrUnreachable, x509.UnknownAuthorityError{}): "OLCRTC_FAILED: certificate",
+	} {
+		if got := failure(fmt.Errorf("client: %w", err)); got != want {
+			t.Fatalf("%v: %q", err, got)
 		}
 	}
 }

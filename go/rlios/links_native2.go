@@ -83,7 +83,7 @@ func parseOlcRTC(link string) (Profile, error) {
 	if d := strings.IndexByte(tail, '$'); d >= 0 {
 		keyEnd, label = d, unescape(strings.TrimSpace(tail[d+1:]))
 	}
-	key := tail[:keyEnd]
+	key, serverKey := tail[:keyEnd], olcServerKey.FindStringSubmatch(strings.TrimSpace(tail[:keyEnd]))
 	if p := strings.IndexByte(key, '%'); p >= 0 {
 		key = key[:p] // the issuing app's device id: this install keeps its own
 	}
@@ -120,6 +120,14 @@ func parseOlcRTC(link string) (Profile, error) {
 		}
 		cfg["options"] = options
 		spec = strings.TrimSpace(spec[:b])
+	}
+	if serverKey != nil {
+		options, _ := cfg["options"].(map[string]any)
+		if options == nil {
+			options = map[string]any{}
+		}
+		options["server-key"] = serverKey[1]
+		cfg["options"] = options
 	}
 	transport, ok := olcTransports[strings.ToLower(spec)]
 	if !ok {
@@ -264,6 +272,9 @@ func olcNumber(v any) string {
 	return strings.TrimSpace(fmt.Sprint(v))
 }
 
+// olcServerKey is the key a server proves itself with, behind the room's key; a link may also have it among the options.
+var olcServerKey = regexp.MustCompile(`(?i)%server-key=([0-9a-f]{64})(?:%|$)`)
+
 var olcLimits = map[string][2]int{"vp8-fps": {1, 120}, "vp8-batch": {1, 64}, "fps": {1, 120}, "batch": {1, 64}, "frag": {1, 65535},
 	"ack-ms": {1, 60000}, "video-w": {1, 4096}, "video-h": {1, 4096}, "video-fps": {1, 120}, "video-qr-size": {0, 65535},
 	"video-tile-module": {1, 270}, "video-tile-rs": {0, 200}}
@@ -275,6 +286,8 @@ func olcOptions(options map[string]any) error {
 		switch k {
 		case "video-codec":
 			ok = text == "qrcode" || text == "tile"
+		case "server-key":
+			ok = hex64.MatchString(text)
 		case "video-qr-recovery":
 			ok = text == "low" || text == "medium" || text == "high" || text == "highest"
 		default:

@@ -115,3 +115,21 @@ func TestCsqttAndSlipLinks(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 }
+
+// The key a server proves itself with stands among the options or behind the room's key.
+func TestOlcRTCServerKey(t *testing.T) {
+	key, serverKey := strings.Repeat("a", 64), strings.Repeat("c", 64)
+	for _, link := range []string{"olcrtc://jitsi?datachannel<server-key=" + serverKey + ">@https://meet.example.org/room#" + key,
+		"olcrtc://jitsi?datachannel@https://meet.example.org/room#" + key + "%server-key=" + serverKey + "$Name"} {
+		p, err := ParseLink(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if options, _ := p.Carrier["options"].(map[string]any); options["server-key"] != serverKey || p.Carrier["key"] != key {
+			t.Errorf("%s: %v", link, p.Carrier)
+		}
+	}
+	if startupFailure("FATAL_OLCRTC: key") == "" || startupFailure("OLCRTC_FAILED: silent") != "" || exitReason("OLCRTC_FAILED: silent") == "" {
+		t.Error("the reasons of olcRTC")
+	}
+}

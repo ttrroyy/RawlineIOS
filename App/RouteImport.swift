@@ -77,7 +77,7 @@ final class RouteImports: ObservableObject {
         }
         do {
             if let url = URL(string: text), url.scheme?.lowercased() == "https", !text.contains("\n") {
-                let fetched = try await Self.fetch(text)
+                let fetched = try await Self.fetchOrBuiltin(text)
                 var found = try Self.read(fetched)
                 found.profile?.remoteURL = text
                 if found.profile?.name == String(localized: "Импортированный профиль") {
@@ -107,7 +107,7 @@ final class RouteImports: ObservableObject {
     }
 
     func add(_ remote: Remote) async throws {
-        let offer = try Self.read(try await Self.fetch(remote.url))
+        let offer = try Self.read(try await Self.fetchOrBuiltin(remote.url))
         guard var profile = offer.profile else { throw URLError(.cannotParseResponse) }
         profile.name = remote.name
         profile.remoteURL = remote.url
@@ -155,7 +155,7 @@ final class RouteImports: ObservableObject {
     func updateAll() async {
         let remote = RouteProfileStore.shared.profiles.filter { $0.remoteURL != nil }
         guard !remote.isEmpty else {
-            ProfileStore.shared.message = String(localized: "Нет удалённых маршрутизирующих профилей для обновления.")
+            ProfileStore.shared.message = String(localized: "Обновлять пока нечего: готовые профили сначала добавьте через «Загрузить готовые профили».")
             return
         }
         var failed: [String] = []
@@ -174,27 +174,48 @@ final class RouteImports: ObservableObject {
         }
     }
 
-    /// Tries up to 5 mirrors for raw.githubusercontent.com (chosen mirror first, then fastly/cf/gcore/cdn/github).
+    /// A ready-made profile to add: the newest copy, or the app's own when no mirror answers.
+    private static func fetchOrBuiltin(_ address: String) async throws -> String {
+        do {
+            return try await fetch(address)
+        } catch {
+            let builtin = RliosBuiltinRouteProfile(address)
+            guard !builtin.isEmpty else { throw error }
+            return builtin
+        }
+    }
+
+    /// The first answer of the mirrors of raw.githubusercontent.com. The chosen one starts first and every next one
+    /// joins shortly after, so one that is blocked and silent holds nothing up.
     static func fetch(_ address: String) async throws -> String {
-        let preferred = ProfileStore.shared.settings.ruleSetMirror
-        let order = [preferred, 4, 1, 2, 5, 0, 3]
         var candidates: [String] = []
-        for mirror in order {
+        for mirror in [ProfileStore.shared.settings.ruleSetMirror, 4, 1, 2, 5, 0, 3] {
             let link = RliosMirrorLink(address, mirror)
             if !candidates.contains(link) { candidates.append(link) }
-            if candidates.count >= 5 { break }
         }
-        if candidates.isEmpty { candidates = [address] }
-        var lastError: Error = URLError(.cannotLoadFromNetwork)
-        for candidate in candidates {
-            do { return try await download(candidate) } catch { lastError = error }
+        return try await withThrowingTaskGroup(of: Result<String, Error>.self) { group in
+            for (index, candidate) in candidates.enumerated() {
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(index) * 1_200_000_000)
+                    do { return .success(try await download(candidate)) } catch { return .failure(error) }
+                }
+            }
+            var failure: Error = URLError(.cannotLoadFromNetwork)
+            while let result = try await group.next() {
+                switch result {
+                case .success(let text):
+                    group.cancelAll()
+                    return text
+                case .failure(let error): failure = error
+                }
+            }
+            throw failure
         }
-        throw lastError
     }
 
     private nonisolated static func download(_ address: String) async throws -> String {
         guard let url = URL(string: address), url.scheme?.lowercased() == "https" else { throw URLError(.unsupportedURL) }
-        let (data, response) = try await LimitedLoad.data(for: URLRequest(url: url, timeoutInterval: 20), limit: 2 << 20)
+        let (data, response) = try await LimitedLoad.data(for: URLRequest(url: url, timeoutInterval: 12), limit: 2 << 20)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
             throw NSError(domain: "Rawline", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])

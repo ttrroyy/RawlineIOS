@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -125,16 +126,38 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 		c.endAux()
 		close(finished)
 	}()
+	var reason atomic.Pointer[string]
+	read := make(chan struct{})
 	go func() {
 		lines := bufio.NewScanner(stdoutR)
 		lines.Buffer(make([]byte, 4096), 64*1024)
 		for lines.Scan() {
 			if line := strings.TrimSpace(lines.Text()); line != "" {
+				if said := firstNonEmpty(startupFailure(line), exitReason(line)); said != "" {
+					reason.Store(&said)
+				}
 				log(line)
 			}
 		}
+		close(read)
 		_, _ = io.Copy(io.Discard, stdoutR)
 	}()
+	// What the program said of itself explains more than that it is gone.
+	exited := func() error {
+		select {
+		case <-read:
+		case <-time.After(200 * time.Millisecond):
+		}
+		c.access.Lock()
+		defer c.access.Unlock()
+		if said := reason.Load(); said != nil {
+			return errors.New(*said)
+		}
+		if c.result == nil {
+			return errors.New("exited at start")
+		}
+		return c.result
+	}
 	// Wait for the local SOCKS bridge port (when present) to accept connections, so sing-box does not
 	// fail early requests with "connection refused" while transports like CSQTT finish TURN setup.
 	if spec.SOCKSPort > 0 {
@@ -146,12 +169,7 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 		for {
 			select {
 			case <-finished:
-				c.access.Lock()
-				err := c.result
-				c.access.Unlock()
-				if err == nil {
-					err = errors.New("exited at start")
-				}
+				err := exited()
 				_ = c.Close()
 				return err
 			case <-ctx.Done():
@@ -170,12 +188,7 @@ func (c *programCarrier) Start(ctx context.Context, spec CarrierSpec, log func(s
 	}
 	select {
 	case <-finished:
-		c.access.Lock()
-		err := c.result
-		c.access.Unlock()
-		if err == nil {
-			err = errors.New("exited at start")
-		}
+		err := exited()
 		_ = c.Close()
 		return err
 	case <-time.After(300 * time.Millisecond):

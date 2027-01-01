@@ -624,8 +624,25 @@ func rulesNeedTCPSniff(rules []any) bool {
 				continue
 			}
 		}
-		for _, k := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "geosite", "rule_set", "client"} {
+		for _, k := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "geosite", "client"} {
 			if _, exists := rule[k]; exists {
+				return true
+			}
+		}
+		// A geoip set holds addresses alone.
+		var sets []any
+		switch v := rule["rule_set"].(type) {
+		case string:
+			sets = []any{v}
+		case []any:
+			sets = v
+		case []string:
+			for _, tag := range v {
+				sets = append(sets, tag)
+			}
+		}
+		for _, tag := range sets {
+			if !strings.HasPrefix(strings.ToLower(fmt.Sprint(tag)), "geoip-") {
 				return true
 			}
 		}

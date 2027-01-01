@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openlibrecommunity/olcrtc/internal/auth/ktalk"
+	olc "github.com/openlibrecommunity/olcrtc/internal/client"
+	"github.com/openlibrecommunity/olcrtc/internal/handshake"
 	"github.com/openlibrecommunity/olcrtc/pkg/olcrtc/client"
 )
 
@@ -107,7 +111,7 @@ func makeClient(c config) (client.Config, error) {
 	if _, _, err = net.SplitHostPort(c.DNS); err != nil {
 		return client.Config{}, errors.New("invalid DNS resolver")
 	}
-	cfg := client.Config{Provider: c.Provider, Transport: c.Transport, RoomURL: c.Room, KeyHex: c.Key, ProviderToken: c.Token, ChannelID: c.Channel, DNSServer: c.DNS, LocalAddr: c.SOCKS, SOCKSUser: c.SOCKSUser, SOCKSPass: c.SOCKSPass, DeviceID: c.DeviceID}
+	cfg := client.Config{Provider: c.Provider, Transport: c.Transport, RoomURL: c.Room, KeyHex: c.Key, ProviderToken: c.Token, ChannelID: c.Channel, DNSServer: c.DNS, ServerKey: text(c.Options, "server-key", ""), LocalAddr: c.SOCKS, SOCKSUser: c.SOCKSUser, SOCKSPass: c.SOCKSPass, DeviceID: c.DeviceID}
 	get := func(key string, def, min, max int) int {
 		v, e := number(c.Options, key, def, min, max)
 		if e != nil {
@@ -142,6 +146,35 @@ func makeClient(c config) (client.Config, error) {
 		return cfg, errors.New("unknown transport")
 	}
 	return cfg, err
+}
+
+// failure names why a session ended, for the app to say in the user's language. Provider errors hold room and token
+// details, so only these fixed words leave here: a FATAL one another attempt will not pass, the other may.
+func failure(err error) string {
+	var unknownCA x509.UnknownAuthorityError
+	var badCertificate x509.CertificateInvalidError
+	var badName x509.HostnameError
+	switch {
+	case errors.Is(err, olc.ErrKeyMismatch):
+		return "FATAL_OLCRTC: key"
+	case errors.Is(err, olc.ErrPeerProtocolMismatch):
+		return "FATAL_OLCRTC: protocol"
+	case errors.Is(err, handshake.ErrServerUnproven):
+		return "FATAL_OLCRTC: server-key"
+	case errors.Is(err, ktalk.ErrGuestsRefused):
+		return "FATAL_OLCRTC: guests"
+	case errors.Is(err, ktalk.ErrSpaceUnknown), errors.Is(err, ktalk.ErrInvalidRoomURL):
+		return "FATAL_OLCRTC: room"
+	case errors.Is(err, olc.ErrNoPeer):
+		return "OLCRTC_FAILED: no-server"
+	case errors.Is(err, olc.ErrPeerSilent):
+		return "OLCRTC_FAILED: silent"
+	case errors.As(err, &unknownCA), errors.As(err, &badCertificate), errors.As(err, &badName):
+		return "OLCRTC_FAILED: certificate"
+	case errors.Is(err, ktalk.ErrUnreachable):
+		return "OLCRTC_FAILED: unreachable"
+	}
+	return ""
 }
 func run() int {
 	if len(os.Args) != 3 || os.Args[1] != "--rawline-config" {
@@ -182,6 +215,9 @@ func run() int {
 	}()
 	if err = client.New(cfg).RunWithReady(ctx, func() { fmt.Println("[OLCRTC] READY") }); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "olcRTC: session failed: %v\n", err)
+		if named := failure(err); named != "" {
+			fmt.Fprintln(os.Stderr, named)
+		}
 		return 1
 	}
 	return 0
