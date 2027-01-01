@@ -219,7 +219,7 @@ func window(configured uint64, most int) int {
 }
 """, encoding="utf-8", newline="\n")
 
-    # Xray's own one since 26.12.22 (XHTTP, DNS over HTTPS, the HTTP proxy): x/net's client with Chrome's settings, that is
+    # Xray's own one since 26.12.22 (XHTTP, gRPC, DNS over HTTPS, the HTTP proxy): x/net's client with Chrome's settings, that is
     # 6 MB for a stream and a connection window given back before anyone reads. Here the connection's is a limit again.
     own = core / ".rawline/xray-core/common/http2"
     replace(own / "transport.go", "transportDefaultConnFlow = 1 << 30", f"transportDefaultConnFlow = {CONNECTION}")
@@ -236,6 +236,11 @@ func window(configured uint64, most int) int {
     replace(chromium, "if conf.MaxUploadBufferPerConnection < initialWindowSize {",
             "if conf.MaxUploadBufferPerConnection < initialWindowSize || conf.MaxUploadBufferPerConnection > chromiumConnWindow {")
     replace(chromium, "\t\tconf.refundOnArrival = true\n", "")
+    # Firefox's and Safari's windows (12 and 2 MB for a stream), and the one a gRPC server's settings name.
+    replace(own / "config.go", "\tsetConfigDefaults(&conf, false)\n\treturn conf\n",
+            f"\tconf.MaxUploadBufferPerStream = min(conf.MaxUploadBufferPerStream, {STREAM_START})\n"
+            f"\tconf.MaxUploadBufferPerConnection = min(conf.MaxUploadBufferPerConnection, {CONNECTION})\n"
+            "\tsetConfigDefaults(&conf, false)\n\treturn conf\n")
     growth(own, "http2")
 
     # sing-box's own one: VLESS, VMess and Trojan over gRPC and HTTP, the HTTP proxy.
@@ -299,16 +304,6 @@ func (c *%s) takeGrowth(size protocol.ByteCount) (ok bool) {
 
 def xray(core: Path):
     transport = core / ".rawline/xray-core/transport/internet"
-    # gRPC grows its windows to 16 MB by itself unless they are set.
-    replace(transport / "grpc/dial.go",
-            "\tif grpcSettings.InitialWindowsSize > 0 {\n"
-            "\t\tdialOptions = append(dialOptions, grpc.WithInitialWindowSize(grpcSettings.InitialWindowsSize))\n"
-            "\t}\n",
-            f"\twindow := int32({STREAM})\n"
-            "\tif grpcSettings.InitialWindowsSize > 0 {\n"
-            "\t\twindow = min(window, grpcSettings.InitialWindowsSize)\n"
-            "\t}\n"
-            f"\tdialOptions = append(dialOptions, grpc.WithInitialWindowSize(window), grpc.WithInitialConnWindowSize({CONNECTION}))\n")
     # packet-up holds a whole POST for each upload and as much again for the next one. The server's
     # scMaxEachPostBytes is an upper limit: smaller posts are always taken.
     config = transport / "splithttp/config.go"
