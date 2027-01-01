@@ -133,7 +133,7 @@ framework() { # <target> <platform> <dir>
 </plist>
 PLIST
   # The entry point the extension looks up with dlsym.
-  nm -gU "$fw/$NAME" | grep -q " _rlios_" || { echo "$NAME exports no rlios entry point" >&2; exit 1; }
+  nm -gU "$fw/$NAME" | grep " _rlios_" > /dev/null || { echo "$NAME exports no rlios entry point" >&2; exit 1; }
 }
 framework aarch64-apple-ios iPhoneOS "$WORK/fw-ios"
 framework aarch64-apple-ios-sim iPhoneSimulator "$WORK/fw-sim"

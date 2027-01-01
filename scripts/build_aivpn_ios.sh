@@ -60,7 +60,7 @@ framework() { # <dylib> <platform> <dir>
 </dict>
 </plist>
 PLIST
-  nm -gU "$fw/AivpnCore" | grep -q " _aivpn_run_tunnel$" || { echo "AivpnCore exports no aivpn_run_tunnel" >&2; exit 1; }
+  nm -gU "$fw/AivpnCore" | grep " _aivpn_run_tunnel$" > /dev/null || { echo "AivpnCore exports no aivpn_run_tunnel" >&2; exit 1; }
 }
 framework target/aarch64-apple-ios/release/libaivpn_core.dylib iPhoneOS "$WORK/fw-ios"
 framework "$WORK/sim/libaivpn_core.dylib" iPhoneSimulator "$WORK/fw-sim"
