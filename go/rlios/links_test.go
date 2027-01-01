@@ -267,6 +267,10 @@ func TestPsiphonRegionSurvivesTCPOnlyServer(t *testing.T) {
 			t.Fatal(only, got.Outbound, err)
 		}
 	}
+	delete(warp.Outbound, "handshake_region")
+	if got, err := overTCP(warp, "ssh"); err != nil || got.Outbound["http_version"] != 3 || got.Outbound["detour_handshake_only"] != true {
+		t.Fatal("the region through a server without UDP:", got.Outbound, err)
+	}
 }
 
 func TestMasqueOpenedThroughServer(t *testing.T) {

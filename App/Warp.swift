@@ -279,7 +279,7 @@ final class WarpMaker: ObservableObject {
                 : String(localized: "Не удалось собрать настройки WARP. Повторите ещё раз.")
         } else if let server {
             problem = busy ? Self.busyText(server)
-                : handshakeOnly ? String(localized: "WARP открылся через сервер «\(server.name)» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».")
+                : handshakeOnly ? String(localized: "WARP открылся через сервер «\(server.name)» не полностью или не перешёл на прямое подключение. Так бывает, если ваша сеть закрывает Cloudflare по UDP или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».")
                 : String(localized: "Через сервер «\(server.name)» WARP не подключается: сервер не работает, не пропускает UDP или закрывает Cloudflare. Выберите другой сервер или другой вид WARP.")
         } else {
             draft = first
@@ -801,7 +801,7 @@ struct WarpAddView: View {
                 : "Рукопожатие и трафик: вы → Cloudflare WARP\nРегион останется вашим. Режимы с Psiphon доступны только для MASQUE."
         }
         if direct {
-            return "Рукопожатие: вы → сервер → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион как у сервера, напрямую). Нужен сервер с UDP."
+            return "Рукопожатие: вы → сервер → Cloudflare WARP\nТрафик: вы → Cloudflare WARP (регион как у сервера, напрямую)."
         }
         if kind == "masque" {
             return "Рукопожатие и трафик: вы → сервер → Cloudflare WARP\nРегион как у сервера, весь трафик идёт через него.\(savedNote)"

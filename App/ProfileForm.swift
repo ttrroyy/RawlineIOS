@@ -44,7 +44,7 @@ struct ProfileFormFields: View {
                 get: { (current as? Bool) ?? (fallback == "true") },
                 set: { (on: Bool) in write(on ? true : (fallback == "true" ? false : nil)) })) {
                 if field.key == "detour_handshake_only" {
-                    PrefLabel(title: field.title, summary: String(localized: "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP"), lines: nil)
+                    PrefLabel(title: field.title, summary: String(localized: "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужен HTTP/3"), lines: nil)
                 } else {
                     Text(field.title)
                 }

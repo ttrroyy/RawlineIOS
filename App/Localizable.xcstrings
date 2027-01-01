@@ -3391,12 +3391,12 @@
         }
       }
     },
-    "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужны HTTP/3 и сервер, который пропускает UDP": {
+    "Для цепочки «сервер → WARP»: сайты видят регион сервера, а трафик идёт напрямую. Нужен HTTP/3": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For a “server → WARP” chain: sites see the server's region while the traffic goes directly. Needs HTTP/3 and a server that passes UDP"
+            "value": "For a “server → WARP” chain: sites see the server's region while the traffic goes directly. Needs HTTP/3"
           }
         }
       }
@@ -3471,12 +3471,12 @@
         }
       }
     },
-    "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения и должен пропускать UDP. Подключайтесь к готовой цепочке.": {
+    "Регион станет как у сервера, а трафик пойдёт напрямую, на скорости вашего интернета. Сервер нужен только на время подключения. Подключайтесь к готовой цепочке.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The region becomes the server's, and the traffic goes directly at your own line's speed. The server is needed only while connecting and must pass UDP. Connect to the ready chain."
+            "value": "The region becomes the server's, and the traffic goes directly at your own line's speed. The server is needed only while connecting. Connect to the ready chain."
           }
         }
       }
@@ -3501,12 +3501,12 @@
         }
       }
     },
-    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если сервер не пропускает UDP, ваша сеть закрывает Cloudflare или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».": {
+    "WARP открылся через сервер «%@» не полностью или не перешёл на прямое подключение. Так бывает, если ваша сеть закрывает Cloudflare по UDP или сервер выходит на другой узел Cloudflare. Выберите другой сервер или снимите галку «Сменить регион через сервер».": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "WARP did not open through the server “%@” or did not move to the direct line. This happens when the server does not pass UDP, your network blocks Cloudflare or the server reaches another Cloudflare node. Choose another server or clear “Change the region through the server”."
+            "value": "WARP did not open through the server “%@” or did not move to the direct line. This happens when your network blocks Cloudflare over UDP or the server reaches another Cloudflare node. Choose another server or clear “Change the region through the server”."
           }
         }
       }
