@@ -33,7 +33,7 @@ import (
 // bridge CI copies beside this file). Its servers and Cloudflare's are the real ones, so this check needs the Internet.
 func init() { psiphonCheck = checkPsiphon }
 
-const bigFile = "cachefly.cachefly.net"
+const bigFile, bigPath = "speed.cloudflare.com", "/__down?bytes=50000000"
 
 func checkPsiphon(mode string) error {
 	debug.SetMemoryLimit(int64(envInt("LIMIT", 30)) << 20)
@@ -152,7 +152,16 @@ func checkPsiphon(mode string) error {
 			c.Close()
 			return nil, nil, fmt.Errorf("CONNECT: %v %v", response, err)
 		}
-		fmt.Fprintf(c, "GET /100mb.test HTTP/1.1\r\nHost: %s\r\n\r\n", bigFile)
+		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", bigPath, bigFile)
+		response, err := http.ReadResponse(r, nil)
+		if err != nil {
+			c.Close()
+			return nil, nil, err
+		}
+		if response.StatusCode != 200 {
+			c.Close()
+			return nil, nil, fmt.Errorf("the file: %s", response.Status)
+		}
 		_, err = io.ReadFull(r, make([]byte, 2000))
 		return c, r, err
 	}
