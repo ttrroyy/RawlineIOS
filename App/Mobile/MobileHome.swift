@@ -1619,7 +1619,7 @@ enum ProtocolLabel {
         case "openfluxkey": return "OpenFlux Key"
         case "s3bypass": return "S3 Bypass"
         case "ipsec": return "IKEv2"
-        case "l2tp": return "L2TP/IPsec"
+        case "l2tp": return "L2TP, L2TP/IPsec"
         case "sudoku": return "Sudoku"
         default: return ServerRow.protocolName(type)
         }

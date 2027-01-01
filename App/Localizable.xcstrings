@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "ru",
   "strings": {
+    "Общий ключ IPsec (пусто: обычный L2TP без шифрования)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IPsec pre-shared key (empty: plain L2TP without encryption)"
+          }
+        }
+      }
+    },
+    "Выключать без устройств": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off without devices"
+          }
+        }
+      }
+    },
+    "Через 10 минут, если никто не подключён, до следующего подключения VPN": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After 10 minutes if nobody is connected, until the next VPN connection"
+          }
+        }
+      }
+    },
+    "Если включили раздачу при работающем VPN, переподключите его.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you turned sharing on while the VPN was running, reconnect it."
+          }
+        }
+      }
+    },
     "%1$@: %2$lld серверов": {
       "localizations": {
         "en": {

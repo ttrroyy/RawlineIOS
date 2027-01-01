@@ -151,6 +151,10 @@ struct TunSettingsView: View {
                         LabeledContent(address.name, value: "\(address.ip):\(store.settings.lanPort)")
                             .textSelection(.enabled)
                     }
+                    Toggle(isOn: $store.settings.lanAutoOff) {
+                        Text("Выключать без устройств")
+                        Text("Через 10 минут, если никто не подключён, до следующего подключения VPN").font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button {
                         showLanShareQR()
                     } label: {
@@ -175,6 +179,8 @@ struct TunSettingsView: View {
                             .frame(maxWidth: 260, maxHeight: 260).padding().background(.white).clipShape(RoundedRectangle(cornerRadius: 16))
                         Text("Отсканируйте QR-код в Rawline на другом устройстве в этой же сети Wi-Fi или на точке доступа.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Text("Если включили раздачу при работающем VPN, переподключите его.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button(copiedLink ? "Скопировано" : "Копировать ссылку") {
                             UIPasteboard.general.string = link
                             copiedLink = true
@@ -191,6 +197,12 @@ struct TunSettingsView: View {
 
     private func showLanShareQR() {
         guard let ip = LocalAddresses.current().first?.ip else { return }
+        // A proxy handed out by a code never stands open to the whole network.
+        if store.settings.lanUser.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.settings.lanPass.isEmpty {
+            let random = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            store.settings.lanUser = "rawline-" + random.prefix(6)
+            store.settings.lanPass = String(random.suffix(16))
+        }
         let user = store.settings.lanUser.trimmingCharacters(in: .whitespacesAndNewlines)
         let pass = store.settings.lanPass
         let creds: String

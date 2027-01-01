@@ -267,6 +267,8 @@ struct VPNSettings: Codable, Equatable {
     var lanPort = 2080
     var lanUser = ""
     var lanPass = ""
+    /// Sharing stops by itself after ten minutes without another device, until the next connection.
+    var lanAutoOff = false
     var dns = DNSOptions()
     /// jsDelivr host the rule-sets come through (rlios mirrorLink), 1 as on Android; 0 is GitHub itself.
     var ruleSetMirror = 1
@@ -306,7 +308,7 @@ struct VPNSettings: Codable, Equatable {
         case directRU = "direct_ru", ruleSets = "rule_sets"
         case stats, dashboard, apiSecret = "api_secret", dashboardPath = "dashboard_path"
         case subscriptionHWID = "subscription_hwid"
-        case lanShare = "lan_share", lanPort = "lan_port", lanUser = "lan_user", lanPass = "lan_pass"
+        case lanShare = "lan_share", lanPort = "lan_port", lanUser = "lan_user", lanPass = "lan_pass", lanAutoOff = "lan_auto_off"
         case dns, ruleSetMirror = "rule_set_mirror", ruleSetHours = "rule_set_hours", adblock, blockQUIC = "block_quic"
         case sniffOverride = "sniff_override", resolveStrategy = "resolve_strategy", xrayLogLevel = "xray_log_level"
         case ntp, ntpServer = "ntp_server"
@@ -342,6 +344,7 @@ struct VPNSettings: Codable, Equatable {
         lanPort = try c.decodeIfPresent(Int.self, forKey: .lanPort) ?? d.lanPort
         lanUser = try c.decodeIfPresent(String.self, forKey: .lanUser) ?? ""
         lanPass = try c.decodeIfPresent(String.self, forKey: .lanPass) ?? ""
+        lanAutoOff = try c.decodeIfPresent(Bool.self, forKey: .lanAutoOff) ?? false
         dns = try c.decodeIfPresent(DNSOptions.self, forKey: .dns) ?? DNSOptions()
         ruleSetMirror = try c.decodeIfPresent(Int.self, forKey: .ruleSetMirror) ?? d.ruleSetMirror
         ruleSetHours = try c.decodeIfPresent(Int.self, forKey: .ruleSetHours) ?? 0

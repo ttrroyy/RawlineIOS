@@ -210,7 +210,7 @@ struct ProfileFormFields: View {
         ("DNSTT / VayDNS", #"{"type":"dnstt","mode":"dnstt","domain":"","public_key":"","socks":{}}"#),
         ("MasterDNS", #"{"type":"masterdns","mode":"socks5","domain":[],"encryption_method":"xor","encryption_key":""}"#),
         ("IKEv2", #"{"type":"ikev2","server":"","server_port":500,"username":"","password":""}"#),
-        ("L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":500,"username":"","password":"","psk":""}"#),
+        ("L2TP, L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":500,"username":"","password":"","psk":""}"#),
         ("Прямое", #"{"type":"direct"}"#),
     ]
 

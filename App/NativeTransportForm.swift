@@ -286,6 +286,7 @@ struct NativeTransportFields: View {
         let current = NativeForms.value(field.path, type: type, object: object)
         let title = type == "aivpn" && field.key == "key" ? "Ключ подключения (aivpn://…)"
             : type == "aivpn" && field.key == "dns" ? "DNS внутри туннеля (до четырёх IPv4 через запятую; пусто — как в оригинале)"
+            : type == "l2tp" && field.key == "psk" ? "Общий ключ IPsec (пусто: обычный L2TP без шифрования)"
             : NativeForms.labels[field.key] ?? field.key
         if field.key != "turn_tcp", JSONKind.isBool(current), let flag = current as? Bool {
             Toggle(isOn: Binding(get: { flag }, set: { write(field.path, $0) })) {

@@ -136,7 +136,33 @@ func (t *Tunnel) Start(runConfig string) error {
 	}
 	t.instance = instance
 	t.relief = newMemoryRelief(t.host.WriteLog)
+	var run struct {
+		LANAutoOff bool `json:"lan_auto_off"`
+	}
+	if json.Unmarshal([]byte(runConfig), &run) == nil && run.LANAutoOff {
+		go t.watchLAN(instance)
+	}
 	return nil
+}
+
+// watchLAN closes the proxy for the local network once no other device has used it for lanIdleLimit seconds.
+func (t *Tunnel) watchLAN(instance *mobile.Instance) {
+	const lanIdleLimit = 600
+	for {
+		time.Sleep(time.Minute)
+		t.access.Lock()
+		running := t.instance == instance
+		t.access.Unlock()
+		if !running {
+			return
+		}
+		if instance.LanIdleSeconds() < lanIdleLimit {
+			continue
+		}
+		_ = instance.StopLanSharing()
+		t.host.WriteLog(2, "Раздача в локальную сеть выключена: 10 минут никто не подключался")
+		return
+	}
 }
 
 const xrayIdleSeconds = 300

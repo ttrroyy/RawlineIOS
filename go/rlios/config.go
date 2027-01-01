@@ -82,6 +82,8 @@ type Settings struct {
 	LANPort  int    `json:"lan_port,omitempty"`
 	LANUser  string `json:"lan_user,omitempty"`
 	LANPass  string `json:"lan_pass,omitempty"`
+	// LANAutoOff closes the proxy after lanIdleLimit without another device, until the next start.
+	LANAutoOff bool `json:"lan_auto_off,omitempty"`
 }
 
 // DefaultLANPort is the LAN proxy's port when none is set.
@@ -246,6 +248,7 @@ type RunConfig struct {
 	Carriers []CarrierSpec `json:"carriers,omitempty"`
 	// RouteNames are the names of the rule servers, RouteServerTag(i) being the i-th: for the app's screens.
 	RouteNames []string `json:"route_names,omitempty"`
+	LANAutoOff bool     `json:"lan_auto_off,omitempty"`
 }
 
 // BuildConfig assembles the configs the extension runs for one profile.
@@ -373,7 +376,15 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	quicFrom := len(rules)
 	if settings.BypassLAN {
-		rules = append(rules, map[string]any{"ip_is_private": true, "outbound": tagDirect})
+		// As in Rawline: these VPNs lead into the server's own network, so only the one the iPhone is in stays direct.
+		remote := settings.Warp == nil && (profile.Type == "sstp" || profile.Type == "l2tp" || profile.Type == "ikev2")
+		if local := localNetworks(); remote && len(local) > 0 {
+			rules = append(rules, map[string]any{"ip_cidr": local, "outbound": tagDirect}, map[string]any{"ip_is_private": true, "outbound": tagProxy})
+		} else {
+			rules = append(rules, map[string]any{"ip_is_private": true, "outbound": tagDirect})
+		}
+		// my.keenetic.net: the router answers for this public address itself.
+		rules = append(rules, map[string]any{"ip_cidr": []string{"78.47.125.180/32"}, "outbound": tagDirect})
 	}
 	if len(set.carriers) > 0 {
 		// A native VK transport may stop for a captcha before its bridge is up; the app's web view
@@ -460,6 +471,9 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	if !settings.DNS.RoutingOff {
 		dnsRules = append(dnsRules, routeDNSRules(route)...)
+	}
+	if settings.BypassLAN {
+		dnsRules = append(dnsRules, map[string]any{"domain_suffix": routerNames, "server": tagDNSBootstrap})
 	}
 	rest := final
 	if route != nil && route.DefaultBlock {
@@ -583,6 +597,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	}
 	modernFragments(config)
 	run.Core = config
+	run.LANAutoOff = settings.LANShare && settings.LANAutoOff
 	return run, nil
 }
 
@@ -782,4 +797,25 @@ func boundMTU(tun map[string]any, endpoints []any) {
 			tun["mtu"] = mtu
 		}
 	}
+}
+
+// routerNames are known to the router alone: any other resolver gives a stranger's address or none.
+var routerNames = []string{"my.keenetic.net", "tplinkwifi.net", "tplinklogin.net", "tplinkmodem.net", "router.asus.com", "asusrouter.com", "miwifi.com", "routerlogin.net", "routerlogin.com", "tendawifi.com", "netis.cc", "mwlogin.net", "fritz.box", "lan", "local", "home.arpa"}
+
+// localNetworks are the private IPv4 networks of Wi-Fi and of the iPhone's own hotspot.
+func localNetworks() []string {
+	interfaces, _ := net.Interfaces()
+	var out []string
+	for _, i := range interfaces {
+		if i.Name != "en0" && !strings.HasPrefix(i.Name, "bridge") {
+			continue
+		}
+		addresses, _ := i.Addrs()
+		for _, address := range addresses {
+			if network, ok := address.(*net.IPNet); ok && network.IP.To4() != nil && network.IP.IsPrivate() {
+				out = append(out, (&net.IPNet{IP: network.IP.Mask(network.Mask), Mask: network.Mask}).String())
+			}
+		}
+	}
+	return out
 }
