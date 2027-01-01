@@ -41,7 +41,7 @@ def edit(path: Path, *pairs):
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-# Xray 26.12.22 has no registry of protocols and no features: a client is made by core/creators.go and takes its
+# Xray 26.12.31 has no registry of protocols and no features: a client is made by core/creators.go and takes its
 # policies from the instance. Its handler has also taken over the "timeout only" context (proxy/trojan/client.go).
 edit(dst / "outbound.go",
      ('\t"github.com/xtls/xray-core/common"\n', '\t"github.com/xtls/xray-core/app/policy"\n'),
@@ -55,6 +55,7 @@ edit(dst / "outbound.go",
      ("\tv := core.MustFromContext(ctx)\n", "\tinstance := runtime.MustFromContext(ctx)\n"),
      ("v.GetFeature(policy.ManagerType()).(policy.Manager)", "instance.Policy"),
      ("link *transport.Link, _ internet.Dialer) error", "link *buf.Link) error"),
+     ("\toutbounds := session.OutboundsFromContext(ctx)\n\tob := outbounds[len(outbounds)-1]\n", "\tob := session.OutboundFromContext(ctx)\n"),
      ("\tvar newCtx context.Context\n\tvar newCancel context.CancelFunc\n\tif session.TimeoutOnlyFromContext(ctx) {\n"
       "\t\tnewCtx, newCancel = context.WithCancel(context.Background())\n\t}\n\n", ""),
      ("signal.CancelAfterInactivity(ctx, func() {\n\t\tcancel()\n\t\tif newCancel != nil {\n\t\t\tnewCancel()\n\t\t}\n\t}, ",

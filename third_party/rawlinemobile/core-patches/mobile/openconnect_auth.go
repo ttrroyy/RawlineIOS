@@ -14,11 +14,11 @@ func (i *Instance) OpenConnectAuth() (string, error) {
 	if !i.running() {
 		return "", nil
 	}
-	return pendingOpenConnectAuth(i.handle.Endpoint())
+	return pendingOpenConnectAuth(i.handle.Outbound())
 }
 
-func pendingOpenConnectAuth(manager adapter.EndpointManager) (string, error) {
-	for _, endpoint := range manager.Endpoints() {
+func pendingOpenConnectAuth(manager adapter.OutboundManager) (string, error) {
+	for _, endpoint := range manager.Outbounds() {
 		client, ok := endpoint.(adapter.VPNAuthResponder)
 		if !ok {
 			continue
@@ -42,11 +42,11 @@ func (i *Instance) ReplyOpenConnectAuth(tag, challengeID, valuesJSON string, can
 	if !i.running() {
 		return E.New("OpenConnect instance is no longer running")
 	}
-	return replyOpenConnectAuth(i.handle.Endpoint(), tag, challengeID, valuesJSON, cancel)
+	return replyOpenConnectAuth(i.handle.Outbound(), tag, challengeID, valuesJSON, cancel)
 }
 
-func replyOpenConnectAuth(manager adapter.EndpointManager, tag, challengeID, valuesJSON string, cancel bool) error {
-	endpoint, loaded := manager.Get(tag)
+func replyOpenConnectAuth(manager adapter.OutboundManager, tag, challengeID, valuesJSON string, cancel bool) error {
+	endpoint, loaded := manager.Outbound(tag)
 	if !loaded {
 		return E.New("OpenConnect endpoint no longer exists")
 	}

@@ -1,20 +1,13 @@
 """Reserve the UDP source before authenticating Xray's local SOCKS bridges.
 
 Only literal loopback SOCKS servers use this path; remote SOCKS keeps upstream
-behavior. Work on a checksummed private source copy, never the shared Go cache.
+behavior. Work on a private source copy, never the shared Go cache.
 """
-import json
 import shutil
 import stat
 import subprocess
 import sys
 from pathlib import Path
-
-MODULE = "github.com/xtls/xray-core"
-SOURCE = "github.com/throneproj/xray-core"
-VERSION = "v1.251015.1-0.20261223140228-6347fce92e09"
-SUM = "h1:jhnU2qfd2buYSmYchn1ZOxAJUK5jjQC9UoHHNixMpZQ="
-MOD_SUM = "h1:dBSBOKvWmlqnvZKc9s+I+fbNO9STPtxfbmQf6+HF1cc="
 
 
 def replace_once(path: Path, before: str, after: str):
@@ -32,12 +25,9 @@ def copy_writable(source, destination):
 
 
 def patch(core: Path):
-    info = json.loads(subprocess.check_output(
-        ["go", "mod", "download", "-json", SOURCE + "@" + VERSION], cwd=core))
-    if info.get("Sum") != SUM or info.get("GoModSum") != MOD_SUM:
-        raise ValueError("Pinned Xray source checksum mismatch")
+    # The core's own script makes the copy: official Xray, checked by go.sum, with Throne's wiring on it.
+    subprocess.run([sys.executable, "../script/patch_xray.py"], cwd=core, check=True)
     target = core / ".rawline" / "xray-core"
-    shutil.copytree(info["Dir"], target, dirs_exist_ok=True, copy_function=copy_writable)
     client = target / "proxy" / "socks" / "client.go"
     replace_once(client,
         "\tif err := conn.SetDeadline(time.Now().Add(p.Timeouts.Handshake)); err != nil {",
@@ -79,7 +69,6 @@ def patch(core: Path):
     helper_dir.chmod(helper_dir.stat().st_mode | stat.S_IWUSR)
     for source in (Path(__file__).resolve().parents[1] / "core-patches" / "xray-socks").glob("*.go"):
         copy_writable(source, helper_dir / source.name)
-    subprocess.run(["go", "mod", "edit", "-replace=" + MODULE + "=./.rawline/xray-core"], cwd=core, check=True)
 
 
 if __name__ == "__main__":

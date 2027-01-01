@@ -25,12 +25,12 @@ func (e *authTestEndpoint) CompleteAuthChallenge(id string, response adapter.VPN
 func (e *authTestEndpoint) CancelAuthChallenge(id string) error { e.cancelled = true; return nil }
 
 type authTestManager struct {
-	adapter.EndpointManager
+	adapter.OutboundManager
 	endpoint *authTestEndpoint
 }
 
-func (m authTestManager) Endpoints() []adapter.Endpoint           { return []adapter.Endpoint{m.endpoint} }
-func (m authTestManager) Get(tag string) (adapter.Endpoint, bool) { return m.endpoint, tag == "proxy" }
+func (m authTestManager) Outbounds() []adapter.Outbound                { return []adapter.Outbound{m.endpoint} }
+func (m authTestManager) Outbound(tag string) (adapter.Outbound, bool) { return m.endpoint, tag == "proxy" }
 
 func TestOpenConnectAuthContinuation(t *testing.T) {
 	endpoint := &authTestEndpoint{challenge: &adapter.VPNAuthChallenge{
