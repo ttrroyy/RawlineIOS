@@ -33,7 +33,12 @@ import (
 // bridge CI copies beside this file). Its servers and Cloudflare's are the real ones, so this check needs the Internet.
 func init() { psiphonCheck = checkPsiphon }
 
-const bigFile, bigPath = "speed.cloudflare.com", "/__down?bytes=50000000"
+// Several, as each limits the shared addresses of Psiphon at times.
+var bigFiles = [][2]string{
+	{"fsn1-speed.hetzner.com", "/100MB.bin"},
+	{"speed.cloudflare.com", "/__down?bytes=50000000"},
+	{"ash-speed.hetzner.com", "/100MB.bin"},
+}
 
 func checkPsiphon(mode string) error {
 	debug.SetMemoryLimit(int64(envInt("LIMIT", 30)) << 20)
@@ -102,9 +107,13 @@ func checkPsiphon(mode string) error {
 	for _, part := range []string{"dns", "services", "experimental"} {
 		delete(run.Core, part)
 	}
-	addresses, err := net.DefaultResolver.LookupIP(context.Background(), "ip4", bigFile)
-	if err != nil {
-		return err
+	targets := make([]string, len(bigFiles))
+	for i, file := range bigFiles {
+		addresses, err := net.DefaultResolver.LookupIP(context.Background(), "ip4", file[0])
+		if err != nil {
+			return err
+		}
+		targets[i] = net.JoinHostPort(addresses[0].String(), "80")
 	}
 	tun.MeasureLocal = true
 	start(run.Core, run.Xray)
@@ -136,8 +145,9 @@ func checkPsiphon(mode string) error {
 		}
 	}()
 	proxy := must(url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort)))
-	target := net.JoinHostPort(addresses[0].String(), "80")
+	var chosen, refused atomic.Int64
 	get := func(paused bool) (net.Conn, io.Reader, error) {
+		target, file := targets[chosen.Load()], bigFiles[chosen.Load()]
 		c, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
 		if err != nil {
 			return nil, nil, err
@@ -152,7 +162,7 @@ func checkPsiphon(mode string) error {
 			c.Close()
 			return nil, nil, fmt.Errorf("CONNECT: %v %v", response, err)
 		}
-		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", bigPath, bigFile)
+		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", file[1], file[0])
 		response, err := http.ReadResponse(r, nil)
 		if err != nil {
 			c.Close()
@@ -160,7 +170,8 @@ func checkPsiphon(mode string) error {
 		}
 		if response.StatusCode != 200 {
 			c.Close()
-			return nil, nil, fmt.Errorf("the file: %s", response.Status)
+			refused.Add(1)
+			return nil, nil, fmt.Errorf("%s: %s", file[0], response.Status)
 		}
 		_, err = io.ReadFull(r, make([]byte, 2000))
 		return c, r, err
@@ -174,7 +185,9 @@ func checkPsiphon(mode string) error {
 		if err == nil {
 			break
 		}
-		if time.Since(began) > 25*time.Second {
+		fmt.Println("  not yet:", err)
+		chosen.Store((chosen.Load() + 1) % int64(len(bigFiles)))
+		if time.Since(began) > 40*time.Second {
 			return fmt.Errorf("nothing came through: %w", err)
 		}
 	}
@@ -226,8 +239,8 @@ func checkPsiphon(mode string) error {
 	if limit := envInt("LIMIT_MB", 0); limit > 0 && max(peak.Load(), connectPeak) > uint64(limit)<<20 {
 		verdict = fmt.Sprintf("OVER %d MB", limit)
 	}
-	fmt.Printf("psiphon %-8s %s: connected in %.1f s with a peak of %.1f MB, idle %.1f, %d paused and 6 running %.1f MB (asked for %.1f), down %.2f Mbit/s, one alone %.2f  %s\n",
-		mode, region, connected.Seconds(), mb(connectPeak), mb(idle), paused.Load(), mb(peak.Load()), mb(asked.Load()), float64(running.Load())*8/10/1e6, alone, verdict)
+	fmt.Printf("psiphon %-8s %s: connected in %.1f s with a peak of %.1f MB, idle %.1f, %d paused and 6 running %.1f MB (asked for %.1f), down %.2f Mbit/s, one alone %.2f, %s refused %d  %s\n",
+		mode, region, connected.Seconds(), mb(connectPeak), mb(idle), paused.Load(), mb(peak.Load()), mb(asked.Load()), float64(running.Load())*8/10/1e6, alone, bigFiles[chosen.Load()][0], refused.Load(), verdict)
 	if verdict != "ok" {
 		return fmt.Errorf("%s", verdict)
 	}
