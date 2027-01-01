@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,9 +36,11 @@ func init() { psiphonCheck = checkPsiphon }
 
 // Several, as each limits the shared addresses of Psiphon at times.
 var bigFiles = [][2]string{
-	{"fsn1-speed.hetzner.com", "/100MB.bin"},
+	{"dl.google.com", "/go/go1.22.0.linux-amd64.tar.gz"},
+	{"cachefly.cachefly.net", "/100mb.test"},
+	{"archive.ubuntu.com", "/ubuntu/ls-lR.gz"},
+	{"deb.debian.org", "/debian/ls-lR.gz"},
 	{"speed.cloudflare.com", "/__down?bytes=50000000"},
-	{"ash-speed.hetzner.com", "/100MB.bin"},
 }
 
 func checkPsiphon(mode string) error {
@@ -146,9 +149,9 @@ func checkPsiphon(mode string) error {
 	}()
 	proxy := must(url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort)))
 	var chosen, refused atomic.Int64
-	get := func(paused bool) (net.Conn, io.Reader, error) {
-		target, file := targets[chosen.Load()], bigFiles[chosen.Load()]
-		c, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
+	fetch := func(via string, which int64, paused bool) (net.Conn, io.Reader, error) {
+		target, file := targets[which], bigFiles[which]
+		c, err := net.DialTimeout("tcp", via, 5*time.Second)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -162,7 +165,7 @@ func checkPsiphon(mode string) error {
 			c.Close()
 			return nil, nil, fmt.Errorf("CONNECT: %v %v", response, err)
 		}
-		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", file[1], file[0])
+		fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: curl/8.5.0\r\nAccept: */*\r\n\r\n", file[1], file[0])
 		response, err := http.ReadResponse(r, nil)
 		if err != nil {
 			c.Close()
@@ -176,6 +179,35 @@ func checkPsiphon(mode string) error {
 		_, err = io.ReadFull(r, make([]byte, 2000))
 		return c, r, err
 	}
+	get := func(paused bool) (net.Conn, io.Reader, error) { return fetch(proxy.Host, chosen.Load(), paused) }
+	// What each host gives through the phone and, next to it, past the phone: packets against the core's own connections.
+	var probes sync.WaitGroup
+	var usable atomic.Int64
+	usable.Store(-1)
+	for i := range bigFiles {
+		for way, via := range map[string]string{"phone": proxy.Host, "beside": fmt.Sprintf("127.0.0.1:%d", mixedPort+5000)} {
+			probes.Go(func() {
+				from, n, told := time.Now(), int64(0), "fine"
+				c, r, err := fetch(via, int64(i), false)
+				if c != nil && err == nil {
+					_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+					n, err = io.Copy(io.Discard, io.LimitReader(r, 1<<20))
+				}
+				if c != nil {
+					c.Close()
+				}
+				if err != nil {
+					told = err.Error()
+				} else if way == "phone" {
+					usable.CompareAndSwap(-1, int64(i))
+				}
+				fmt.Printf("  host %s %s: %d KB in %.1f s, %s\n", bigFiles[i][0], way, n>>10, time.Since(from).Seconds(), told)
+			})
+		}
+	}
+	probes.Wait()
+	chosen.Store(max(usable.Load(), 0))
+	refused.Store(0)
 	began := time.Now()
 	for {
 		c, _, err := get(true)
