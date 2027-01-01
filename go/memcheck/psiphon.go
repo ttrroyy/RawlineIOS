@@ -14,10 +14,12 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	masquetransport "github.com/sagernet/sing-box/transport/warpmasque"
+	tun "github.com/sagernet/sing-tun"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/protocol/socks"
@@ -82,12 +84,16 @@ func checkPsiphon(mode string) error {
 	}
 	settings := rlios.DefaultSettings()
 	settings.LogLevel = "error"
+	if level := os.Getenv("LOG"); level != "" {
+		settings.LogLevel = level
+	}
 	run, err := rlios.BuildConfig(profile, settings)
 	if err != nil {
 		return err
 	}
-	const mixedPort, tunPort = 25000, 27000
-	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000)}
+	mixedPort := envInt("PORT", 25000)
+	tunPort := mixedPort + 2000
+	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000), mixed("beside", mixedPort+5000)}
 	run.Core["route"] = map[string]any{"final": "proxy", "rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}}
 	endpoints, _ := run.Core["endpoints"].([]any)
 	run.Core["endpoints"] = append(endpoints, map[string]any{"type": "wireguard", "tag": "tun-in", "address": []string{"10.8.0.1/32"}, "mtu": 1400,
@@ -100,8 +106,21 @@ func checkPsiphon(mode string) error {
 	if err != nil {
 		return err
 	}
+	tun.MeasureLocal = true
 	start(run.Core, run.Xray)
 	rlios.Relieve(held)
+	// Past the phone's side: tells a tunnel that carries nothing from a fault of this check.
+	if beside, err := (&http.Client{Timeout: 25 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(must(url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort+5000))))}}).Get("http://1.1.1.1/cdn-cgi/trace"); err != nil {
+		fmt.Println("  beside the phone:", err)
+	} else {
+		text, _ := io.ReadAll(beside.Body)
+		beside.Body.Close()
+		for line := range strings.Lines(string(text)) {
+			if strings.HasPrefix(line, "warp=") || strings.HasPrefix(line, "loc=") {
+				fmt.Print("  beside the phone: ", line)
+			}
+		}
+	}
 	kick(mixedPort+4000, "10.8.0.2")
 	stopPhone, err := child("psiphon", "phone", "", "", strconv.Itoa(tunPort), strconv.Itoa(mixedPort))
 	if err != nil {
@@ -126,7 +145,7 @@ func checkPsiphon(mode string) error {
 		if paused {
 			_ = c.(*net.TCPConn).SetReadBuffer(16 << 10)
 		}
-		_ = c.SetDeadline(time.Now().Add(90 * time.Second))
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
 		fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
 		r := bufio.NewReaderSize(c, 4096)
 		if response, err := http.ReadResponse(r, nil); err != nil || response.StatusCode != 200 {
@@ -146,7 +165,7 @@ func checkPsiphon(mode string) error {
 		if err == nil {
 			break
 		}
-		if time.Since(began) > 2*time.Minute {
+		if time.Since(began) > 25*time.Second {
 			return fmt.Errorf("nothing came through: %w", err)
 		}
 	}

@@ -21,12 +21,21 @@ GOFLAGS=-mod=mod go get github.com/tailscale/netlink@v1.1.1-0.20240822203006-4d4
 TAGS=memcheck,memcheck_psiphon,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp
 CGO_ENABLED=0 GOFLAGS=-mod=mod go build -ldflags=-checklinkname=0 -tags "$TAGS" -o "$RUNNER_TEMP/psiphoncheck" ./cmd/memcheck
 echo never | sudo tee /sys/kernel/mm/transparent_hugepage/enabled > /dev/null
-failed=0
-for mode in warp region through; do
-  for try in 1 2 3; do
-    if LIMIT_MB=50 "$RUNNER_TEMP/psiphoncheck" psiphon "$mode" 2>&1 | grep -v '"noticeType"'; then ok=1; break; fi
-    ok=0 # their servers are not ours: a try can fail for reasons of theirs
+# Each way is a process of its own, so they run side by side; what failed runs once more with its log.
+run() {
+  for try in 1 2; do
+    if PORT=$2 LIMIT_MB=50 LOG=$([ $try = 2 ] && echo debug || echo error) "$RUNNER_TEMP/psiphoncheck" psiphon "$1" > "$RUNNER_TEMP/psiphon-$1.txt" 2>&1; then return 0; fi
   done
-  [ $ok = 1 ] || failed=1
+  return 1
+}
+pids=()
+run warp 21000 & pids+=($!)
+run region 31000 & pids+=($!)
+run through 41000 & pids+=($!)
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+for mode in warp region through; do
+  echo "== $mode"
+  grep -v '"noticeType"' "$RUNNER_TEMP/psiphon-$mode.txt" | cut -c1-300 | (head -120; echo ...; tail -15)
 done
 exit $failed

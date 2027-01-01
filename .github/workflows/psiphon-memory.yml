@@ -8,7 +8,7 @@ jobs:
   memory:
     if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Read core.properties
