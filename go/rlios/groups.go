@@ -3,6 +3,7 @@ package rlios
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +23,19 @@ type proxySet struct {
 	running map[string]string
 	// tests are the tags the servers of native transports are tested under, by sessionUser (held.go).
 	tests map[string]string
+	// taken are the WARPs the chain being built holds already, by identity: its auto selectors leave them out.
+	taken map[string]bool
 }
+
+// errCannotFollow: the server cannot dial through the hop before it. An auto selector further down a chain goes on
+// without such servers.
+var errCannotFollow = errors.New("cannot follow another hop")
+
+// hopError keeps its own words for the person and answers to errCannotFollow.
+type hopError string
+
+func (e hopError) Error() string        { return string(e) }
+func (e hopError) Is(target error) bool { return target == errCannotFollow }
 
 // add puts profile p in the set under tag. detour, when set, is the tag p dials through.
 func (s *proxySet) add(p Profile, tag, detour string) error {
@@ -42,7 +55,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	}
 	if p.Carrier != nil && p.Supported {
 		if detour != "" {
-			return fmt.Errorf("%s: a native transport dials on its own and cannot follow another hop", firstNonEmpty(p.Name, p.Type))
+			return hopError(firstNonEmpty(p.Name, p.Type) + ": a native transport dials on its own and cannot follow another hop")
 		}
 		auth := randomAuth()
 		s.carriers = append(s.carriers, CarrierSpec{Kind: p.Type, Tag: tag, Config: copyMap(p.Carrier), User: auth, Pass: auth, Account: p.Account})
@@ -63,7 +76,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		if detour != "" {
 			// After another Xray hop it dials through that one inside Xray.
 			if !s.inXray(detour) {
-				return fmt.Errorf("%s: an Xray profile can only follow another Xray server in a chain, or be its first hop", firstNonEmpty(p.Name, p.Type))
+				return hopError(firstNonEmpty(p.Name, p.Type) + ": an Xray profile can only follow another Xray server in a chain, or be its first hop")
 			}
 			out["streamSettings"] = dialThrough(out["streamSettings"], detour)
 		}
@@ -218,6 +231,16 @@ func (s *proxySet) addChain(p Profile, tag, detour string) error {
 	if err != nil {
 		return err
 	}
+	if s.taken == nil {
+		// Cloudflare keeps one session for a WARP, so it runs once in the whole chain.
+		s.taken = map[string]bool{}
+		defer func() { s.taken = nil }()
+		for _, m := range members {
+			if m.Type != "urltest" {
+				maps.Copy(s.taken, warpKeys(m))
+			}
+		}
+	}
 	prev := detour
 	for i, m := range members {
 		if len(m.Members) > 0 && m.Type != "urltest" {
@@ -240,12 +263,18 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		return errors.New("the group is empty")
 	}
 	var tags []string
+	var left error
+	held := map[string]bool{}
 	for i, m := range p.Members {
 		if len(m.Members) > 0 && m.Type != "chain" { // a balancer's server may dial through another
 			return errors.New("groups cannot be nested")
 		}
 		if s.withoutWarp != "" && warpKeys(m)[s.withoutWarp] {
 			continue // addMain: the WARP around this group; the others keep their numbers
+		}
+		keys := warpKeys(m)
+		if s.taken != nil && slices.ContainsFunc(slices.Collect(maps.Keys(keys)), func(key string) bool { return s.taken[key] }) {
+			continue
 		}
 		t, through := tag+"-"+strconv.Itoa(i), detour
 		if rest, via := pastRunningWarp(s.running, m); via != "" {
@@ -257,10 +286,30 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 			}
 			m, through = *rest, via
 		}
+		was := *s
 		if err := s.add(m, t, through); err != nil {
-			return err
+			if detour == "" || !errors.Is(err, errCannotFollow) {
+				return err
+			}
+			// What a chain among the members had put in before the hop that does not fit.
+			s.outbounds, s.endpoints, s.carriers = was.outbounds, was.endpoints, was.carriers
+			s.xrayIn, s.xrayOut, s.xrayRules = was.xrayIn, was.xrayOut, was.xrayRules
+			if left == nil {
+				left = err
+			}
+			continue
 		}
+		maps.Copy(held, keys)
 		tags = append(tags, t)
+	}
+	if len(tags) == 0 {
+		if left != nil {
+			return left
+		}
+		return errors.New("the group has no server left: its WARP already runs in this chain")
+	}
+	if s.taken != nil {
+		maps.Copy(s.taken, held)
 	}
 	// Probe every 5 minutes, and only while the tunnel carries traffic (idle_timeout), so the group
 	// costs the extension almost nothing between uses.
