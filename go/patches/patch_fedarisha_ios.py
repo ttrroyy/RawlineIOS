@@ -5,7 +5,7 @@ usage: patch_fedarisha_ios.py <Xray-core-fedarisha checkout> <RawlineCore dir>
 RawlineMobile runs Fedarisha/Xray-core-fedarisha as a second program (libs3bypass.so). An extension
 cannot start one, and a second Xray in the same binary would clash with the core's own, so only the
 fork's proxy/fedarisha client (MPL-2.0 like Xray) and its JSON loader are copied in, moved to the internals of
-Xray 26.12.22, and "fedarisha" joins the outbound loaders and creators. Prints the path of a go.mod holding just the modules the
+Xray 26.12.31, and "fedarisha" joins the outbound loaders and creators. Prints the path of a go.mod holding just the modules the
 package adds (AWS S3 SDK, yamux), for merge_gomod.py.
 """
 import os
@@ -62,7 +62,10 @@ edit(dst / "outbound.go",
       "signal.CancelAfterInactivity(ctx, cancel, "),
      ("\tif newCtx != nil {\n\t\tctx = newCtx\n\t}\n\n", ""),
      # Xray 26.12.31 asks the inbound alone about splice copies; the streams here are yamux and never offer one.
-     ("\tob.CanSpliceCopy = 1\n", ""))
+     ("\tob.CanSpliceCopy = 1\n", ""),
+     # The handler takes the protocol's name from the client itself.
+     ('\tob.Name = "fedarisha"\n', ""),
+     ("func (c *Client) Process(", 'func (c *Client) Name() string {\n\treturn "fedarisha"\n}\n\nfunc (c *Client) Process('))
 edit(xray / "core" / "creators.go",
      ('\t"github.com/xtls/xray-core/proxy/freedom"\n', '\t"github.com/xtls/xray-core/proxy/fedarisha"\n\t"github.com/xtls/xray-core/proxy/freedom"\n'),
      ("\tserial.GetMessageType((*trojan.ClientConfig)(nil)):           outboundCreator(trojan.NewClient),\n",
