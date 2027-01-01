@@ -752,6 +752,7 @@ struct MobileHomeView: View {
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == chosen, latency: store.latency[profile.id],
                               exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
+                              measuring: store.measuring.contains(profile.id),
                               warp: profile.type != "fullconfig" && (WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp)),
                               multiSelected: selectedIDs.contains(profile.id)) {
                         editing = EditorTarget(profile: profile)
@@ -1065,6 +1066,8 @@ struct ServerRow: View {
     let pinned: Bool
     let testing: Bool
     var testRun = 0
+    /// A speed test measures it or is about to.
+    var measuring = false
     /// Its traffic leaves through WARP.
     var warp = false
     var multiSelected = false
@@ -1150,15 +1153,23 @@ struct ServerRow: View {
         if testing {
             // A new test (the button pressed again) starts a fresh spinner: its turn begins over.
             MobileSpinner(size: 20).id(testRun).transition(.opacity)
-        } else if let latency {
-            Group {
-                if latency > 0 {
-                    Text("\(latency) ms").font(.geologica(13)).foregroundStyle(Self.color(latency))
-                } else {
-                    Text("недоступен").font(.geologica(12)).foregroundStyle(palette.muted)
-                }
+        } else if measuring {
+            // As on the desktop: the ping it already has, and the gauge beside it.
+            HStack(spacing: 4) {
+                if let latency { latencyText(latency) }
+                SpeedGauge()
             }
             .transition(.opacity)
+        } else if let latency {
+            latencyText(latency).transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private func latencyText(_ latency: Int) -> some View {
+        if latency > 0 {
+            Text("\(latency) ms").font(.geologica(13)).foregroundStyle(Self.color(latency))
+        } else {
+            Text("недоступен").font(.geologica(12)).foregroundStyle(palette.muted)
         }
     }
 

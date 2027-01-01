@@ -47,6 +47,8 @@ final class ProfileStore: ObservableObject {
     private var testCallback: URLTestCallback?
     /// Exit IP and country per profile ("203.0.113.5 · DE"), or the error.
     @Published private(set) var exitInfo: [UUID: String] = [:]
+    /// The servers a speed test still has to measure: their rows show the gauge.
+    @Published private(set) var measuring: Set<UUID> = []
     private var ipCallbacks: [UUID: IPTestCallback] = [:]
     private var extraTestCallback: AnyObject?
     @Published private(set) var testRun = 0
@@ -757,14 +759,17 @@ final class ProfileStore: ObservableObject {
             return
         }
         for p in targets { exitInfo[p.id] = String(localized: "Тест скорости…") }
+        measuring = Set(targets.map(\.id))
         let options = settings.json
         let cb = InlineSpeedCallback(
             onResult: { [weak self] index, download, failure in
                 guard let self, targets.indices.contains(index) else { return }
                 self.exitInfo[targets[index].id] = failure.isEmpty ? "↓ " + download : "✕ \(failure)"
+                self.measuring.remove(targets[index].id)
             },
             onDone: { [weak self] in
                 self?.extraTestCallback = nil
+                self?.measuring = []
                 for p in targets where self?.exitInfo[p.id] == String(localized: "Тест скорости…") {
                     self?.exitInfo[p.id] = nil
                 }
@@ -776,6 +781,7 @@ final class ProfileStore: ObservableObject {
             if !RliosSpeedTest(json, options, false, cb, &error) {
                 let err = error?.localizedDescription
                 await MainActor.run {
+                    self?.measuring = []
                     self?.extraTestCallback = nil
                     for p in targets { self?.exitInfo[p.id] = nil }
                     self?.message = err

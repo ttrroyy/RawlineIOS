@@ -556,6 +556,38 @@ struct MobileGlyph: Shape {
     }
 }
 
+/// The desktop's speed test mark (NewHome.cpp): a gauge whose needle sweeps while the server is measured.
+struct SpeedGauge: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        // From the clock, so a row drawn anew goes on from the same place.
+        TimelineView(.animation) { context in
+            let turn = (context.date.timeIntervalSinceReferenceDate * 270).truncatingRemainder(dividingBy: 360)
+            let swing = sin(turn * .pi / 180)
+            Canvas { canvas, box in
+                let centre = CGPoint(x: box.width / 2, y: box.height / 2 + 3), r: CGFloat = 10
+                let style = StrokeStyle(lineWidth: 2, lineCap: .round)
+                func arc(_ degrees: Double) -> Path {
+                    var path = Path()
+                    path.addArc(center: centre, radius: r, startAngle: .degrees(160), endAngle: .degrees(160 + degrees), clockwise: false)
+                    return path
+                }
+                canvas.stroke(arc(220), with: .color(palette.text.opacity(90 / 255)), style: style)
+                canvas.stroke(arc(110 + 95 * swing), with: .color(palette.text), style: style)
+                let angle = (90 - 95 * swing) * .pi / 180
+                var needle = Path()
+                needle.move(to: centre)
+                needle.addLine(to: CGPoint(x: centre.x + cos(angle) * r * 0.72, y: centre.y - sin(angle) * r * 0.72))
+                canvas.stroke(needle, with: .color(palette.text), style: style)
+                canvas.fill(Path(ellipseIn: CGRect(x: centre.x - 2, y: centre.y - 2, width: 4, height: 4)), with: .color(palette.text))
+            }
+        }
+        .frame(width: 28, height: 32)
+        .accessibilityLabel("Тест скорости")
+    }
+}
+
 /// Android's indeterminate ring (the ProgressBar beside a server while it is pinged): an arc that grows and
 /// shrinks as it turns, in the accent.
 struct MobileSpinner: View {

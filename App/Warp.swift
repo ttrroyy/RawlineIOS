@@ -669,6 +669,8 @@ struct WarpView: View {
             Spacer(minLength: 8)
             if checking == profile.id || store.pinging.contains(profile.id) {
                 ProgressView()
+            } else if store.measuring.contains(profile.id) {
+                SpeedGauge()
             } else if let info = store.exitInfo[profile.id], !info.isEmpty {
                 Text(verbatim: info).font(.caption).foregroundStyle(info.hasPrefix("✕") ? .red : .green).lineLimit(1)
             } else if let ms = store.latency[profile.id] {
