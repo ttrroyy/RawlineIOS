@@ -85,9 +85,11 @@ func TestChainWithMultipleAutoSelectors(t *testing.T) {
 	if len(held.xrayOut) != 0 || held.taken != nil {
 		t.Fatalf("left behind: %d Xray servers, taken %v", len(held.xrayOut), held.taken)
 	}
-	only, _ := NewGroup("urltest", "Only", []Profile{xray})
-	alone, _ := NewGroup("chain", "Alone", []Profile{first, only})
-	if err := new(proxySet).add(alone, tagProxy, ""); err == nil || !strings.Contains(err.Error(), "Xray") {
+	only, err := NewGroup("urltest", "Only", []Profile{xray})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewGroup("chain", "Alone", []Profile{first, only}); err == nil || !strings.Contains(err.Error(), "Xray") {
 		t.Fatalf("a selector with no server that fits: %v", err)
 	}
 
