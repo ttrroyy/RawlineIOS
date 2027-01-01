@@ -170,7 +170,7 @@ enum NativeForms {
             return zip2(["default", "speed", "survival", "tcp-survival", "master-storm"], ["Default", "Speed", "Survival", "TCP Survival", "Master/Storm"])
         case (_, "method"): return zip2(["chacha20-ietf-poly1305", "aes-256-gcm", "aes-128-gcm"])
         case (_, "engine"): return zip2(["wdttplus", "qwdtt"], ["TARVIS (WDTT Plus)", "qWDTT"])
-        case (_, "csqtt_version"): return zip2(["2.5.0", "2.1.9", "3.0.0", "2.5.3", "2.6.0"], ["CSQTT 2.5.0", "CSQTT 2.1.9", "csqttr 3.0", "csqttr 2.5.3", "Sanity"])
+        case (_, "csqtt_version"): return zip2(["2.5.0", "2.1.9", "3.0.0", "2.5.3", "2.6.0"], ["CSQTT 2.5.0", "CSQTT 2.1.9", "csqttr 3.1", "csqttr 2.5.3", "Sanity"])
         case (_, "tunnel_mode"): return zip2(["udp", "tcp"], ["UDP: встроенный WireGuard", "TCP: первое звено цепочки"])
         case (_, "relay_transport"): return zip2(["tcp", "udp"], ["TCP/TLS", "UDP"])
         case (_, "obf_profile"): return zip2(["none", "rtpopus", "rtpopus2", "rtpopus3"])

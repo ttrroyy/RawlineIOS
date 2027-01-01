@@ -4,7 +4,7 @@
 #   csqtt         RlCsqtt.xcframework        CSQTT 2.5.0 Legacy (ttrroyy/MRTT legacy-2.5.0)
 #   csqtt-compat  RlCsqttCompat.xcframework  CSQTT 2.1.9 (ttrroyy/MRTT legacy-2.1.9)
 #   csqttr        RlCsqttr.xcframework       csqttr 2.5.3 (Afteroid/csqttr)
-#   csqttr3       RlCsqttr3.xcframework      csqttr 3.0 (Afteroid/csqttr)
+#   csqttr3       RlCsqttr3.xcframework      csqttr 3.1 (Afteroid/csqttr)
 #   csqtt26       RlCsqtt26.xcframework      Sanity (SanityProtocol/csqtt 2.6.1)
 #   slipstream    RlSlipstream.xcframework   slipstream-rust's client (Mygod/slipstream-rust)
 # Pins, toolchain and Rawline's own adaptations as Rawline's script/build_csqtt.sh (Rawline e5f59f8) and
@@ -50,7 +50,7 @@ case "$LIB" in
   csqttr) NAME=RlCsqttr; SYMBOL=rlios_csqttr_main; URL=https://github.com/Afteroid/csqttr.git
     PIN=cdea5ccda317a5c2398b89b135cd47719ecca81d; PREPARE=prepare_csqtt.py ;;
   csqttr3) NAME=RlCsqttr3; SYMBOL=rlios_csqttr3_main; URL=https://github.com/Afteroid/csqttr.git
-    PIN=8cc217a2c486c5bd69ae845be1d8f9f33e332c26; PREPARE=prepare_csqttr3.py ;;
+    PIN=7ec0635c5e351e4954d28dea8478fc70f357cfeb; PREPARE=prepare_csqttr3.py ;;
   csqtt26) NAME=RlCsqtt26; SYMBOL=rlios_csqtt26_main; URL=https://github.com/SanityProtocol/csqtt.git
     PIN=2f2b8554effc9ca076aa5fa37bea84dcd21f5f7d; PREPARE=prepare_csqtt.py ;;
   slipstream) NAME=RlSlipstream; URL=https://github.com/Mygod/slipstream-rust.git

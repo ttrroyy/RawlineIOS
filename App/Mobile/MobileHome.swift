@@ -1614,7 +1614,7 @@ enum ProtocolLabel {
         case "csqtt":
             let version = str(carrier["csqtt_version"]).isEmpty ? str(carrier["version"]) : str(carrier["csqtt_version"])
             let turn = str(carrier["turn_transport"]).uppercased()
-            let head = version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "csqttr 2.5.3" : version == "3.0.0" ? "csqttr 3.0" : version == "2.6.0" ? "Sanity" : "CSQTT 2.5.0"
+            let head = version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "csqttr 2.5.3" : version == "3.0.0" ? "csqttr 3.1" : version == "2.6.0" ? "Sanity" : "CSQTT 2.5.0"
             return turn.isEmpty ? head : head + " (" + turn + ")"
         case "openfluxkey": return "OpenFlux Key"
         case "s3bypass": return "S3 Bypass"

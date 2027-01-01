@@ -65,7 +65,7 @@ def csqtt(client: Path, symbol: str, framework: str):
     body = body.replace("fn main() {\n", "pub fn rlios_main() -> i32 {\n", 1)
     body = re.sub(r"std::process::exit\(([A-Za-z_0-9]+)\);", r"return \1;", body)
     assert "process::exit" not in body
-    # csqttr 3.0 has no clap: Rawline's own rawline_config reads the run and returns its errors.
+    # csqttr 3.1 has no clap: Rawline's own rawline_config reads the run and returns its errors.
     if "match rawline_config(" not in body:
         body = once(body, "Arguments::parse_from(normalized_arguments())",
                     "match Arguments::try_parse_from(normalized_arguments()) {\n"

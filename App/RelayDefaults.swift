@@ -84,7 +84,7 @@ enum RelayDefaults {
                 Option(value: "edge", label: "Edge"), Option(value: "opera", label: "Opera"),
             ], builtin: "firefox"),
             Field(key: "csqtt_version", title: "Движок", options: [Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.1.9", label: "CSQTT 2.1.9"),
-                                                                 Option(value: "3.0.0", label: "csqttr 3.0"), Option(value: "2.5.3", label: "csqttr 2.5.3"),
+                                                                 Option(value: "3.0.0", label: "csqttr 3.1"), Option(value: "2.5.3", label: "csqttr 2.5.3"),
                                                                  Option(value: "2.6.0", label: "Sanity")], builtin: "2.5.0", hint: "Если ссылка не называет движок"),
             numbers("workers", "Потоки", [5, 10, 20, 30, 40, 50, 100], 10),
             Field(key: "dpi_split", title: "Дробление TCP/TLS", options: [Option(value: "off", label: "Выключено"), Option(value: "light", label: "Лёгкое"),
