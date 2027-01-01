@@ -96,7 +96,7 @@ func checkPsiphon(mode string) error {
 	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000), mixed("beside", mixedPort+5000)}
 	run.Core["route"] = map[string]any{"final": "proxy", "rules": []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}}
 	endpoints, _ := run.Core["endpoints"].([]any)
-	run.Core["endpoints"] = append(endpoints, map[string]any{"type": "wireguard", "tag": "tun-in", "address": []string{"10.8.0.1/32"}, "mtu": 1400,
+	run.Core["endpoints"] = append(endpoints, map[string]any{"type": "wireguard", "tag": "tun-in", "address": []string{"10.8.0.1/32"}, "mtu": 1280,
 		"private_key": b64(tunKey.Bytes()), "listen_port": tunPort, "peers": []any{map[string]any{
 			"public_key": b64(phoneKey.PublicKey().Bytes()), "allowed_ips": []string{"10.8.0.2/32"}}}})
 	for _, part := range []string{"dns", "services", "experimental"} {
@@ -182,6 +182,15 @@ func checkPsiphon(mode string) error {
 	time.Sleep(3 * time.Second)
 	idle := held()
 	peak.Store(0)
+	// One download with nothing beside it: tells a slow way from one that the paused connections block.
+	alone := 0.0
+	if c, r, err := get(false); err == nil {
+		from := time.Now()
+		_ = c.SetDeadline(from.Add(6 * time.Second))
+		n, _ := io.Copy(io.Discard, r)
+		alone = float64(n) * 8 / time.Since(from).Seconds() / 1e6
+		c.Close()
+	}
 	var paused, running atomic.Int64
 	for range envInt("STALLED", 40) {
 		go func() {
@@ -217,8 +226,8 @@ func checkPsiphon(mode string) error {
 	if limit := envInt("LIMIT_MB", 0); limit > 0 && max(peak.Load(), connectPeak) > uint64(limit)<<20 {
 		verdict = fmt.Sprintf("OVER %d MB", limit)
 	}
-	fmt.Printf("psiphon %-8s %s: connected in %.1f s with a peak of %.1f MB, idle %.1f, %d paused and 6 running %.1f MB (asked for %.1f), down %.0f Mbit/s  %s\n",
-		mode, region, connected.Seconds(), mb(connectPeak), mb(idle), paused.Load(), mb(peak.Load()), mb(asked.Load()), float64(running.Load())*8/10/1e6, verdict)
+	fmt.Printf("psiphon %-8s %s: connected in %.1f s with a peak of %.1f MB, idle %.1f, %d paused and 6 running %.1f MB (asked for %.1f), down %.2f Mbit/s, one alone %.2f  %s\n",
+		mode, region, connected.Seconds(), mb(connectPeak), mb(idle), paused.Load(), mb(peak.Load()), mb(asked.Load()), float64(running.Load())*8/10/1e6, alone, verdict)
 	if verdict != "ok" {
 		return fmt.Errorf("%s", verdict)
 	}
