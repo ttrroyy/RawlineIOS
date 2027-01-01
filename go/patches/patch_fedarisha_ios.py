@@ -60,7 +60,9 @@ edit(dst / "outbound.go",
       "\t\tnewCtx, newCancel = context.WithCancel(context.Background())\n\t}\n\n", ""),
      ("signal.CancelAfterInactivity(ctx, func() {\n\t\tcancel()\n\t\tif newCancel != nil {\n\t\t\tnewCancel()\n\t\t}\n\t}, ",
       "signal.CancelAfterInactivity(ctx, cancel, "),
-     ("\tif newCtx != nil {\n\t\tctx = newCtx\n\t}\n\n", ""))
+     ("\tif newCtx != nil {\n\t\tctx = newCtx\n\t}\n\n", ""),
+     # Xray 26.12.31 asks the inbound alone about splice copies; the streams here are yamux and never offer one.
+     ("\tob.CanSpliceCopy = 1\n", ""))
 edit(xray / "core" / "creators.go",
      ('\t"github.com/xtls/xray-core/proxy/freedom"\n', '\t"github.com/xtls/xray-core/proxy/fedarisha"\n\t"github.com/xtls/xray-core/proxy/freedom"\n'),
      ("\tserial.GetMessageType((*trojan.ClientConfig)(nil)):           outboundCreator(trojan.NewClient),\n",
