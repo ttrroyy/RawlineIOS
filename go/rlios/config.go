@@ -521,6 +521,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if settings.MTU > 0 {
 		tun["mtu"] = settings.MTU
 	}
+	boundMTU(tun, set.endpoints)
 	inbounds := []any{tun}
 	if lan != nil {
 		inbounds = append(inbounds, lan)
@@ -739,4 +740,29 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	}
 	bindProbeToInterface(&run, currentProbeInterface())
 	return run, skipped, nil
+}
+
+// boundMTU gives the phone's tunnel the packet size of the WireGuard or WARP that everything leaves by, as the other
+// clients do. Calls and QUIC reach those as packets, and a larger one is dropped with an answer that many apps ignore.
+func boundMTU(tun map[string]any, endpoints []any) {
+	for _, item := range endpoints {
+		exit, _ := item.(map[string]any)
+		if exit["tag"] != tagProxy || exit["type"] != "wireguard" && exit["type"] != "masque" {
+			continue
+		}
+		var mtu int
+		switch v := exit["mtu"].(type) {
+		case int:
+			mtu = v
+		case float64:
+			mtu = int(v)
+		}
+		if mtu == 0 && exit["type"] == "masque" {
+			mtu = 1280
+		}
+		now, set := tun["mtu"].(int)
+		if mtu >= 1280 && (!set || mtu < now) { // IPv6 needs 1280, and the system refuses less for it
+			tun["mtu"] = mtu
+		}
+	}
 }
