@@ -735,8 +735,9 @@ func (s *Session) windowOpened() {
     replace(session, "\t\t\treturn false\n\t\tcase <-time.After(backPressureDelay):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue",
             "\t\t\treturn false\n\t\tcase <-s.roomInQueue:\n\t\tcase <-time.After(20 * time.Millisecond):\n\t\t}\n\t}\n}\n\nfunc (s *Session) moveRecvBufToRecvQueue")
     carriers = core / "carriers"
-    # dnstun: 1 MB for a stream of 4 MB for all of them, so four paused streams stopped the tunnel.
-    replace(carriers / "dnstun/client/client.go", "smuxConfig.MaxStreamBuffer = 1 * 1024 * 1024", f"smuxConfig.MaxStreamBuffer = {128 * KB}", 2)
+    # dnstun: 16 MB for all paused streams is more than an extension has. Its own least for a stream is 256 KB.
+    replace(carriers / "dnstun/client/client.go", "defaultSessionBuffer = 16 << 20", f"defaultSessionBuffer = {6 * MB}")
+    replace(carriers / "dnstun/client/client.go", "defaultStreamBuffer  = 1 << 20", f"defaultStreamBuffer  = {256 * KB}")
     session = core / ".rawline/sing-box/transport/dnstt/session.go"
     replace(session, "maxStreamBuffer   = 1024 * 1024", f"maxStreamBuffer   = {128 * KB}")
     replace(session, "\tsmuxConfig.MaxStreamBuffer = maxStreamBuffer\n",

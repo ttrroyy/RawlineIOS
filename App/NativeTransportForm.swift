@@ -30,7 +30,7 @@ enum NativeForms {
         "ikev2": ["name", "server", "server_port", "username", "password", "psk", "local_id", "remote_id", "ca"],
         "freeturn": ["name", "server", "server_port", "provider", "links", "wg_config", "tunnel_mode", "bond", "relay_transport", "threads",
                      "streams_per_cred", "obf_profile", "obf_key", "obf_timing", "client_id", "dns_mode", "dns_servers", "turn_host"],
-        "openfluxkey": ["name", "transport", "doc_url", "doc_urls", "max_uid", "max_token", "key_token", "e2e_encryption"],
+        "openfluxkey": ["name", "transport", "doc_url", "doc_urls", "max_uid", "max_token", "dion_guests", "ok_auth_token", "key_token", "e2e_encryption"],
         "aivpn": ["name", "key", "mask", "polymorphic", "adaptive_level", "dns"],
         "s3bypass": ["name"] + ["endpoint", "region", "bucket", "prefix", "sessionsDir", "accessKey", "secretKey"].map { "settings.storage." + $0 }
             + ["pollIntervalMs", "writeIntervalMs", "idleTimeoutSec", "maxFileSizeBytes"].map { "settings.tuning." + $0 },
@@ -108,11 +108,12 @@ enum NativeForms {
         "idleTimeoutSec": "Тайм-аут простоя, с", "maxFileSizeBytes": "Наибольший объект, байт",
         "doc_url": "Ссылка на документ или доску", "key_token": "Ключ доступа", "e2e_encryption": "Сквозное шифрование ключом",
         "doc_urls": "Ссылки на документы (по одной в строке, минимум две)", "max_uid": "ID собеседника MAX", "max_token": "Токен аккаунта MAX",
+        "dion_guests": "Гостей в комнате DION", "ok_auth_token": "Токен или cookies Одноклассников (необязательно)",
         "mask": "Маска трафика", "polymorphic": "Полиморфная маска на основе выбранной", "adaptive_level": "Уровень адаптации",
         "use_server": "Аккаунт сервера", "mtu": "MTU", "psk": "Общий ключ (PSK)", "local_id": "Локальный ID", "remote_id": "Удалённый ID", "ca": "Сертификат CA",
     ]
 
-    static let secrets: Set<String> = ["password", "key", "token", "mkey", "obf_key", "secretKey", "accessKey", "max_token", "key_token",
+    static let secrets: Set<String> = ["password", "key", "token", "mkey", "obf_key", "secretKey", "accessKey", "max_token", "ok_auth_token", "key_token",
                                        "vk_access_token", "psk", "pk", "secret", "diag_key"]
     static let multiline: Set<String> = ["resolvers", "doc_urls", "links", "wg_config", "cert", "ca", "custom_turn_ips", "client_ids", "dns_servers"]
 
@@ -144,9 +145,10 @@ enum NativeForms {
             return zip2(masks, ["Автоматически"] + masks.dropFirst())
         case ("aivpn", "adaptive_level"): return zip2(["0", "1", "2", "3"])
         case ("openfluxkey", "transport"):
-            return zip2(["yandex", "volga", "max", "boards", "mailru", "mts", "telemost", "cupsonline", "avito", "yandex_multistream"],
+            return zip2(["yandex", "volga", "max", "boards", "mailru", "mts", "telemost", "cupsonline", "avito", "yandex_multistream", "dion", "ktalk", "ok"],
                         ["Яндекс Документы", "Яндекс Волга", "MAX", "Яндекс Доски", "Mail.ru", "МТС Линк", "Телемост", "Cups.online", "Авито",
-                         "Яндекс Документы, несколько"])
+                         "Яндекс Документы, несколько", "DION", "Контур.Толк", "Одноклассники"])
+        case ("openfluxkey", "dion_guests"): return zip2(["1", "2", "3", "4"])
         case (_, "srtp_mode"): return zip2(["auto", "wrap", "dtls"], ["Автоматически", "WRAP-SRTP", "DTLS-SRTP"])
         case (_, "hash_source"): return zip2(["manual", "auto"], ["Вручную", "Созданные в клиенте"])
         case (_, "mode"): return zip2(["raw", "wg"], ["RAW", "WG"])
@@ -227,9 +229,11 @@ enum NativeForms {
     static func visible(_ path: String, type: String, object: [String: Any]) -> Bool {
         func string(_ p: String) -> String { ProfileFormFields.value(object, p).map { "\($0)" } ?? "" }
         switch (type, path) {
-        case ("openfluxkey", "e2e_encryption"): return !["mailru", "boards", "telemost", "cupsonline", "avito"].contains(string("transport"))
+        case ("openfluxkey", "e2e_encryption"): return !["mailru", "boards", "telemost", "cupsonline", "avito", "dion", "ktalk", "ok"].contains(string("transport"))
         case ("openfluxkey", "doc_url"): return !["max", "yandex_multistream"].contains(string("transport"))
         case ("openfluxkey", "doc_urls"): return string("transport") == "yandex_multistream"
+        case ("openfluxkey", "dion_guests"): return string("transport") == "dion"
+        case ("openfluxkey", "ok_auth_token"): return string("transport") == "ok"
         case ("openfluxkey", "max_uid"), ("openfluxkey", "max_token"): return string("transport") == "max"
         case (_, "raw_port"): return string("mode") != "wg"
         case (_, "dpi_split"): return string("csqtt_version") == "2.6.0" && string("turn_transport") != "udp"

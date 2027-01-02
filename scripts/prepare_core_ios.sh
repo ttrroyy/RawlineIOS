@@ -76,6 +76,8 @@ RLIOS_RAWLINE_QWDTT="$QWDTT_SRC" "$PY" "$ROOT/go/patches/patch_freeturn_ios.py" 
 export RLIOS_RAWLINE_QWDTT="$QWDTT_SRC"
 while read -r name url commit dir; do
   fetch_upstream "$RAWLINE/.rlios-src/$name" "$url" "$commit"
+  # Carriers of the fork's current version next to those it dropped.
+  if [ "$name" = openfluxkey ]; then "$PY" "$CARRIERS/openfluxkey/graft.py" "$RAWLINE/.rlios-src/$name"; fi
   # An assignment, not "for mod in $(...)": there a failed patch would go unnoticed.
   mods=$("$PY" "$ROOT/go/patches/patch_upstream_ios.py" "$name" "$RAWLINE/.rlios-src/$name/${dir:-.}" "$CARRIERS" "$CORE" | tr -d '\r')
   for mod in $mods; do

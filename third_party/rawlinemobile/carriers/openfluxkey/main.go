@@ -27,10 +27,14 @@ type config struct {
 	MaxToken  string   `json:"max_token,omitempty"`
 	MaxUID    int64    `json:"max_uid,omitempty"`
 	E2E       bool     `json:"e2e_encryption,omitempty"`
-	MTU       int      `json:"mtu,omitempty"`
-	SOCKS     string   `json:"socks"`
-	SOCKSUser string   `json:"socks_user"`
-	SOCKSPass string   `json:"socks_pass"`
+	// DION, and OK with an account: bridge/rawline.go conference.
+	DionGuests int    `json:"dion_guests,omitempty"`
+	OKToken    string `json:"ok_auth_token,omitempty"`
+	OKCookies  string `json:"ok_cookies,omitempty"`
+	MTU        int    `json:"mtu,omitempty"`
+	SOCKS      string `json:"socks"`
+	SOCKSUser  string `json:"socks_user"`
+	SOCKSPass  string `json:"socks_pass"`
 	// Tests pass false: nobody is there to answer the provider's check.
 	InteractiveCaptcha *bool `json:"interactive_captcha"`
 	LatencyProbe       bool  `json:"latency_probe"`
@@ -84,7 +88,8 @@ func run() int {
 		}
 	}
 	engine, _ := json.Marshal(map[string]any{"mode": "manual", "transport": c.Transport, "doc_url": c.DocURL, "doc_urls": c.DocURLs,
-		"max_token": c.MaxToken, "max_uid": c.MaxUID, "key_token": c.KeyToken, "e2e_encryption": c.E2E && c.KeyToken != "", "mtu": c.MTU})
+		"max_token": c.MaxToken, "max_uid": c.MaxUID, "key_token": c.KeyToken, "e2e_encryption": c.E2E && c.KeyToken != "", "mtu": c.MTU,
+		"dion_guests": c.DionGuests, "ok_auth_token": c.OKToken, "ok_cookies": c.OKCookies})
 	session, err := mobile.StartRawline(string(engine))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "OpenFlux: %v\n", err)

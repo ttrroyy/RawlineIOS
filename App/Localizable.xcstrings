@@ -1,6 +1,76 @@
 {
   "sourceLanguage": "ru",
   "strings": {
+    "Контур.Толк": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontur.Talk"
+          }
+        }
+      }
+    },
+    "Одноклассники": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odnoklassniki"
+          }
+        }
+      }
+    },
+    "Гостей в комнате DION": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guests in the DION room"
+          }
+        }
+      }
+    },
+    "Токен или cookies Одноклассников (необязательно)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odnoklassniki token or cookies (optional)"
+          }
+        }
+      }
+    },
+    "OpenFlux Key: гостей DION может быть от 1 до 4": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenFlux Key: 1 to 4 DION guests"
+          }
+        }
+      }
+    },
+    "OpenFlux Key: в ссылке Одноклассников нужен адрес сервера: …#relay=адрес:порт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenFlux Key: the Odnoklassniki link must carry the server: …#relay=address:port"
+          }
+        }
+      }
+    },
+    "OpenFlux Key: для Одноклассников нужен ключ доступа": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenFlux Key: Odnoklassniki needs the access key"
+          }
+        }
+      }
+    },
     "Спрашивать при подключении (???)": {
       "localizations": {
         "en": {

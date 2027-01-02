@@ -436,7 +436,7 @@ func str(v any) string {
 }
 
 var fluxKeyTransports = map[string]bool{"yandex": true, "volga": true, "max": true, "boards": true, "mailru": true, "mts": true,
-	"telemost": true, "cupsonline": true, "avito": true, "yandex_multistream": true}
+	"telemost": true, "cupsonline": true, "avito": true, "yandex_multistream": true, "dion": true, "ktalk": true, "ok": true}
 
 // parseOpenFluxKey reads openflux://import?data=<base64url JSON> of the wlruscfd/openflux-server fork.
 func parseOpenFluxKey(link string) (Profile, error) {
@@ -465,14 +465,17 @@ func parseOpenFluxKey(link string) (Profile, error) {
 
 func openFluxKeyProfile(in map[string]any) (Profile, error) {
 	cfg := map[string]any{}
-	for _, k := range []string{"transport", "doc_url", "doc_urls", "key_token", "control_url", "e2e_encryption", "max_token", "max_uid", "mtu"} {
+	for _, k := range []string{"transport", "doc_url", "doc_urls", "key_token", "control_url", "e2e_encryption", "max_token", "max_uid", "mtu",
+		"dion_guests", "ok_auth_token", "ok_cookies"} {
 		if v, ok := in[k]; ok {
 			cfg[k] = v
 		}
 	}
-	if s, ok := cfg["mtu"].(string); ok {
-		if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
-			cfg["mtu"] = n
+	for _, k := range []string{"mtu", "dion_guests"} {
+		if s, ok := cfg[k].(string); ok {
+			if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+				cfg[k] = n
+			}
 		}
 	}
 	transport := strings.ToLower(firstNonEmpty(str(cfg["transport"]), "yandex"))
@@ -481,8 +484,17 @@ func openFluxKeyProfile(in map[string]any) (Profile, error) {
 		return Profile{}, errors.New("OpenFlux Key: unknown transport")
 	}
 	switch transport {
-	case "mailru", "boards", "telemost", "cupsonline", "avito":
+	case "mailru", "boards", "telemost", "cupsonline", "avito", "dion", "ktalk", "ok":
 		delete(cfg, "e2e_encryption")
+	}
+	if transport != "dion" {
+		delete(cfg, "dion_guests")
+	} else if n, set := cfg["dion_guests"]; set && (num(n) < 1 || num(n) > 4) {
+		return Profile{}, errors.New("OpenFlux Key: гостей DION может быть от 1 до 4")
+	}
+	if transport != "ok" {
+		delete(cfg, "ok_auth_token")
+		delete(cfg, "ok_cookies")
 	}
 	if transport != "yandex_multistream" && transport != "max" && str(cfg["doc_url"]) == "" {
 		if list, _ := cfg["doc_urls"].([]any); len(list) == 1 {
@@ -524,6 +536,15 @@ func openFluxKeyProfile(in map[string]any) (Profile, error) {
 	}
 	if e2e, _ := cfg["e2e_encryption"].(bool); e2e && str(cfg["key_token"]) == "" {
 		return Profile{}, errors.New("OpenFlux Key: end-to-end encryption needs the key token")
+	}
+	if transport == "ok" {
+		_, relay, _ := strings.Cut(docs[0], "#relay=")
+		if relay, _, _ = strings.Cut(relay, "&"); strings.TrimSpace(relay) == "" {
+			return Profile{}, errors.New("OpenFlux Key: в ссылке Одноклассников нужен адрес сервера: …#relay=адрес:порт")
+		}
+		if str(cfg["key_token"]) == "" {
+			return Profile{}, errors.New("OpenFlux Key: для Одноклассников нужен ключ доступа")
+		}
 	}
 	host := ""
 	if u, err := url.Parse(docs[0]); err == nil {

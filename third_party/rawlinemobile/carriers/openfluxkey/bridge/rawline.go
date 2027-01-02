@@ -8,11 +8,15 @@ package mobile
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/p1neappleXpress/OpenFlux/nodetunnel"
 	"github.com/p1neappleXpress/OpenFlux/socks5"
 	"github.com/p1neappleXpress/OpenFlux/transport"
+	"github.com/p1neappleXpress/OpenFlux/transport/dion"
+	"github.com/p1neappleXpress/OpenFlux/transport/ktalk"
+	"github.com/p1neappleXpress/OpenFlux/transport/okrelay"
 	"github.com/p1neappleXpress/OpenFlux/transport/yandex"
 )
 
@@ -52,6 +56,13 @@ func StartRawline(configJSON string) (*RawlineSession, error) {
 		yd := yandex.NewYandexDocsTransport(cfg.DocURL, tc)
 		yd.SetCaptchaSolveMode(yandex.CaptchaSolveModeExternal)
 		raw, trans = yd, wrapYandex(yd, cfg, -1)
+	case "dion", "ktalk", "ok":
+		// The carriers of the fork's current version (graft.py), as its own bridge builds them.
+		built, err := conference(configJSON, tc)
+		if err != nil {
+			return nil, err
+		}
+		raw, trans = built, built
 	default:
 		built, err := buildTransport(cfg, tc)
 		if err != nil {
@@ -79,6 +90,44 @@ func StartRawline(configJSON string) (*RawlineSession, error) {
 		s.tun.SetMTU(uint32(cfg.MTU))
 	}
 	return s, nil
+}
+
+func conference(configJSON string, tc transport.TransportConfig) (transport.Transport, error) {
+	var cfg struct {
+		Transport   string `json:"transport"`
+		DocURL      string `json:"doc_url"`
+		KeyToken    string `json:"key_token"`
+		DionGuests  int    `json:"dion_guests"`
+		OKAuthToken string `json:"ok_auth_token"`
+		OKCookies   string `json:"ok_cookies"`
+	}
+	if err := json.Unmarshal([]byte(configJSON), &cfg); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	room := strings.TrimSpace(cfg.DocURL)
+	if room == "" {
+		return nil, fmt.Errorf("%s: doc_url is required", cfg.Transport)
+	}
+	switch cfg.Transport {
+	case "dion":
+		inner, err := dion.NewClientTransport(room, tc, map[string]interface{}{"guests": cfg.DionGuests}, false)
+		if err != nil {
+			return nil, err
+		}
+		return transport.NewBatchedTransport(inner), nil
+	case "ktalk":
+		return transport.NewBatchedTransport(ktalk.NewTransport(room, nil, tc)), nil
+	}
+	_, relay, _ := strings.Cut(room, "#relay=")
+	relay, _, _ = strings.Cut(relay, "&")
+	if relay = strings.TrimSpace(relay); relay == "" || cfg.KeyToken == "" {
+		return nil, fmt.Errorf("ok: the link must carry #relay=host:port and the profile its key token")
+	}
+	auth, cookies := cfg.OKAuthToken, cfg.OKCookies
+	if cookies == "" && strings.ContainsAny(auth, "=;") {
+		auth, cookies = "", auth
+	}
+	return okrelay.NewClientWithAuth(room, relay, cfg.KeyToken, auth, cookies, tc), nil
 }
 
 func (s *RawlineSession) Connected() bool { return s.trans.IsConnected() }
