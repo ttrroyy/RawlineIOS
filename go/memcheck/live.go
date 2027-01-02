@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,14 @@ func ways() []string {
 		return []string{"alone"}
 	}
 	return list
+}
+
+// chosen tells whether ONLY, parts of the names by commas, leaves the server in.
+func (s liveServer) chosen() bool {
+	parts := strings.FieldsFunc(os.Getenv("ONLY"), func(r rune) bool { return r == ',' })
+	return len(parts) == 0 || slices.ContainsFunc(parts, func(part string) bool {
+		return strings.Contains(s.Name, strings.TrimSpace(part))
+	})
 }
 
 func (s liveServer) fits(way string) bool {
@@ -125,7 +134,7 @@ func live() {
 	var uses []use
 	for _, way := range ways() {
 		for i, s := range list {
-			if only := os.Getenv("ONLY"); (only == "" || strings.Contains(s.Name, only)) && s.fits(way) {
+			if s.chosen() && s.fits(way) {
 				uses = append(uses, use{i, way})
 			}
 		}
@@ -161,7 +170,8 @@ func live() {
 		}
 	}
 	fmt.Println(len(uses)-len(failed), "of", len(uses), "pass or are refused with a reason; failed:", strings.Join(failed, ", "))
-	if len(failed) > 0 {
+	// A check of nothing is no success.
+	if len(failed) > 0 || len(uses) == 0 {
 		os.Exit(1)
 	}
 }

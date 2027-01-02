@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "A part of the names to check; empty for all"
+        description: "Parts of the names to check, by commas; empty for all"
         default: ""
         type: string
       ways:
