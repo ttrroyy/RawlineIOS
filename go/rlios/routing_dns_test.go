@@ -28,13 +28,18 @@ func TestDNSRoutingAsRawlineMobile(t *testing.T) {
 	}
 	dns := run.Core["dns"].(map[string]any)
 	rules := dns["rules"].([]any)
-	if len(rules) != 2 || dns["final"] != tagDNSRemote {
+	if len(rules) != 3 || dns["final"] != tagDNSRemote {
 		t.Fatalf("unexpected DNS policy: %v", dns)
 	}
 	got, _ := json.Marshal(rules[1])
 	want := `{"domain":["port.test"],"domain_suffix":["example"],"rule_set":["geosite-category-ru"],"server":"dns-direct"}`
 	if string(got) != want {
 		t.Fatalf("route DNS rule %s, want %s", got, want)
+	}
+	// The router's own names after them: only it knows their addresses.
+	if router, _ := json.Marshal(rules[2]); !strings.Contains(string(router), `"my.keenetic.net"`) ||
+		!strings.Contains(string(router), `"lan"`) || !strings.Contains(string(router), tagDNSBootstrap) {
+		t.Fatalf("router DNS rule %s", router)
 	}
 }
 

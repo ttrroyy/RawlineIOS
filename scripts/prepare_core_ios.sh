@@ -17,7 +17,7 @@ rm -rf "$CORE/rlios"
 mkdir -p "$CORE/rlios"
 find "$ROOT/go/rlios" -maxdepth 1 -name '*.go' ! -name '*_test.go' -exec cp {} "$CORE/rlios/" \;
 cp "$ROOT/go/rlios/rulesets.txt" "$CORE/rlios/"
-cp -R "$ROOT/go/rlios/deployassets" "$ROOT/go/rlios/subcrypto" "$CORE/rlios/"
+cp -R "$ROOT/go/rlios/deployassets" "$ROOT/go/rlios/subcrypto" "$ROOT/go/rlios/routeprofiles" "$CORE/rlios/"
 
 # The core patches of the Android RawlineCore.aar build, in its order (.github/actions/rawline-core
 # of RawlineMobile): TrustTunnel fallback + mobile APIs, SOCKS UDP isolation, WireGuard obfuscators /

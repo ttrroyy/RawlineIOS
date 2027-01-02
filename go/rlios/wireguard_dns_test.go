@@ -3,6 +3,7 @@ package rlios
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -51,8 +52,12 @@ func TestWireGuardResolvers(t *testing.T) {
 				t.Fatalf("%s: %s = %v", name, tag, s)
 			}
 		}
+		// Names like nas.lan are the tunnel's own network's here.
+		if router, _ := json.Marshal(rules[0]); !strings.Contains(string(router), "my.keenetic.net") || strings.Contains(string(router), `"lan"`) {
+			t.Fatalf("%s: router DNS rule %s", name, router)
+		}
 		var actions []string
-		for _, r := range rules {
+		for _, r := range rules[1:] {
 			m := r.(map[string]any)
 			actions = append(actions, str(m["action"])+" "+str(m["server"])+str(m["match_response"])+" "+str(m["timeout"]))
 		}
@@ -65,11 +70,11 @@ func TestWireGuardResolvers(t *testing.T) {
 		}
 	}
 
-	// One server needs no rules; without any the settings' server stays; text typed in the form counts too.
+	// One server needs no rules but the router's; without any the settings' server stays; text typed in the form counts too.
 	one := parsed
 	one.Outbound = copyMap(one.Outbound)
 	one.Outbound["dns"] = " 10.0.0.1 "
-	if servers, rules, _ := wireguardDNS(t, one, DefaultSettings()); servers[tagDNSRemote]["server"] != "10.0.0.1" || len(rules) != 0 {
+	if servers, rules, _ := wireguardDNS(t, one, DefaultSettings()); servers[tagDNSRemote]["server"] != "10.0.0.1" || len(rules) != 1 {
 		t.Fatal(servers, rules)
 	}
 	delete(one.Outbound, "dns")
@@ -79,7 +84,7 @@ func TestWireGuardResolvers(t *testing.T) {
 
 	// The user chose to resolve past the server: that stays.
 	settings.DNS.Final = "direct"
-	if _, rules, dns := wireguardDNS(t, parsed, settings); dns["final"] != tagDNSDirect || len(rules) != 0 {
+	if _, rules, dns := wireguardDNS(t, parsed, settings); dns["final"] != tagDNSDirect || len(rules) != 1 {
 		t.Fatal(dns)
 	}
 

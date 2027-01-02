@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -473,7 +474,11 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 		dnsRules = append(dnsRules, routeDNSRules(route)...)
 	}
 	if settings.BypassLAN {
-		dnsRules = append(dnsRules, map[string]any{"domain_suffix": routerNames, "server": tagDNSBootstrap})
+		names := routerNames
+		if !leadsToNetwork(profile) && len(resolvers) == 0 {
+			names = append(slices.Clone(names), "lan", "local", "home.arpa")
+		}
+		dnsRules = append(dnsRules, map[string]any{"domain_suffix": names, "server": tagDNSBootstrap})
 	}
 	rest := final
 	if route != nil && route.DefaultBlock {
@@ -799,8 +804,17 @@ func boundMTU(tun map[string]any, endpoints []any) {
 	}
 }
 
+// leadsToNetwork tells a VPN into another network: names like nas.lan may just as well be that network's own.
+func leadsToNetwork(p Profile) bool {
+	switch p.Type {
+	case "sstp", "l2tp", "ikev2", "openvpn", "openconnect":
+		return true
+	}
+	return false
+}
+
 // routerNames are known to the router alone: any other resolver gives a stranger's address or none.
-var routerNames = []string{"my.keenetic.net", "tplinkwifi.net", "tplinklogin.net", "tplinkmodem.net", "router.asus.com", "asusrouter.com", "miwifi.com", "routerlogin.net", "routerlogin.com", "tendawifi.com", "netis.cc", "mwlogin.net", "fritz.box", "lan", "local", "home.arpa"}
+var routerNames = []string{"my.keenetic.net", "tplinkwifi.net", "tplinklogin.net", "tplinkmodem.net", "router.asus.com", "asusrouter.com", "miwifi.com", "routerlogin.net", "routerlogin.com", "tendawifi.com", "netis.cc", "mwlogin.net", "fritz.box"}
 
 // localNetworks are the private IPv4 networks of Wi-Fi and of the iPhone's own hotspot.
 func localNetworks() []string {
