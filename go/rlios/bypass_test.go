@@ -99,6 +99,24 @@ func TestBypassPlaces(t *testing.T) {
 	}
 }
 
+// IPsec goes out as ESP: it cannot dial through another server; L2TP without a key can.
+func TestIPsecOnlyOpensAChain(t *testing.T) {
+	server := bypassOf(t, `{"type":"trojan","tag":"S","server":"192.0.2.1","server_port":443,"password":"x","tls":{"enabled":true}}`)
+	for text, follows := range map[string]bool{
+		`{"type":"ikev2","tag":"I","server":"192.0.2.9","server_port":500,"username":"u","password":"p"}`:           false,
+		`{"type":"l2tp","tag":"L","server":"192.0.2.9","server_port":1701,"username":"u","password":"p","psk":"k"}`: false,
+		`{"type":"l2tp","tag":"P","server":"192.0.2.9","server_port":1701,"username":"u","password":"p"}`:           true,
+	} {
+		office := bypassOf(t, text)
+		if _, err := NewGroup("chain", "", []Profile{server, office}); (err == nil) != follows || err != nil && !strings.Contains(err.Error(), "первым в цепочке") {
+			t.Errorf("%s after a server: %v", office.Type, err)
+		}
+		if _, err := NewGroup("chain", "", []Profile{office, server}); err != nil {
+			t.Errorf("%s first: %v", office.Type, err)
+		}
+	}
+}
+
 func TestBypassMistakes(t *testing.T) {
 	for text, want := range map[string]string{
 		`{"type":"dpi","engine":"other"}`:                                           "неизвестный способ",

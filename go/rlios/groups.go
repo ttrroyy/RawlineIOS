@@ -58,9 +58,13 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	if isBypass(p) && detour != "" {
 		return bypassHopError(p)
 	}
+	// ESP is neither TCP nor UDP; L2TP without a key is plain UDP and follows any server.
+	if detour != "" && (p.Type == "ikev2" || p.Type == "l2tp" && str(p.Outbound["psk"]) != "") {
+		return hopError(map[string]string{"ikev2": "IKEv2", "l2tp": "L2TP/IPsec"}[p.Type] + " «" + firstNonEmpty(p.Name, p.Type) + "» может быть только первым в цепочке: его пакеты не проходят через другой сервер.")
+	}
 	if p.Carrier != nil && p.Supported {
 		if detour != "" {
-			return hopError(firstNonEmpty(p.Name, p.Type) + ": a native transport dials on its own and cannot follow another hop")
+			return hopError("«" + firstNonEmpty(p.Name, p.Type) + "» может быть только первым в цепочке: он подключается сам и не проходит через другой сервер.")
 		}
 		if len(unknownVersions(p)) > 0 {
 			return versionNotChosen(p)
