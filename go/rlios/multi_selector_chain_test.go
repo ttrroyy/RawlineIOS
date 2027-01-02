@@ -88,7 +88,7 @@ func TestChainWithMultipleAutoSelectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewGroup("chain", "Alone", []Profile{first, only}); err == nil || !strings.Contains(err.Error(), "native transport") {
+	if _, err := NewGroup("chain", "Alone", []Profile{first, only}); err == nil || !strings.Contains(err.Error(), "первым в цепочке") {
 		t.Fatalf("a selector with no server that fits: %v", err)
 	}
 
