@@ -18,6 +18,7 @@ var bypassHost = regexp.MustCompile(`^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?\.)*[
 
 // bypassSpelling checks an imported or edited bypass and fills in what Rawline and RawlineMobile take as the default.
 func bypassSpelling(obj map[string]any) error {
+	delete(obj, "name")   // written by hand next to the tag; the core knows no such field
 	delete(obj, "folder") // where this device keeps the strategies is not for a link to say
 	engine := str(obj["engine"])
 	switch engine {

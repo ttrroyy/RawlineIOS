@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const bypassText = `{"type":"dpi","tag":"Z","engine":"byedpi","preset":"byebyedpi:1","strategy":"-s1+s","hosts":["example.com"],"folder":"/etc"}`
+const bypassText = `{"type":"dpi","tag":"Z","name":"Z","engine":"byedpi","preset":"byebyedpi:1","strategy":"-s1+s","hosts":["example.com"],"folder":"/etc"}`
 
 func bypassOf(t *testing.T, text string) Profile {
 	t.Helper()
@@ -34,7 +34,7 @@ func outboundOf(t *testing.T, run RunConfig, tag string) map[string]any {
 // The bypass is a profile of its own: imported, shared back, dialled directly and resolving blocked names past the provider.
 func TestBypassProfile(t *testing.T) {
 	p := bypassOf(t, bypassText)
-	if p.Type != "dpi" || p.Name != "Z" || p.Outbound["hosts"] != nil || p.Outbound["folder"] != nil {
+	if p.Type != "dpi" || p.Name != "Z" || p.Outbound["name"] != nil || p.Outbound["hosts"] != nil || p.Outbound["folder"] != nil {
 		t.Fatalf("%+v", p)
 	}
 	settings := DefaultSettings()

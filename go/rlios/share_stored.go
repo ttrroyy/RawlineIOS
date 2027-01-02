@@ -294,6 +294,12 @@ func withoutWrappers(out map[string]any) {
 
 // storedOpenConnect joins the address, stored in parts, into the URL the core takes.
 func storedOpenConnect(out map[string]any) {
+	if tls, ok := out["tls"].(map[string]any); ok && tls["enabled"] != nil {
+		// TLS is always on there, and the core has no such switch.
+		tls = copyMap(tls)
+		delete(tls, "enabled")
+		out["tls"] = tls
+	}
 	path, port := str(out["server_path"]), 0
 	if n, ok := out["server_port"].(float64); ok {
 		port = int(n)

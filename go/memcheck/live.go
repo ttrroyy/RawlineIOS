@@ -252,7 +252,7 @@ func liveOne(s liveServer) error {
 		return io.ReadAll(answer.Body)
 	}
 	var page []byte
-	for range 3 {
+	for range 10 { // a tunnel that is still being set up refuses at once
 		if page, err = get("https://www.cloudflare.com/cdn-cgi/trace"); err == nil {
 			break
 		}
