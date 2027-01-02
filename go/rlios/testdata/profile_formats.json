@@ -604,15 +604,16 @@
   }
  },
  {
-  "name": "snell 5",
+  "name": "snell 6",
   "profile": {
    "type": "snell",
    "tag": "Дом 1",
    "server": "vpn.example.com",
    "server_port": 8443,
-   "version": 5,
+   "version": 6,
    "psk": "p",
-   "reuse": true
+   "userkey": "k",
+   "mode": "default"
   }
  },
  {
@@ -795,7 +796,7 @@
    "password": "p:w@1/?#",
    "tls": {
     "peer_fingerprint": [
-     "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+     "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
     ]
    },
    "data_ciphers": [
@@ -914,8 +915,8 @@
    "tag": "Дом 1",
    "server": "vpn.example.com",
    "server_port": 8443,
-   "private_key": "MHcCAQEEIFs7bTjVxvE9Hl6sAnmKDCSkzGsRmTYc9VWdaKgWRyfLoAoGCCqGSM49AwEHoUQDQgAEf2F8Y0UM7kVnRr5f0vdD4VgVbU5cVqcTpkUzVhYkZ0TRyaMwzkQhcU5pGrmCzCw0YwB0WcPGbsW7Hq2wM7oQ0A==",
-   "peer_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf2F8Y0UM7kVnRr5f0vdD4VgVbU5cVqcTpkUzVhYkZ0TRyaMwzkQhcU5pGrmCzCw0YwB0WcPGbsW7Hq2wM7oQ0A==",
+   "private_key": "MHcCAQEEIAlM71x6xoAoymaPBBaSkrxu1mBoH7xCLSStPVsx1DPmoAoGCCqGSM49AwEHoUQDQgAE50s7CrwkI13bRzTe4qyDQxlgDLdIPK6zPTfPK4pTbLV+U1PYphOjoyelDDkT3e8m9y1+wqD+RU4v8Zci6Rz+lQ==",
+   "peer_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE50s7CrwkI13bRzTe4qyDQxlgDLdIPK6zPTfPK4pTbLV+U1PYphOjoyelDDkT3e8m9y1+wqD+RU4v8Zci6Rz+lQ==",
    "address": [
     "172.16.0.2/32"
    ],
@@ -938,7 +939,7 @@
    "private_key": "k1",
    "server_public_key": "abababababababababababababababababababababababababababababababab",
    "connections": 4,
-   "padding_rate": 10,
+   "padding_rate": 0.25,
    "http_mask": {
     "enabled": true,
     "host": "c.example.com"

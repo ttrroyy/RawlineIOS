@@ -1,16 +1,11 @@
 """Add the WireGuard obfuscators and the Phobos SOCKS5 outbound to the pinned core.
 
-The package is the desktop core's internal/obfs (core-patches/obfs); the mobile box
-context takes its registries, as the desktop's does.
+The package is the core's own internal/obfs; the mobile box context takes its registries, as the desktop's does.
 """
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def replace_once(path: Path, before: str, after: str):
@@ -22,11 +17,8 @@ def replace_once(path: Path, before: str, after: str):
 
 def patch(core: Path):
     module = re.search(r"(?m)^module\s+(\S+)", (core / "go.mod").read_text())[1]
-    target = core / "internal" / "obfs"
-    target.mkdir(parents=True, exist_ok=True)
-    for source in (ROOT / "core-patches" / "obfs").glob("*.go"):
-        shutil.copyfile(source, target / source.name)
-    subprocess.check_call(["go", "get", "github.com/bclswl0827/govpn@v0.4.3"], cwd=core)
+    if not (core / "internal/obfs/ipsec.go").is_file():
+        raise ValueError("The core has no internal/obfs")
     context = core / "mobile" / "context.go"
     if 'outbounds, endpoints := obfs.Registries()' in context.read_text():
         return

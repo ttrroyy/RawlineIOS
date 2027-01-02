@@ -1279,6 +1279,40 @@ var proxyTypes = map[string]bool{
 	"phobos": true, "l2tp": true, "ikev2": true, "sudoku": true,
 }
 
+// coreSpelling brings values that Rawline takes more freely to the form of the core: version 5 of Snell, whose servers
+// serve version 4 clients, and the certificate fingerprints of OpenVPN with colons.
+func coreSpelling(obj map[string]any) error {
+	switch str(obj["type"]) {
+	case "snell":
+		if version, _ := obj["version"].(float64); version == 5 {
+			obj["version"] = 4
+		}
+	case "openvpn-client":
+		tls, _ := obj["tls"].(map[string]any)
+		var prints []string
+		switch v := tls["peer_fingerprint"].(type) {
+		case string:
+			prints = []string{v}
+		case []any:
+			for _, item := range v {
+				prints = append(prints, str(item))
+			}
+		}
+		if len(prints) == 0 {
+			return nil
+		}
+		tls = copyMap(tls)
+		delete(tls, "peer_fingerprint")
+		for _, item := range prints {
+			if err := ovpnPeerFingerprint(tls, item); err != nil {
+				return err
+			}
+		}
+		obj["tls"] = tls
+	}
+	return nil
+}
+
 // ipsecError names what an L2TP or IKEv2 server lacks, as Rawline and RawlineMobile do.
 func ipsecError(obj map[string]any) error {
 	user, password, psk := strings.TrimSpace(str(obj["username"])), str(obj["password"]), str(obj["psk"])
@@ -1499,6 +1533,10 @@ func parseJSON(text string) ([]Profile, error) {
 			continue
 		}
 		if err := ipsecError(obj); err != nil {
+			unread = err
+			continue
+		}
+		if err := coreSpelling(obj); err != nil {
 			unread = err
 			continue
 		}
