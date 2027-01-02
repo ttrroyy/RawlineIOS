@@ -1470,7 +1470,7 @@
    "preset": "flowseal:general",
    "strategy": "--filter-tcp=443 --lua-desync=multisplit:pos=1,midsld --new --filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=fake:blob=fake_default_quic:repeats=6",
    "disabled": [
-    "2/fake:blob=fake_default_quic:repeats=6"
+    "2"
    ],
    "fake_sni": "www.example.com",
    "game_filter": true,
