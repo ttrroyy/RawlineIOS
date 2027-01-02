@@ -394,6 +394,8 @@ struct DpiView: View {
                 }
                 Text(verbatim: details(profile)).font(.caption).foregroundStyle(.secondary)
                 if let result = model.results[profile.id] { Text(verbatim: result).font(.caption).foregroundStyle(.secondary) }
+                let services = store.serviceMarks(profile.id)
+                if !services.isEmpty { ServiceStrip(marks: services).padding(.top, 2) }
             }
             Spacer(minLength: 8)
             if model.checking == profile.id || store.pinging.contains(profile.id) {

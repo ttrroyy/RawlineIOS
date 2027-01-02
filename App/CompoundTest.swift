@@ -23,12 +23,16 @@ final class CompoundTest: ObservableObject {
 
     /// The core's checks (internal/servicecheck), as it names them.
     static let services: [(id: String, name: String)] = [
-        ("telegram_web", "Telegram Web"), ("discord_web", "Discord Web"), ("reddit_web", "Reddit"), ("signal_web", "Signal"),
-        ("youtube_web", "YouTube"), ("github_web", "GitHub"), ("twitch_web", "Twitch"), ("wikipedia_reading", "Wikipedia"),
+        ("telegram_web", "Telegram Web"), ("discord_web", "Discord Web"), ("reddit_web", "Reddit"),
+        ("signal_web", "Signal"), ("instagram_web", "Instagram"), ("facebook_web", "Facebook"), ("x_web", "X"),
+        ("whatsapp_web", "WhatsApp"), ("linkedin_web", "LinkedIn"), ("viber_web", "Viber"),
+        ("youtube_web", "YouTube"), ("github_web", "GitHub"), ("twitch_web", "Twitch"),
+        ("wikipedia_reading", "Wikipedia"), ("bbc_web", "BBC"), ("dw_web", "Deutsche Welle"),
+        ("medium_web", "Medium"), ("soundcloud_web", "SoundCloud"), ("proton_web", "Proton"),
         ("cloudflare_transfer", "HTTPS transfer — Cloudflare"), ("chatgpt", "ChatGPT"), ("claude", "Claude"),
         ("gemini", "Gemini"), ("copilot", "Copilot"), ("netflix", "Netflix"), ("youtube_premium", "YouTube Premium"),
-        ("spotify", "Spotify"), ("prime_video", "Prime Video"), ("tiktok", "TikTok"), ("google_search", "Google Search"),
-        ("wikipedia", "Wikipedia editing"), ("steam", "Steam store"),
+        ("spotify", "Spotify"), ("prime_video", "Prime Video"), ("tiktok", "TikTok"),
+        ("google_search", "Google Search"), ("wikipedia", "Wikipedia editing"), ("steam", "Steam store"),
     ]
     /// The service step's most servers, as on Android.
     private static let serviceMost = 100

@@ -754,7 +754,7 @@ struct MobileHomeView: View {
                     },
                 ]) {
                     ServerRow(profile: profile, selected: profile.id == chosen, latency: store.latency[profile.id],
-                              exitInfo: store.exitInfo[profile.id], pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
+                              exitInfo: store.exitInfo[profile.id], services: store.serviceMarks(profile.id), pinned: pin, testing: store.pinging.contains(profile.id), testRun: store.testRun,
                               measuring: store.measuring.contains(profile.id),
                               warp: profile.type != "fullconfig" && (WarpProfiles.usesWarp(profile) || (profile.id == chosen && chosenWarp)),
                               multiSelected: selectedIDs.contains(profile.id)) {
@@ -1069,6 +1069,8 @@ struct ServerRow: View {
     let selected: Bool
     let latency: Int?
     let exitInfo: String?
+    /// What the last service check found.
+    var services: [ServiceMark] = []
     let pinned: Bool
     let testing: Bool
     var testRun = 0
@@ -1092,6 +1094,7 @@ struct ServerRow: View {
                     Text(addressText).font(.geologica(12)).foregroundStyle(palette.muted.opacity(0.85)).lineLimit(1)
                 }
                 Text(subtitle).font(.geologica(13)).foregroundStyle(palette.muted).lineLimit(1)
+                if !services.isEmpty { ServiceStrip(marks: services).padding(.top, 2) }
             }
             .padding(.leading, 12).padding(.vertical, showServerAddress && !addressText.isEmpty ? 8 : 10)
             Spacer(minLength: 6)

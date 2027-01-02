@@ -665,6 +665,8 @@ struct WarpView: View {
                 Text(verbatim: profile.name)
                 Text(verbatim: details(profile)).font(.caption).foregroundStyle(.secondary)
                 if let result = results[profile.id] { Text(verbatim: result).font(.caption).foregroundStyle(.secondary) }
+                let services = store.serviceMarks(profile.id)
+                if !services.isEmpty { ServiceStrip(marks: services).padding(.top, 2) }
             }
             Spacer(minLength: 8)
             if checking == profile.id || store.pinging.contains(profile.id) {

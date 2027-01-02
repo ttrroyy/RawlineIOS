@@ -34,7 +34,7 @@ struct ServerTestsView: View {
                     if let error = model.serviceError { Text(error).foregroundStyle(.red).font(.footnote) }
                     ForEach(model.checks) { check in
                         HStack {
-                            Text(check.icon)
+                            ServiceIcon(mark: ServiceMark(id: check.id, name: check.name, status: check.status.lowercased()), size: 22)
                             VStack(alignment: .leading) {
                                 Text(check.name)
                                 if !check.note.isEmpty || !check.region.isEmpty {

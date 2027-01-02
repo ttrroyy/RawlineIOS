@@ -47,6 +47,8 @@ final class ProfileStore: ObservableObject {
     private var testCallback: URLTestCallback?
     /// Exit IP and country per profile ("203.0.113.5 · DE"), or the error.
     @Published private(set) var exitInfo: [UUID: String] = [:]
+    /// What the last service check of each server found; shown while its total is.
+    private var services: [UUID: [ServiceMark]] = [:]
     /// The servers a speed test still has to measure: their rows show the gauge.
     @Published private(set) var measuring: Set<UUID> = []
     private var ipCallbacks: [UUID: IPTestCallback] = [:]
@@ -555,6 +557,7 @@ final class ProfileStore: ObservableObject {
                 }
                 latency = migratedLatency
                 exitInfo = migratedExit
+                for (old, new) in successors { if let found = services.removeValue(forKey: old) { services[new] = found } }
                 saveLatency()
             }
             Self.fetchProviderGeo(effectiveRoute)
@@ -774,6 +777,8 @@ final class ProfileStore: ObservableObject {
     /// A test's result in the row, in the exit address's place.
     func show(_ text: String, for id: UUID) { exitInfo[id] = text }
 
+    func serviceMarks(_ id: UUID) -> [ServiceMark] { exitInfo[id]?.hasPrefix("✓") == true ? services[id] ?? [] : [] }
+
     /// Exit IP and country of one or more servers, measured in the app process.
     func ipTest(_ profiles: [StoredProfile]) {
         for profile in profiles where profile.supported { ipTest(profile) }
@@ -837,11 +842,12 @@ final class ProfileStore: ObservableObject {
         for p in targets { exitInfo[p.id] = String(localized: "Проверка сервисов…") }
         let options = settings.json
         let cb = InlineServiceCallback(
-            onResult: { [weak self] index, openCount, totalCount, failure in
+            onResult: { [weak self] index, marks, failure in
                 guard let self, targets.indices.contains(index) else { return }
-                self.exitInfo[targets[index].id] = failure.isEmpty ? "✓ \(openCount)/\(totalCount)" : "✕ \(failure)"
+                let id = targets[index].id
+                self.services[id] = failure.isEmpty ? marks : nil
+                self.exitInfo[id] = failure.isEmpty ? "✓ \(marks.filter { $0.open || $0.partly }.count)/\(ids.count)" : "✕ \(failure)"
             },
-            total: ids.count,
             onDone: { [weak self] in
                 self?.extraTestCallback = nil
                 for p in targets where self?.exitInfo[p.id] == String(localized: "Проверка сервисов…") {
@@ -1178,22 +1184,17 @@ private final class InlineSpeedCallback: NSObject, RliosSpeedTestCallbackProtoco
 }
 
 private final class InlineServiceCallback: NSObject, RliosServiceTestCallbackProtocol {
-    private let result: @MainActor (Int, Int, Int, String) -> Void
-    private let total: Int
+    private let result: @MainActor (Int, [ServiceMark], String) -> Void
     private let done: @MainActor () -> Void
 
-    init(onResult: @escaping @MainActor (Int, Int, Int, String) -> Void, total: Int, onDone: @escaping @MainActor () -> Void) {
+    init(onResult: @escaping @MainActor (Int, [ServiceMark], String) -> Void, onDone: @escaping @MainActor () -> Void) {
         result = onResult
-        self.total = total
         done = onDone
     }
 
     func onResult(_ index: Int32, resultJSON: String?, err: String?) {
-        let doc = (try? JSONSerialization.jsonObject(with: Data((resultJSON ?? "").utf8))) as? [String: Any]
-        let open = (doc?["checks"] as? [[String: Any]] ?? [])
-            .filter { ["ok", "available", "partial"].contains(($0["status"] as? String ?? "").lowercased()) }.count
-        let (idx, tot, e) = (Int(index), total, err ?? "")
-        Task { @MainActor in result(idx, open, tot, e) }
+        let (marks, failure) = (ServiceMark.list(resultJSON), err ?? "")
+        Task { @MainActor in result(Int(index), marks, failure) }
     }
 
     func onDone() { Task { @MainActor in done() } }
