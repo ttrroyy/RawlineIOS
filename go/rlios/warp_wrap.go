@@ -162,7 +162,7 @@ func (s *proxySet) addMain(p Profile, settings Settings) (string, error) {
 	if masque {
 		p = visionWithQUIC(p)
 	}
-	if err := s.add(p, tagNoWarp, ""); err != nil {
+	if err := s.add(beforeServer(p), tagNoWarp, ""); err != nil {
 		return "", err
 	}
 	if err := s.add(hop, tagProxy, tagNoWarp); err != nil {

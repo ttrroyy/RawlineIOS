@@ -60,6 +60,7 @@ struct MobileHomeView: View {
     @State private var choosingTurn: StoredProfile?
     @State private var sharingQR: StoredProfile?
     @State private var choosingWarp = false
+    @State private var choosingBypass = false
     @State private var buildingGroup = false
     @State private var scanning = false
     @State private var qrPhoto: PhotosPickerItem?
@@ -384,6 +385,7 @@ struct MobileHomeView: View {
         Button { showingImport = true } label: { Label("Ввести ссылку или подписку", systemImage: "link") }
         Button { editing = EditorTarget(profile: nil) } label: { Label("Вручную", systemImage: "square.and.pencil") }
         Button { choosingWarp = true } label: { Label("Cloudflare WARP", systemImage: "cloud") }
+        Button { choosingBypass = true } label: { Label("Обход DPI", systemImage: "shuffle") }
         Button { buildingGroup = true } label: { Label("Цепочка или автовыбор", systemImage: "point.3.connected.trianglepath.dotted") }
             .disabled(store.db.profiles.isEmpty)
         Button {
@@ -1046,7 +1048,7 @@ struct MobileHomeView: View {
 
     private var importSheets: ImportSheets {
         ImportSheets(showingImport: $showingImport, importText: $importText, editing: $editing, testingServer: $testingServer,
-                     checkingHashes: $checkingHashes, choosingTurn: $choosingTurn, sharingQR: $sharingQR, choosingWarp: $choosingWarp, buildingGroup: $buildingGroup,
+                     checkingHashes: $checkingHashes, choosingTurn: $choosingTurn, sharingQR: $sharingQR, choosingWarp: $choosingWarp, choosingBypass: $choosingBypass, buildingGroup: $buildingGroup,
                      scanning: $scanning, qrPhoto: $qrPhoto, pickingQRPhoto: $pickingQRPhoto, importingFile: $importingFile, sharing: $sharing)
     }
 }
@@ -1125,6 +1127,10 @@ struct ServerRow: View {
 
     private var addressText: String {
         if profile.isGroup || profile.type == "chain" || profile.type == "autoselector" { return "" }
+        if profile.type == "dpi" {
+            let strategy = DpiClient.strategyName(DpiClient.outbound(profile))
+            return strategy == profile.name ? "" : strategy
+        }
         let direct = WarpProfiles.address(profile)
         if !direct.isEmpty { return direct }
         guard let root = ProfileFormFields.object(profile.json) else { return "" }
@@ -1366,6 +1372,7 @@ struct ImportSheets: ViewModifier {
     @Binding var choosingTurn: StoredProfile?
     @Binding var sharingQR: StoredProfile?
     @Binding var choosingWarp: Bool
+    @Binding var choosingBypass: Bool
     @Binding var buildingGroup: Bool
     @Binding var scanning: Bool
     @Binding var qrPhoto: PhotosPickerItem?
@@ -1377,6 +1384,7 @@ struct ImportSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $choosingWarp) { NavigationStack { WarpView() }.environmentObject(store).mobileThemed() }
+            .sheet(isPresented: $choosingBypass) { NavigationStack { DpiView() }.environmentObject(store).mobileThemed() }
             .sheet(isPresented: $buildingGroup) { GroupBuilderView().mobileThemed() }
             .shareSheet($sharing)
             .photosPicker(isPresented: $pickingQRPhoto, selection: $qrPhoto, matching: .images)
@@ -1631,6 +1639,7 @@ enum ProtocolLabel {
         case "ipsec": return "IKEv2"
         case "l2tp": return "L2TP, L2TP/IPsec"
         case "sudoku": return "Sudoku"
+        case "dpi": return DpiClient.kindTitle(str(out["engine"]))
         default: return ServerRow.protocolName(type)
         }
     }

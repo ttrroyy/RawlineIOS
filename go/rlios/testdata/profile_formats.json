@@ -1460,5 +1460,52 @@
    ],
    "e2e_encryption": true
   }
+ },
+ {
+  "name": "dpi zapret2",
+  "profile": {
+   "type": "dpi",
+   "tag": "Дом 1",
+   "engine": "zapret2",
+   "preset": "flowseal:general",
+   "strategy": "--filter-tcp=443 --lua-desync=multisplit:pos=1,midsld --new --filter-udp=443 --filter-l7=quic --payload=quic_initial --lua-desync=fake:blob=fake_default_quic:repeats=6",
+   "disabled": [
+    "2/fake:blob=fake_default_quic:repeats=6"
+   ],
+   "fake_sni": "www.example.com",
+   "driver": true,
+   "game_filter": true,
+   "ipset": "any",
+   "youtube": "ws-fake",
+   "hosts": [
+    "a.example.com",
+    "b.example.com"
+   ],
+   "exclude_hosts": [
+    "c.example.com"
+   ]
+  }
+ },
+ {
+  "name": "dpi byedpi",
+  "profile": {
+   "type": "dpi",
+   "tag": "Дом 1",
+   "engine": "byedpi",
+   "strategy": "-s1+s -d3 -At",
+   "fake_sni": "www.example.com"
+  }
+ },
+ {
+  "name": "dpi telegram",
+  "profile": {
+   "type": "dpi",
+   "tag": "Дом 1",
+   "engine": "tgws",
+   "cloudflare": true,
+   "cloudflare_domains": [
+    "a.example.com"
+   ]
+  }
  }
 ]

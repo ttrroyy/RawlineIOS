@@ -4600,6 +4600,1066 @@
           }
         }
       }
+    },
+    "%@ не открывается": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ does not open"
+          }
+        }
+      }
+    },
+    "%@ открывается, %lld мс": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ opens, %2$lld ms"
+          }
+        }
+      }
+    },
+    "Rawline по очереди попробует готовые стратегии и возьмёт ту, что открывает эти сайты быстрее всех.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rawline tries the ready strategies one after another and takes the one that opens these sites fastest."
+          }
+        }
+      }
+    },
+    "Rawline сам подберёт стратегию, которая работает в вашей сети.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rawline finds the strategy that works in your network by itself."
+          }
+        }
+      }
+    },
+    "Telegram через WebSocket": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram over WebSocket"
+          }
+        }
+      }
+    },
+    "Видео YouTube": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube video"
+          }
+        }
+      }
+    },
+    "Во встроенном режиме не сработает: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will not work in the built-in mode: %@"
+          }
+        }
+      }
+    },
+    "Все готовые стратегии сразу": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All ready strategies at once"
+          }
+        }
+      }
+    },
+    "Вставить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "Вставить, скопировать или написать с подсказками": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste, copy or write it with suggestions"
+          }
+        }
+      }
+    },
+    "Встроенный режим: iOS не даёт приложениям менять чужие пакеты. Приёмы применяются к соединениям самого Rawline, часть из них – приблизительно.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in mode: iOS does not let apps change other apps' packets. The tricks are applied to Rawline's own connections, some of them approximately."
+          }
+        }
+      }
+    },
+    "Готовлю стратегии…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the strategies…"
+          }
+        }
+      }
+    },
+    "Готовые стратегии: Flowseal %@, из комплекта Rawline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready strategies: Flowseal %@, shipped with Rawline."
+          }
+        }
+      }
+    },
+    "Готовые стратегии: Flowseal %@, обновлены %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready strategies: Flowseal %1$@, updated %2$@."
+          }
+        }
+      }
+    },
+    "Для всех сайтов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All sites"
+          }
+        }
+      }
+    },
+    "Для каких сайтов и игр": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which sites and games"
+          }
+        }
+      }
+    },
+    "Для каких соединений": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For which connections"
+          }
+        }
+      }
+    },
+    "Для опытных": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For experienced users"
+          }
+        }
+      }
+    },
+    "Добавить обход": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a bypass"
+          }
+        }
+      }
+    },
+    "Добавить обход DPI": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a DPI bypass"
+          }
+        }
+      }
+    },
+    "Добавить приём": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add trick"
+          }
+        }
+      }
+    },
+    "Добавить сайты": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add sites"
+          }
+        }
+      }
+    },
+    "Добавить часть": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add part"
+          }
+        }
+      }
+    },
+    "Добавлено обходов DPI: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DPI bypasses added: %lld"
+          }
+        }
+      }
+    },
+    "Добавьте сайт, если он перестал открываться": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a site if it stopped opening"
+          }
+        }
+      }
+    },
+    "Должны открываться": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Must open"
+          }
+        }
+      }
+    },
+    "Другой сайт…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another site…"
+          }
+        }
+      }
+    },
+    "Если Telegram не отвечает, идти через Cloudflare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go through Cloudflare when Telegram does not answer"
+          }
+        }
+      }
+    },
+    "Ещё сайт, например example.com": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One more site, for example example.com"
+          }
+        }
+      }
+    },
+    "Загружает свежие стратегии и списки сайтов Flowseal.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads the latest Flowseal strategies and site lists."
+          }
+        }
+      }
+    },
+    "Закрепить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin"
+          }
+        }
+      }
+    },
+    "Запустить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "Здесь выбирается, к каким соединениям относятся приёмы этой части. Пустое поле – без ограничения.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here you choose which connections the tricks of this part apply to. An empty field means no limit."
+          }
+        }
+      }
+    },
+    "И для известных заблокированных адресов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Known blocked addresses too"
+          }
+        }
+      }
+    },
+    "Из файла": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From a file"
+          }
+        }
+      }
+    },
+    "Имя в ложных пакетах": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name in fake packets"
+          }
+        }
+      }
+    },
+    "Имя в ложных пакетах увидит фильтр вместо настоящего. Должно быть именем сайта, который у вас открывается.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The filter sees the name in fake packets instead of the real one. It must be the name of a site that opens for you."
+          }
+        }
+      }
+    },
+    "Как у стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As the strategy's"
+          }
+        }
+      }
+    },
+    "Копировать": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "Копировать стратегию": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the strategy"
+          }
+        }
+      }
+    },
+    "Лучше всех «%@», но не открываются: %@. Добавить её?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” is the best, but these do not open: %2$@. Add it?"
+          }
+        }
+      }
+    },
+    "Мои обходы": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "My bypasses"
+          }
+        }
+      }
+    },
+    "Настроить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up"
+          }
+        }
+      }
+    },
+    "Не получилось, остаются прежние: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It did not work, the previous ones stay: %@"
+          }
+        }
+      }
+    },
+    "Не трогать сайты": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave these sites alone"
+          }
+        }
+      }
+    },
+    "Не удалось прочитать файл.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file could not be read."
+          }
+        }
+      }
+    },
+    "Ни одна стратегия не открыла эти сайты. Обновите стратегии, попробуйте ByeDPI или подключитесь к серверу.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No strategy opened these sites. Update the strategies, try ByeDPI or connect to a server."
+          }
+        }
+      }
+    },
+    "Ни одна стратегия не открыла эти сайты. Попробуйте zapret2 или подключитесь к серверу.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No strategy opened these sites. Try zapret2 or connect to a server."
+          }
+        }
+      }
+    },
+    "Обновить стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update strategies"
+          }
+        }
+      }
+    },
+    "Обновляю…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating…"
+          }
+        }
+      }
+    },
+    "Обход DPI": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DPI bypass"
+          }
+        }
+      }
+    },
+    "Обход DPI добавлен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DPI bypass added"
+          }
+        }
+      }
+    },
+    "Обычный": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordinary"
+          }
+        }
+      }
+    },
+    "Открепить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin"
+          }
+        }
+      }
+    },
+    "Открывает заблокированные сайты без сервера: адрес у вас остаётся свой. Это обычные профили: к ним можно подключиться, поставить первыми в цепочку перед сервером или выбрать в правиле маршрутизации для нужных сайтов.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens blocked sites without a server: your address stays your own. These are ordinary profiles: connect to one, put it first in a chain before a server, or choose it in a routing rule for the sites you need."
+          }
+        }
+      }
+    },
+    "Открывает сайт с этими настройками, ничего не сохраняя.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens a site with these settings without saving anything."
+          }
+        }
+      }
+    },
+    "Открыть редактор": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the editor"
+          }
+        }
+      }
+    },
+    "Отметьте хотя бы один сайт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tick at least one site."
+          }
+        }
+      }
+    },
+    "Очистить результат теста": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the test result"
+          }
+        }
+      }
+    },
+    "Подбираю стратегию: %lld из %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choosing a strategy: %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Поделиться": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        }
+      }
+    },
+    "Подобрать автоматически (рекомендуется)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose automatically (recommended)"
+          }
+        }
+      }
+    },
+    "Подобрать и добавить": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose and add"
+          }
+        }
+      }
+    },
+    "Подойдёт строка ByeDPI, параметры zapret2 или весь текст файла .bat.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A ByeDPI line, zapret2 options or the whole text of a .bat file will do."
+          }
+        }
+      }
+    },
+    "Подсказки": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suggestions"
+          }
+        }
+      }
+    },
+    "Применять и к играм (порты 1024–65535)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apply to games too (ports 1024–65535)"
+          }
+        }
+      }
+    },
+    "Проверить Telegram": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Telegram"
+          }
+        }
+      }
+    },
+    "Проверить сайт": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check a site"
+          }
+        }
+      }
+    },
+    "Проверить сайты": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check sites"
+          }
+        }
+      }
+    },
+    "Проверка": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check"
+          }
+        }
+      }
+    },
+    "Простой способ: меняет только соединения самого Rawline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The simple way: changes only Rawline's own connections."
+          }
+        }
+      }
+    },
+    "Простой: только сайты.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple: sites only."
+          }
+        }
+      }
+    },
+    "Пусто – готовый список": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty – the ready list"
+          }
+        }
+      }
+    },
+    "Работает": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works for"
+          }
+        }
+      }
+    },
+    "Режим": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "Самый сильный способ: сайты, видео, голос и игры. На iPhone работает встроенный режим: приёмы применяются к соединениям самого Rawline, часть из них – приблизительно.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The strongest way: sites, video, voice and games. On iPhone the built-in mode works: the tricks are applied to Rawline's own connections, some of them approximately."
+          }
+        }
+      }
+    },
+    "Самый сильный: сайты, видео, голос Discord и игры.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The strongest: sites, video, Discord voice and games."
+          }
+        }
+      }
+    },
+    "Свои домены Cloudflare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Own Cloudflare domains"
+          }
+        }
+      }
+    },
+    "Своя стратегия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Own strategy"
+          }
+        }
+      }
+    },
+    "Собрать свою или вставить текст": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build your own or paste text"
+          }
+        }
+      }
+    },
+    "Список стратегий ещё не загрузился. Попробуйте ещё раз.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list of strategies has not loaded yet. Try again."
+          }
+        }
+      }
+    },
+    "Способ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Method"
+          }
+        }
+      }
+    },
+    "Ссылка скопирована": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link copied"
+          }
+        }
+      }
+    },
+    "Стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strategies"
+          }
+        }
+      }
+    },
+    "Стратегия": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strategy"
+          }
+        }
+      }
+    },
+    "Стратегия пока пустая. Нажмите «Добавить часть» и выберите, что нужно открыть: сайты, YouTube, голос Discord или игры. Каждая часть сразу готова к работе.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The strategy is empty so far. Tap “Add part” and choose what should open: sites, YouTube, Discord voice or games. Every part works right away."
+          }
+        }
+      }
+    },
+    "Стратегия скопирована": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strategy copied"
+          }
+        }
+      }
+    },
+    "Текст стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strategy text"
+          }
+        }
+      }
+    },
+    "Только для Telegram: его соединения уходят как обычный сайт. Звонки идут напрямую.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only for Telegram: its connections look like an ordinary site. Calls go directly."
+          }
+        }
+      }
+    },
+    "Только для Telegram: сообщения, фото и видео, но не звонки.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only for Telegram: messages, photos and videos, but not calls."
+          }
+        }
+      }
+    },
+    "Только из списков стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only those in the strategy's lists"
+          }
+        }
+      }
+    },
+    "У этого приёма нет настроек.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This trick has no settings."
+          }
+        }
+      }
+    },
+    "Удалить обход?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the bypass?"
+          }
+        }
+      }
+    },
+    "Удалить этот обход? Цепочки и правила, где он используется, перестанут работать.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this bypass? Chains and rules that use it will stop working."
+          }
+        }
+      }
+    },
+    "Части стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parts of the strategy"
+          }
+        }
+      }
+    },
+    "Часть отвечает за один вид соединений: сайты, YouTube, голос Discord, игры.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A part takes care of one kind of connections: sites, YouTube, Discord voice, games."
+          }
+        }
+      }
+    },
+    "Часть стратегии": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of the strategy"
+          }
+        }
+      }
+    },
+    "Через WebSocket: другой порядок": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over WebSocket: another order"
+          }
+        }
+      }
+    },
+    "Через WebSocket: другой порядок, 2": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over WebSocket: another order, 2"
+          }
+        }
+      }
+    },
+    "Через WebSocket: ложный пакет": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over WebSocket: fake packet"
+          }
+        }
+      }
+    },
+    "Это не сайт.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is not a site."
+          }
+        }
+      }
+    },
+    "например, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "for example, %@"
+          }
+        }
+      }
+    },
+    "например, example.com": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "for example, example.com"
+          }
+        }
+      }
+    },
+    "не открываются: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "do not open: %@"
+          }
+        }
+      }
+    },
+    "недоступен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unavailable"
+          }
+        }
+      }
+    },
+    "открываются: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "open: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

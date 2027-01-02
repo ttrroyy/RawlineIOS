@@ -233,6 +233,11 @@ final class ProfileStore: ObservableObject {
             await RouteImports.shared.open(trimmed)
             return
         }
+        // The options of zapret2 or ByeDPI, or a whole .bat with them.
+        if DpiClient.looksLikeStrategy(trimmed) {
+            do { addServers("[" + (try await DpiClient.profile(strategy: trimmed)) + "]") } catch { message = error.localizedDescription }
+            return
+        }
         // happ://, incy:// and ssconnect.app links, encrypted ones included (rlios subscription.go).
         var providerError: NSError?
         let provider = RliosOpenProviderLink(trimmed, &providerError)
@@ -371,6 +376,13 @@ final class ProfileStore: ObservableObject {
             saveSettings()
         }
         return id
+    }
+
+    /// Saves new DPI bypasses into the group ("" is the server list).
+    func keepBypasses(_ profiles: [String], group: String) throws {
+        let place = db.subscriptions.contains { $0.id.uuidString == group } ? group : nil
+        for json in profiles { try saveEdited(profileJSON: json, replacing: nil, group: place, local: true) }
+        message = profiles.count == 1 ? String(localized: "Обход DPI добавлен") : String(localized: "Добавлено обходов DPI: \(profiles.count)")
     }
 
     func addSubscription(url: String, name: String? = nil, hidden: Bool = false) async {

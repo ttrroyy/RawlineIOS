@@ -281,6 +281,8 @@ enum LogTail {
 struct EditorTarget: Identifiable {
     let id = UUID()
     let profile: StoredProfile?
+    /// What a new one starts from, as the editor's JSON.
+    var start: String?
 }
 
 /// RawlineMobile's profile screen (ProfileSettingsActivity): «Имя профиля», then the type's own
@@ -291,9 +293,9 @@ struct ProfileEditorView: View {
     let original: StoredProfile?
     @StateObject private var read: ProfileFormStart
 
-    init(original: StoredProfile?) {
+    init(original: StoredProfile?, start: String? = nil) {
         self.original = original
-        _read = StateObject(wrappedValue: ProfileFormStart(original))
+        _read = StateObject(wrappedValue: ProfileFormStart(original, start))
     }
 
     var body: some View { ProfileEditorForm(original: original, read: read) }
@@ -308,8 +310,12 @@ final class ProfileFormStart: ObservableObject {
     private(set) var stallCheck = false
     private(set) var error: String?
 
-    init(_ original: StoredProfile?) {
+    init(_ original: StoredProfile?, _ start: String? = nil) {
         name = original?.name ?? ""
+        if original == nil, let start {
+            text = ProfileFormFields.pretty(start)
+            return
+        }
         if let original, original.type == "urltest" {
             stallCheck = original.stallCheck
             return
@@ -357,7 +363,7 @@ private struct ProfileEditorForm: View {
 
     private var hasForm: Bool {
         guard let object = ProfileFormFields.object(text) else { return false }
-        return NativeForms.kind(of: object, native: native) != nil || ProtocolForms.screen(for: object) != nil
+        return isBypass || NativeForms.kind(of: object, native: native) != nil || ProtocolForms.screen(for: object) != nil
     }
 
     var body: some View {
@@ -378,6 +384,8 @@ private struct ProfileEditorForm: View {
                 }.mobileRow()
                 if isAutoSelect {
                     StallCheckSection(on: $stallCheck)
+                } else if isBypass {
+                    DpiFormFields(text: $text, fresh: original == nil)
                 } else if let object = ProfileFormFields.object(text), NativeForms.kind(of: object, native: native) != nil {
                     NativeTransportFields(text: $text, native: native)
                 } else {
@@ -437,6 +445,8 @@ private struct ProfileEditorForm: View {
             .interactiveDismissDisabled(dirty)
         }
     }
+
+    private var isBypass: Bool { ProfileFormFields.object(text)?["type"] as? String == "dpi" }
 
     /// Its servers are not edited here, only its name and the check.
     private var isAutoSelect: Bool { original?.type == "urltest" }

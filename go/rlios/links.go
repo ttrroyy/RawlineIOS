@@ -1276,13 +1276,15 @@ var proxyTypes = map[string]bool{
 	"hysteria2": true, "tuic": true, "socks": true, "http": true, "wireguard": true, "anytls": true,
 	"shadowtls": true, "naive": true, "ssh": true, "mieru": true, "snell": true, "juicity": true,
 	"openvpn-client": true, "openconnect": true, "masque": true, "masque-client": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
-	"phobos": true, "l2tp": true, "ikev2": true, "sudoku": true,
+	"phobos": true, "l2tp": true, "ikev2": true, "sudoku": true, "dpi": true,
 }
 
 // coreSpelling brings values that Rawline takes more freely to the form of the core: version 5 of Snell, whose servers
 // serve version 4 clients, and the certificate fingerprints of OpenVPN with colons.
 func coreSpelling(obj map[string]any) error {
 	switch str(obj["type"]) {
+	case "dpi":
+		return bypassSpelling(obj)
 	case "snell":
 		if version, _ := obj["version"].(float64); version == 5 {
 			obj["version"] = 4

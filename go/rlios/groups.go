@@ -53,6 +53,9 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 	case "urltest":
 		return s.addURLTest(p, tag, detour)
 	}
+	if isBypass(p) && detour != "" {
+		return bypassHopError(p)
+	}
 	if p.Carrier != nil && p.Supported {
 		if detour != "" {
 			return hopError(firstNonEmpty(p.Name, p.Type) + ": a native transport dials on its own and cannot follow another hop")
@@ -252,6 +255,8 @@ func (s *proxySet) addChain(p Profile, tag, detour string) error {
 		hop := tag + "-hop" + strconv.Itoa(i)
 		if i == len(members)-1 {
 			hop = tag
+		} else {
+			m = beforeServer(m)
 		}
 		if err := s.add(m, hop, prev); err != nil {
 			return err
@@ -274,6 +279,12 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		}
 		if s.withoutWarp != "" && warpKeys(m)[s.withoutWarp] {
 			continue // addMain: the WARP around this group; the others keep their numbers
+		}
+		if isBypass(m) {
+			if left == nil {
+				left = errBypassInSelector
+			}
+			continue
 		}
 		keys := warpKeys(m)
 		if s.taken != nil && slices.ContainsFunc(slices.Collect(maps.Keys(keys)), func(key string) bool { return s.taken[key] }) {
@@ -413,6 +424,9 @@ func NewGroup(kind, name string, members []Profile) (Profile, error) {
 	for _, m := range members {
 		if len(m.Members) > 0 && !(kind == "chain" && m.Type == "urltest") {
 			return Profile{}, errors.New("groups cannot be nested")
+		}
+		if kind == "urltest" && isBypass(m) {
+			return Profile{}, errBypassInSelector
 		}
 	}
 	p := Profile{Name: name, Type: kind, Members: members, Supported: true}

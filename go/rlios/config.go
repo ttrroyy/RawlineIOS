@@ -322,6 +322,7 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	} else if throughXray {
 		remoteDNS = xrayDNSServer(remoteDNS)
 	}
+	set.resolveBypassRemotely(profile, remoteDNS)
 	directDNS, err := dnsServer(tagDNSDirect, settings.DirectDNS, "")
 	if err != nil {
 		return RunConfig{}, err
@@ -755,6 +756,14 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	}
 	if len(skipped) == len(profiles) {
 		return RunConfig{}, skipped, errors.New("nothing to test")
+	}
+	if folder := bypassFolder(); folder != "" {
+		// The app has no working directory of the core: its tests find the downloaded strategies by their path.
+		for _, item := range set.outbounds {
+			if out, _ := item.(map[string]any); out["type"] == "dpi" {
+				out["folder"] = folder
+			}
+		}
 	}
 	strategy := "prefer_ipv4"
 	if !settings.IPv6 {
