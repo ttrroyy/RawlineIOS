@@ -29,6 +29,8 @@ type liveServer struct {
 	Hops    []json.RawMessage `json:"hops"`
 	TCP     bool              `json:"tcp"`
 	Slow    bool              `json:"slow"`
+	// A DPI bypass: it has no server.
+	Direct bool `json:"direct"`
 }
 
 func liveServers() []liveServer {
@@ -189,7 +191,7 @@ func liveOne(s liveServer) error {
 	}
 	_, exit, _ := strings.Cut(string(page), "\nip=")
 	exit, _, _ = strings.Cut(exit, "\n")
-	if exit == "" || !strings.Contains(string(must(json.Marshal(liveServers()))), exit) {
+	if exit == "" || !s.Direct && !strings.Contains(string(must(json.Marshal(liveServers()))), exit) {
 		return errors.New("the page came past the server")
 	}
 	came, size := time.Since(began), 5_000_000
