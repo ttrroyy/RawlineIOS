@@ -61,7 +61,9 @@ func relaySamples(dir string, port int) []sample {
 			"-config-dir", folder(), "-max-client-mbps", "0", "-dns", "1.1.1.1")
 	}
 	wdttplus := func(workers int) sample {
-		return sample{name: fmt.Sprintf("wdtt plus %d", workers), relay: true, turns: "wdtt", account: "vk", serve: wdttServer,
+		// The workers come four a second: 18 of them are not all there within the usual stage, and its download may not have begun.
+		seconds := map[int]int{18: 10}[workers]
+		return sample{name: fmt.Sprintf("wdtt plus %d", workers), relay: true, seconds: seconds, turns: "wdtt", account: "vk", serve: wdttServer,
 			link: fmt.Sprintf("wdtt://connect?v=1&host=%s&dtls=%d&wg=%d&local=9000&password=pw&workers=%d", outside, port, port-2000, workers)}
 	}
 	qwdtt := func(workers int) sample {
