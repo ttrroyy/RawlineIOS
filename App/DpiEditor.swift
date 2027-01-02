@@ -18,6 +18,7 @@ struct DpiFormFields: View {
     @State private var blocks: [[String: Any]] = []
     @State private var problem = ""
     @State private var warnings: [String] = []
+    @State private var rough: [String] = []
     /// The strategy behind the rows.
     @State private var shown = ""
     @State private var request = 0
@@ -174,6 +175,9 @@ struct DpiFormFields: View {
             if !warnings.isEmpty {
                 Text("Во встроенном режиме не сработает: \(warnings.joined(separator: "; "))").font(.footnote).foregroundStyle(.secondary)
             }
+            if !rough.isEmpty {
+                Text("Во встроенном режиме сработает приблизительно, без параметров в скобках: \(rough.joined(separator: "; "))").font(.footnote).foregroundStyle(.secondary)
+            }
             ForEach(lines) { line in row(line) }
             Button { sheet = .parts } label: { Label("Добавить часть", systemImage: "plus") }.disabled(guide.isEmpty)
             Button { sheet = .text } label: {
@@ -312,7 +316,7 @@ struct DpiFormFields: View {
 
     private func choose(engine next: String) {
         text = ProfileFormFields.pretty(DpiClient.template(next))
-        (shown, blocks, problem, warnings, checkText) = ("", [], "", [], "")
+        (shown, blocks, problem, warnings, rough, checkText) = ("", [], "", [], [], "")
         if next != DpiClient.telegram { firstPreset() }
         loadGuide()
         describe(chosen: true)
@@ -347,7 +351,7 @@ struct DpiFormFields: View {
         request += 1
         let number = request
         if telegram || value("preset").isEmpty && value("strategy").isEmpty {
-            (blocks, problem, warnings) = ([], "", [])
+            (blocks, problem, warnings, rough) = ([], "", [], [])
             return
         }
         let asked = fields
@@ -360,6 +364,7 @@ struct DpiFormFields: View {
     private func show(_ answer: [String: Any], keep: Bool) {
         problem = DpiClient.text(answer["error"])
         warnings = answer["warnings"] as? [String] ?? []
+        rough = answer["rough"] as? [String] ?? []
         guard problem.isEmpty else { return }
         shown = DpiClient.text(answer["strategy"])
         blocks = DpiClient.list(answer["blocks"])

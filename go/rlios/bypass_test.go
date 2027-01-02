@@ -104,8 +104,8 @@ func TestBypassPlaces(t *testing.T) {
 
 func TestBypassMistakes(t *testing.T) {
 	for text, want := range map[string]string{
-		`{"type":"dpi","engine":"other"}`:                                          "неизвестный способ",
-		`{"type":"dpi","engine":"byedpi"}`:                                         "стратегию",
+		`{"type":"dpi","engine":"other"}`:                                           "неизвестный способ",
+		`{"type":"dpi","engine":"byedpi"}`:                                          "стратегию",
 		`{"type":"dpi","engine":"byedpi","strategy":"-s1","fake_sni":"not a site"}`: "не имя сайта",
 	} {
 		if _, err := ParseText(text); err == nil || !strings.Contains(err.Error(), want) {

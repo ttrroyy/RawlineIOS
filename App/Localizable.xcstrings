@@ -5660,6 +5660,16 @@
           }
         }
       }
+    },
+    "Во встроенном режиме сработает приблизительно, без параметров в скобках: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works approximately in the built-in mode, without the parameters in brackets: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
