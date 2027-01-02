@@ -538,11 +538,8 @@ func (r *RunConfig) assignBackPorts(next func() (int, error)) error {
 	outs, _ := r.Xray["outbounds"].([]any)
 	for _, item := range outs {
 		out, _ := item.(map[string]any)
-		settings, _ := out["settings"].(map[string]any)
-		if list, _ := settings["servers"].([]any); out["protocol"] == "socks" && len(list) == 1 {
-			if server, _ := list[0].(map[string]any); server["address"] == "127.0.0.1" {
-				servers[str(out["tag"])] = server
-			}
+		if settings, _ := out["settings"].(map[string]any); out["protocol"] == "socks" && settings["address"] == "127.0.0.1" {
+			servers[str(out["tag"])] = settings
 		}
 	}
 	ins, _ := r.Core["inbounds"].([]any)

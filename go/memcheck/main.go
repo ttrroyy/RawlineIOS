@@ -655,6 +655,9 @@ func client(s sample, originAddr string, mixedPort int) error {
 	delete(run.Core, "dns")
 	delete(run.Core, "services")
 	delete(run.Core, "experimental")
+	for _, item := range run.Core["outbounds"].([]any) {
+		delete(item.(map[string]any), "domain_resolver") // a bypass asks the DNS just taken out
+	}
 	for _, spec := range run.Carriers {
 		if err := startCarrier(spec); err != nil {
 			return err

@@ -55,9 +55,9 @@ func TestChainAndURLTest(t *testing.T) {
 		t.Fatalf("the way back: %v %v", in, rule)
 	}
 	outs := run.Xray["outbounds"].([]any)
-	server := outs[0].(map[string]any)["settings"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+	server := outs[0].(map[string]any)["settings"].(map[string]any)
 	stream := outs[1].(map[string]any)["streamSettings"].(map[string]any)
-	if server["port"] != port || stream["sockopt"].(map[string]any)["dialerProxy"] != in["tag"] {
+	if server["port"] != port || server["servers"] != nil || server["user"] == nil || stream["sockopt"].(map[string]any)["dialerProxy"] != in["tag"] {
 		t.Fatalf("Xray's side: %v %v", server, stream)
 	}
 	probe, skipped, err := BuildProbeConfig([]Profile{back, a}, DefaultSettings())

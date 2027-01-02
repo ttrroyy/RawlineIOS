@@ -194,8 +194,7 @@ func routedPeers(raw any) any {
 func (s *proxySet) backToCore(tag, hop string) string {
 	auth := randomAuth()
 	s.xrayOut = append(s.xrayOut, map[string]any{"tag": tag, "protocol": "socks",
-		"settings": map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": 0,
-			"users": []any{map[string]any{"user": auth, "pass": auth}}}}}})
+		"settings": map[string]any{"address": "127.0.0.1", "port": 0, "user": auth, "pass": auth}}) // Xray reads no "servers" anymore
 	s.backIn = append(s.backIn, map[string]any{"type": "socks", "tag": tag, "listen": "127.0.0.1", "listen_port": 0,
 		"users": []any{map[string]any{"username": auth, "password": auth}}})
 	s.backRules = append(s.backRules, map[string]any{"inbound": []string{tag}, "outbound": hop})

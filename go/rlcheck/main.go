@@ -100,6 +100,19 @@ func storedSamples() map[string]string {
 	}
 }
 
+// xrayAfter is a chain of the first hop and a server only Xray can reach, which goes back into the core for that hop.
+func xrayAfter(first string) (rlios.Profile, error) {
+	hop, err := rlios.ParseText(first)
+	if err != nil {
+		return rlios.Profile{}, err
+	}
+	last, err := rlios.ParseLink("vless://b831381d-6324-4d53-ad4f-8cda48b30811@x.example.com:443?type=xhttp&path=%2Fx&security=tls&sni=x.example.com#x")
+	if err != nil {
+		return last, err
+	}
+	return rlios.NewGroup("chain", "", []rlios.Profile{hop[0], last})
+}
+
 // check builds a tunnel config for p and runs both core checkers on it.
 func check(p rlios.Profile) error {
 	if err := checkWith(p, rlios.DefaultSettings()); err != nil {
@@ -353,6 +366,8 @@ func main() {
 		},
 		"vless": func() (rlios.Profile, error) { return parsed[0], nil },
 		"xray":  func() (rlios.Profile, error) { return parsed[2], nil },
+		"xray after a server":     func() (rlios.Profile, error) { return xrayAfter("hysteria2://p@hy.example.com:443?sni=a.example.com") },
+		"xray after a DPI bypass": func() (rlios.Profile, error) { return xrayAfter(`{"type":"dpi","tag":"z","engine":"byedpi","strategy":"-s1+s"}`) },
 		// The resolvers as the form writes them.
 		"xdns": func() (rlios.Profile, error) {
 			list, err := rlios.ParseText(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.9","port":53,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"mkcp","security":"none","finalmask":{"udp":[{"type":"xdns","settings":{"domains":["t.example.com"],"resolvers":["t.example.com+udp://9.9.9.9:53"]}}]}}}`)
