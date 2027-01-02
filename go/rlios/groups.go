@@ -14,7 +14,9 @@ import (
 type proxySet struct {
 	outbounds, endpoints       []any
 	xrayIn, xrayOut, xrayRules []any
-	carriers                   []CarrierSpec
+	// backIn and backRules lead an Xray server into the sing-box hop before it (backToCore).
+	backIn, backRules []any
+	carriers          []CarrierSpec
 	// warps are the tags the WARPs in the set answer under, by identity (warp_wrap.go).
 	warps map[string]string
 	// withoutWarp is the identity an auto selector leaves out: the WARP it runs behind.
@@ -82,7 +84,7 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		if detour != "" {
 			// After another Xray hop it dials through that one inside Xray.
 			if !s.inXray(detour) {
-				return hopError(firstNonEmpty(p.Name, p.Type) + ": an Xray profile can only follow another Xray server in a chain, or be its first hop")
+				detour = s.backToCore(tag+"-back", detour)
 			}
 			out["streamSettings"] = dialThrough(out["streamSettings"], detour)
 		}
@@ -185,6 +187,19 @@ func routedPeers(raw any) any {
 		}
 	}
 	return peers
+}
+
+// backToCore lets Xray dial through a sing-box outbound: a SOCKS outbound of Xray, whose tag is the result, leads to an
+// inbound of the core that knows nothing but that outbound.
+func (s *proxySet) backToCore(tag, hop string) string {
+	auth := randomAuth()
+	s.xrayOut = append(s.xrayOut, map[string]any{"tag": tag, "protocol": "socks",
+		"settings": map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": 0,
+			"users": []any{map[string]any{"user": auth, "pass": auth}}}}}})
+	s.backIn = append(s.backIn, map[string]any{"type": "socks", "tag": tag, "listen": "127.0.0.1", "listen_port": 0,
+		"users": []any{map[string]any{"username": auth, "password": auth}}})
+	s.backRules = append(s.backRules, map[string]any{"inbound": []string{tag}, "outbound": hop})
+	return tag
 }
 
 func (s *proxySet) inXray(tag string) bool {
@@ -313,6 +328,7 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 			// What a chain among the members had put in before the hop that does not fit.
 			s.outbounds, s.endpoints, s.carriers = was.outbounds, was.endpoints, was.carriers
 			s.xrayIn, s.xrayOut, s.xrayRules = was.xrayIn, was.xrayOut, was.xrayRules
+			s.backIn, s.backRules = was.backIn, was.backRules
 			if left == nil {
 				left = err
 			}

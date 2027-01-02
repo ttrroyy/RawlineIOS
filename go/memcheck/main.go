@@ -881,7 +881,9 @@ func main() {
 			live()
 			return
 		}
-		if err := liveOne(liveServers()[must(strconv.Atoi(os.Args[2]))]); err != nil {
+		s := liveServers()[must(strconv.Atoi(os.Args[2]))]
+		s.way = os.Args[3]
+		if err := liveOne(s); err != nil {
 			fmt.Println(err)
 			fmt.Println(transportSaid)
 			os.Exit(1)

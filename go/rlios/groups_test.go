@@ -34,8 +34,35 @@ func TestChainAndURLTest(t *testing.T) {
 		t.Fatalf("ports %v %v", err, byTag["proxy-hop0"])
 	}
 
-	if _, err := NewGroup("chain", "", []Profile{b, a}); err == nil {
-		t.Fatal("Xray as a later hop accepted")
+	// An Xray server after a sing-box one goes back into the core, past every rule of the user's.
+	back, err := NewGroup("chain", "", []Profile{b, a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := DefaultSettings()
+	settings.DirectDomains = []string{"example.com"}
+	if run, err = BuildConfig(back, settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.AssignBridgePorts(func() (int, error) { port++; return port, nil }); err != nil {
+		t.Fatal(err)
+	}
+	ins := run.Core["inbounds"].([]any)
+	in := ins[len(ins)-1].(map[string]any)
+	rule := run.Core["route"].(map[string]any)["rules"].([]any)[0].(map[string]any)
+	if in["type"] != "socks" || in["listen"] != "127.0.0.1" || in["listen_port"] != port || rule["outbound"] != "proxy-hop0" ||
+		rule["inbound"].([]string)[0] != in["tag"] {
+		t.Fatalf("the way back: %v %v", in, rule)
+	}
+	outs := run.Xray["outbounds"].([]any)
+	server := outs[0].(map[string]any)["settings"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+	stream := outs[1].(map[string]any)["streamSettings"].(map[string]any)
+	if server["port"] != port || stream["sockopt"].(map[string]any)["dialerProxy"] != in["tag"] {
+		t.Fatalf("Xray's side: %v %v", server, stream)
+	}
+	probe, skipped, err := BuildProbeConfig([]Profile{back, a}, DefaultSettings())
+	if err != nil || len(skipped) != 0 || len(probe.Core["inbounds"].([]any)) != 1 || len(probe.Core["route"].(map[string]any)["rules"].([]any)) != 1 {
+		t.Fatalf("a test of it: %v %v %v", err, skipped, probe.Core)
 	}
 
 	auto, err := NewGroup("urltest", "Best", []Profile{a, b, c})
@@ -46,7 +73,7 @@ func TestChainAndURLTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outs := run.Core["outbounds"].([]any)
+	outs = run.Core["outbounds"].([]any)
 	group := outs[3].(map[string]any)
 	if group["type"] != "urltest" || group["tag"] != "proxy" || len(group["outbounds"].([]string)) != 3 {
 		t.Fatalf("urltest %v", group)

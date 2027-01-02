@@ -526,6 +526,38 @@ func (r *RunConfig) AssignBridgePorts(next func() (int, error)) error {
 	if found != len(byAuth) {
 		return errors.New("xray bridge not found in config")
 	}
+	return r.assignBackPorts(next)
+}
+
+// assignBackPorts does the same for the way from Xray into the core (backToCore).
+func (r *RunConfig) assignBackPorts(next func() (int, error)) error {
+	if r.Xray == nil {
+		return nil
+	}
+	servers := map[string]map[string]any{}
+	outs, _ := r.Xray["outbounds"].([]any)
+	for _, item := range outs {
+		out, _ := item.(map[string]any)
+		settings, _ := out["settings"].(map[string]any)
+		if list, _ := settings["servers"].([]any); out["protocol"] == "socks" && len(list) == 1 {
+			if server, _ := list[0].(map[string]any); server["address"] == "127.0.0.1" {
+				servers[str(out["tag"])] = server
+			}
+		}
+	}
+	ins, _ := r.Core["inbounds"].([]any)
+	for _, item := range ins {
+		in, _ := item.(map[string]any)
+		server := servers[str(in["tag"])]
+		if in["type"] != "socks" || server == nil {
+			continue
+		}
+		port, err := next()
+		if err != nil {
+			return err
+		}
+		in["listen_port"], server["port"] = port, port
+	}
 	return nil
 }
 

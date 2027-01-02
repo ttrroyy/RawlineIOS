@@ -8,13 +8,17 @@ on:
         description: "A part of the names to check; empty for all"
         default: ""
         type: string
+      ways:
+        description: "alone, rule, first, last, selector, by commas; empty for alone"
+        default: ""
+        type: string
 permissions:
   contents: read
 jobs:
   e2e:
     if: github.repository == 'ttrroyy/RawlineIOS'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - name: Read core.properties
@@ -31,6 +35,7 @@ jobs:
         env:
           E2E_PROTOCOLS: ${{ secrets.E2E_PROTOCOLS }}
           ONLY: ${{ inputs.only }}
+          WAYS: ${{ inputs.ways }}
         run: |
           export SERVERS="$RUNNER_TEMP/servers"
           chmod +x "$SERVERS"/*

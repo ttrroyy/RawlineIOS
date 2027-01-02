@@ -31,6 +31,22 @@ type liveServer struct {
 	Slow    bool              `json:"slow"`
 	// A DPI bypass: it has no server.
 	Direct bool `json:"direct"`
+	// How the check uses it (WAYS): "" alone, "rule", "first", "last", "selector".
+	way string
+}
+
+// ways are the uses of every server to check: a rule leads one site to it, it is a hop of a chain with a SOCKS server,
+// or the only member of an auto selector.
+func ways() []string {
+	list := strings.FieldsFunc(os.Getenv("WAYS"), func(r rune) bool { return r == ',' || r == ' ' })
+	if len(list) == 0 {
+		return []string{"alone"}
+	}
+	return list
+}
+
+func (s liveServer) fits(way string) bool {
+	return way == "alone" || s.Hops == nil && s.Name != "socks5" && !(way == "selector" && s.Direct)
 }
 
 func liveServers() []liveServer {
@@ -102,11 +118,24 @@ func live() {
 		_ = json.Unmarshal(must(json.Marshal(s)), &raw)
 		hide(raw)
 	}
-	for i, s := range list {
-		if only := os.Getenv("ONLY"); only != "" && !strings.Contains(s.Name, only) {
-			continue
+	type use struct {
+		index int
+		way   string
+	}
+	var uses []use
+	for _, way := range ways() {
+		for i, s := range list {
+			if only := os.Getenv("ONLY"); (only == "" || strings.Contains(s.Name, only)) && s.fits(way) {
+				uses = append(uses, use{i, way})
+			}
 		}
-		c := exec.Command(self, "live", strconv.Itoa(i))
+	}
+	for _, u := range uses {
+		s := list[u.index]
+		if u.way != "alone" {
+			s.Name = u.way + " " + s.Name
+		}
+		c := exec.Command(self, "live", strconv.Itoa(u.index), u.way)
 		var said bytes.Buffer
 		c.Stdout, c.Stderr = &said, &said
 		timer := time.AfterFunc(100*time.Second, func() { _ = c.Process.Kill() })
@@ -121,17 +150,24 @@ func live() {
 			fmt.Println("PASS", s.Name, lines[len(lines)-1])
 			continue
 		}
+		if u.way != "alone" && strings.HasPrefix(text, notTaken) {
+			fmt.Println("NOT TAKEN", s.Name, strings.TrimPrefix(lines[0], notTaken))
+			continue
+		}
 		failed = append(failed, s.Name)
 		fmt.Println("FAIL", s.Name, err)
 		for _, line := range lines[max(0, len(lines)-12):] {
 			fmt.Println("    |", line[:min(len(line), 300)])
 		}
 	}
-	fmt.Println(len(list)-len(failed), "of", len(list), "pass; failed:", strings.Join(failed, ", "))
+	fmt.Println(len(uses)-len(failed), "of", len(uses), "pass or are refused with a reason; failed:", strings.Join(failed, ", "))
 	if len(failed) > 0 {
 		os.Exit(1)
 	}
 }
+
+// notTaken opens the answer about a combination that the app refuses with a reason.
+const notTaken = "not taken: "
 
 func liveOne(s liveServer) error {
 	profile, err := s.profile()
@@ -140,8 +176,38 @@ func liveOne(s liveServer) error {
 	}
 	settings := rlios.DefaultSettings()
 	settings.LogLevel = "warn"
+	if s.way != "alone" {
+		var other rlios.Profile
+		for _, o := range liveServers() {
+			if o.Name == "socks5" {
+				other = must(o.profile())
+			}
+		}
+		switch s.way {
+		case "first":
+			profile, err = rlios.NewGroup("chain", "t", []rlios.Profile{profile, other})
+		case "last":
+			profile, err = rlios.NewGroup("chain", "t", []rlios.Profile{other, profile})
+		case "selector":
+			profile, err = rlios.NewGroup("urltest", "t", []rlios.Profile{profile})
+		case "rule":
+			settings.RouteServers = map[string]rlios.RouteServer{"t": {Profile: profile}}
+			settings.RouteProfile = &rlios.ProviderRoute{GlobalProxy: true, Rules: []rlios.RouteRule{
+				{Name: "t", Action: "proxy", Server: "t", Domain: []string{"www.cloudflare.com", "speed.cloudflare.com"}},
+				{Name: "u", Action: "proxy", Server: "t", IPCIDR: []string{"162.159.200.1/32"}}}}
+			profile = other
+		default:
+			err = errors.New("unknown way " + s.way)
+		}
+		if err != nil {
+			return errors.New(notTaken + err.Error())
+		}
+	}
 	run, err := rlios.BuildConfig(profile, settings)
 	if err != nil {
+		if s.way != "alone" {
+			return errors.New(notTaken + err.Error())
+		}
 		return err
 	}
 	free := func() (int, error) {
@@ -160,7 +226,13 @@ func liveOne(s liveServer) error {
 		return err
 	}
 	// A loopback inbound in place of the tun; routing and DNS stay the extension's.
-	run.Core["inbounds"] = []any{mixed("tun-in", port)}
+	inbounds := []any{mixed("tun-in", port)}
+	for _, in := range run.Core["inbounds"].([]any) {
+		if in.(map[string]any)["type"] == "socks" { // Xray's way back into the core
+			inbounds = append(inbounds, in)
+		}
+	}
+	run.Core["inbounds"] = inbounds
 	delete(run.Core, "services")
 	delete(run.Core, "experimental")
 	for _, spec := range run.Carriers {

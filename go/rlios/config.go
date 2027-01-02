@@ -549,6 +549,8 @@ func BuildConfig(profile Profile, settings Settings) (RunConfig, error) {
 	if in, first := set.testInbound(settings.APISecret); in != nil {
 		inbounds, rules = append(inbounds, in), append(first, rules...)
 	}
+	// An Xray server's own connections: no rule of the user's may turn them elsewhere.
+	inbounds, rules = append(inbounds, set.backIn...), append(slices.Clone(set.backRules), rules...)
 	config := map[string]any{
 		"log":       map[string]any{"level": settings.LogLevel, "timestamp": true},
 		"dns":       dns,
@@ -753,6 +755,7 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 		set.xrayIn = append(set.xrayIn, one.xrayIn...)
 		set.xrayOut = append(set.xrayOut, one.xrayOut...)
 		set.xrayRules = append(set.xrayRules, one.xrayRules...)
+		set.backIn, set.backRules = append(set.backIn, one.backIn...), append(set.backRules, one.backRules...)
 	}
 	if len(skipped) == len(profiles) {
 		return RunConfig{}, skipped, errors.New("nothing to test")
@@ -779,6 +782,10 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	}
 	if len(set.endpoints) > 0 {
 		core["endpoints"] = set.endpoints
+	}
+	if len(set.backIn) > 0 {
+		core["inbounds"] = set.backIn
+		core["route"].(map[string]any)["rules"] = set.backRules
 	}
 	modernFragments(core)
 	run := RunConfig{Core: core, Carriers: set.carriers}

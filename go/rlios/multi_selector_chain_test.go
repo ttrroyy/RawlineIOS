@@ -63,10 +63,9 @@ func TestChainWithMultipleAutoSelectors(t *testing.T) {
 	if !isWarp(warp) {
 		t.Fatal("the test's WARP is not one")
 	}
-	xray := Profile{Name: "X", Type: "vless", Supported: true, Xray: map[string]any{"protocol": "vless",
-		"settings": map[string]any{"address": "192.0.2.9", "port": 443, "id": "11111111-1111-1111-1111-111111111111"}}}
+	alone := Profile{Name: "X", Type: "qwdtt", Supported: true, Carrier: map[string]any{"link": "x"}}
 	first, _ := NewGroup("urltest", "First", []Profile{socks("A1", "192.0.2.1"), warp})
-	second, _ := NewGroup("urltest", "Second", []Profile{xray, socks("B1", "192.0.2.3"), warp})
+	second, _ := NewGroup("urltest", "Second", []Profile{alone, socks("B1", "192.0.2.3"), warp})
 	mixed, err := NewGroup("chain", "Mixed", []Profile{first, second})
 	if err != nil {
 		t.Fatal(err)
@@ -82,14 +81,14 @@ func TestChainWithMultipleAutoSelectors(t *testing.T) {
 			}
 		}
 	}
-	if len(held.xrayOut) != 0 || held.taken != nil {
-		t.Fatalf("left behind: %d Xray servers, taken %v", len(held.xrayOut), held.taken)
+	if len(held.carriers) != 0 || held.taken != nil {
+		t.Fatalf("left behind: %d transports, taken %v", len(held.carriers), held.taken)
 	}
-	only, err := NewGroup("urltest", "Only", []Profile{xray})
+	only, err := NewGroup("urltest", "Only", []Profile{alone})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewGroup("chain", "Alone", []Profile{first, only}); err == nil || !strings.Contains(err.Error(), "Xray") {
+	if _, err := NewGroup("chain", "Alone", []Profile{first, only}); err == nil || !strings.Contains(err.Error(), "native transport") {
 		t.Fatalf("a selector with no server that fits: %v", err)
 	}
 

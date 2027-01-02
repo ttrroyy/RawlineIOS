@@ -75,6 +75,7 @@ func (s *proxySet) addRouteServers(main Profile, route *ProviderRoute, settings 
 		s.xrayIn = append(s.xrayIn, one.xrayIn...)
 		s.xrayOut = append(s.xrayOut, one.xrayOut...)
 		s.xrayRules = append(s.xrayRules, one.xrayRules...)
+		s.backIn, s.backRules = append(s.backIn, one.backIn...), append(s.backRules, one.backRules...)
 		s.carriers = append(s.carriers, one.carriers...)
 		s.running = one.running
 		s.noteWarps(server.Profile, tag)
