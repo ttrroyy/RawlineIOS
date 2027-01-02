@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "ru",
   "strings": {
+    "Спрашивать при подключении (???)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask on connect (???)"
+          }
+        }
+      }
+    },
+    "Версия сервера": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server version"
+          }
+        }
+      }
+    },
+    "По ссылке не видно, с какой версией работает сервер, а между собой они несовместимы. Выберите версию: она сохранится в профиле и останется после обновления подписки.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link does not say which version the server runs, and the versions do not work with each other. Choose one: it is kept in the profile, also after a subscription update."
+          }
+        }
+      }
+    },
     "Общий ключ IPsec (пусто: обычный L2TP без шифрования)": {
       "localizations": {
         "en": {

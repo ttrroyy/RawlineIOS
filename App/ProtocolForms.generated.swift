@@ -466,6 +466,43 @@ extension ProtocolForms {
                 Field(key: "tls.ech.queryTarget", path: "tls.ech.query_server_name", title: "Имя сервера запроса ECH", kind: .text),
             ]),
         ],
+        "sudoku": [
+            Section(title: "Настройки сервера", fields: [
+                Field(key: "server", path: "server", title: "Сервер", kind: .text),
+                Field(key: "serverPort", path: "server_port", title: "Удаленный порт", kind: .number),
+                Field(key: "private_key", path: "private_key", title: "Закрытый ключ", kind: .secret),
+                Field(key: "server_public_key", path: "server_public_key", title: "Публичный ключ сервера", kind: .text),
+                Field(key: "udp_mode", path: "udp_mode", title: "Режим UDP", kind: .choice, options: [("UDP через QUIC", "on"), ("Всё через TCP", "off"), ("Всё через QUIC", "force")], fallback: "on"),
+                Field(key: "http_mask", path: "http_mask.enabled", title: "HTTP-маскировка", kind: .toggle),
+                Field(key: "http_mask_host", path: "http_mask.host", title: "Хост HTTP-маскировки", kind: .text),
+            ]),
+            Section(title: "Расширенные настройки", fields: [
+                Field(key: "connections", path: "connections", title: "Соединения", kind: .number, fallback: "2"),
+                Field(key: "padding_rate", path: "padding_rate", title: "Доля дополнения (Padding)", kind: .number, fallback: "0"),
+                Field(key: "table_type", path: "table_type", title: "Тип таблицы", kind: .choice, options: [("prefer_ascii", "prefer_ascii"), ("prefer_entropy", "prefer_entropy")], fallback: "prefer_ascii"),
+            ]),
+            Section(title: "Настройки безопасности", fields: [
+                Field(key: "tls.server_name", path: "tls.server_name", title: "SNI (индикация имени сервера)", kind: .text),
+                Field(key: "tls.disable_sni", path: "tls.disable_sni", title: "Отключить SNI", kind: .toggle),
+                Field(key: "tls.alpn", path: "tls.alpn", title: "Согласование протокола уровня приложений", kind: .list),
+                Field(key: "tls.cipher_suites", path: "tls.cipher_suites", title: "Наборы шифров", kind: .list),
+                Field(key: "tls.insecure", path: "tls.insecure", title: "Разрешить небезопасное подключение", kind: .toggle),
+                Field(key: "tls.certificate", path: "tls.certificate", title: "Сертификаты", kind: .list),
+                Field(key: "tls.certificate_sha256", path: "tls.certificate_sha256", title: "SHA256 сертификата", kind: .list),
+                Field(key: "tls.certificate_public_key_sha256", path: "tls.certificate_public_key_sha256", title: "Открытый ключ сертификата SHA256", kind: .list),
+                Field(key: "tls.fragment", path: "tls.fragment", title: "Фрагментация TLS Client Hello", kind: .choice, options: [("Оставить по умолчанию", "0"), ("Вкл.", "1"), ("Выкл.", "2")], fallback: "0"),
+                Field(key: "tls.fragment_fallback_delay", path: "tls.fragment_fallback_delay", title: "Задержка отката фрагментации", kind: .text),
+                Field(key: "tls.record_fragment", path: "tls.record_fragment", title: "Фрагментация записей TLS", kind: .toggle),
+            ]),
+            Section(title: "Настройки защиты TLS", fields: [
+                Field(key: "tls.utls.fingerPrint", path: "tls.utls.fingerprint", title: "Отпечаток uTLS", kind: .choice, options: [("По умолчанию", ""), ("chrome", "chrome"), ("firefox", "firefox"), ("edge", "edge"), ("safari", "safari"), ("360", "360"), ("qq", "qq"), ("ios", "ios"), ("android", "android"), ("random", "random"), ("randomized", "randomized"), ("unsafe", "unsafe")]),
+            ]),
+            Section(title: "Настройки ECH", fields: [
+                Field(key: "tls.ech.enabled", path: "tls.ech.enabled", title: "Включить ECH", kind: .toggle),
+                Field(key: "tls.ech.config", path: "tls.ech.config", title: "Конфигурация ECH", kind: .list),
+                Field(key: "tls.ech.queryTarget", path: "tls.ech.query_server_name", title: "Имя сервера запроса ECH", kind: .text),
+            ]),
+        ],
         "ssh": [
             Section(title: "Настройки сервера", fields: [
                 Field(key: "server", path: "server", title: "Сервер", kind: .text),

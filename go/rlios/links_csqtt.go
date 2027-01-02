@@ -139,9 +139,9 @@ func parseCsqtt(link string) (Profile, error) {
 	case "0.0.0.0", "127.0.0.1", "localhost", "::1":
 		return Profile{}, errors.New("csqtt link points at this device")
 	}
-	version := firstNonEmpty(csqttLinkVersion(q), relayString("csqtt", "csqtt_version", "2.5.0"))
+	version := firstNonEmpty(csqttLinkVersion(q), relayString("csqtt", "csqtt_version", ""))
 	variant, ok := csqttVariants[version]
-	if !ok {
+	if !ok && version != "" { // none: ??? on the profile, asked on the first connection
 		return Profile{}, errors.New("unknown CSQTT version " + version)
 	}
 	var hashes []any

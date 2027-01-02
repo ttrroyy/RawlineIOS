@@ -36,8 +36,14 @@ func storedRelay(obj map[string]any) (p Profile, ok bool, err error) {
 		p, err = qwdttFromStored(obj)
 	case "wdttplus":
 		// An old wdtt:// server names the client that runs it.
-		if obj["legacy"] == true && firstNonEmpty(str(obj["engine"]), relayString("wdttplus", "engine", "qwdtt")) == "qwdtt" {
-			p, err = qwdttFromStored(obj)
+		engine := firstNonEmpty(str(obj["engine"]), relayString("wdttplus", "engine", ""))
+		if obj["legacy"] == true && engine != "wdttplus" {
+			if p, err = qwdttFromStored(obj); err == nil {
+				var plus Profile
+				if plus, err = wdttPlusFromStored(obj); err == nil {
+					p.Carrier[wdttEngine], p.Carrier[wdttPlusForm] = engine, wdttPlusLink(plus)
+				}
+			}
 		} else {
 			p, err = wdttPlusFromStored(obj)
 		}

@@ -79,7 +79,8 @@ func parseText(text string) ([]Profile, error) {
 		if err == nil {
 			return profiles, nil
 		}
-		if unread := (errLinkList{}); errors.As(err, &unread) {
+		// What a link parser would say of a JSON text hides the reason.
+		if unread := (errLinkList{}); errors.As(err, &unread) || json.Valid([]byte(text)) && findMrttSubs(text) == nil {
 			return nil, err
 		}
 	}
@@ -1275,7 +1276,23 @@ var proxyTypes = map[string]bool{
 	"hysteria2": true, "tuic": true, "socks": true, "http": true, "wireguard": true, "anytls": true,
 	"shadowtls": true, "naive": true, "ssh": true, "mieru": true, "snell": true, "juicity": true,
 	"openvpn-client": true, "openconnect": true, "masque": true, "masque-client": true, "dnstt": true, "masterdns": true, "trusttunnel": true,
-	"phobos": true,
+	"phobos": true, "l2tp": true, "ikev2": true, "sudoku": true,
+}
+
+// ipsecError names what an L2TP or IKEv2 server lacks, as Rawline and RawlineMobile do.
+func ipsecError(obj map[string]any) error {
+	user, password, psk := strings.TrimSpace(str(obj["username"])), str(obj["password"]), str(obj["psk"])
+	switch str(obj["type"]) {
+	case "l2tp":
+		if user == "" || password == "" {
+			return errors.New("для L2TP нужны имя пользователя и пароль")
+		}
+	case "ikev2":
+		if psk == "" && (user == "" || password == "") || psk != "" && (str(obj["local_id"]) == "" || user != "" || password != "") {
+			return errors.New("для IKEv2 нужны имя пользователя и пароль или общий ключ с локальным идентификатором")
+		}
+	}
+	return nil
 }
 
 // endpointTypes are the ones the core takes under "endpoints": as an outbound they are an unknown type.
@@ -1470,7 +1487,19 @@ func parseJSON(text string) ([]Profile, error) {
 			profiles = append(profiles, p)
 			continue
 		}
+		if typ == "pptp" {
+			unread = errors.New("PPTP работает только в Rawline для компьютера: iOS не даёт приложениям нужных ему соединений (GRE)")
+			continue
+		}
+		if typ == "tailscale" || typ == "netbird" {
+			unread = errors.New(map[string]string{"tailscale": "Tailscale", "netbird": "NetBird"}[typ] + " работает только в Rawline для компьютера и Android: для iOS он занимает слишком много памяти")
+			continue
+		}
 		if !proxyTypes[typ] {
+			continue
+		}
+		if err := ipsecError(obj); err != nil {
+			unread = err
 			continue
 		}
 		profiles = append(profiles, throughFront(server(obj), singBoxDetour(obj), func(tag string) (frontHop, bool) {

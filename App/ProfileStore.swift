@@ -300,12 +300,32 @@ final class ProfileStore: ObservableObject {
         return error == nil
     }
 
+    /// Writes the answer to ``ServerVersionQuestion`` into the profile; nil when it is gone meanwhile.
+    func chooseVersion(of question: ServerVersionQuestion, _ version: String) throws -> StoredProfile? {
+        guard let i = db.profiles.firstIndex(where: { $0.id == question.profile.id }) else { return nil }
+        let old = db.profiles[i]
+        // An update may have brought the version while the window was open; from the menu the old one is dropped first.
+        let base = question.settings == nil ? RliosForgetServerVersion(old.json) : old.json
+        if RliosUnknownServerVersions(base).isEmpty { return old }
+        var error: NSError?
+        let json = RliosChooseServerVersion(base, version, &error)
+        if let error { throw error }
+        guard var profile = StoredProfile.fromParserOutput("[" + json + "]", group: nil).first else { throw CocoaError(.coderReadCorrupt) }
+        profile.id = old.id
+        profile.group = old.group
+        profile.local = old.local
+        db.profiles[i] = profile
+        persist()
+        return profile
+    }
+
     /// Saves the editor's result: a new profile (`replacing` nil) or an edited one, which keeps its id and its place in
     /// the subscription. The provider's own version comes back with the next update, as in the other Rawline apps; a
     /// server to keep as edited is moved to another group.
     func saveEdited(profileJSON: String, replacing old: StoredProfile?, group: String? = nil, local: Bool? = nil) throws {
         var error: NSError?
-        let config = RliosBuildConfigJSON(profileJSON, settings.json, &error)
+        // A server whose version is not chosen yet can still be edited.
+        let config = RliosBuildConfigJSON(RliosAssumeServerVersion(profileJSON), settings.json, &error)
         if let error { throw error }
         if !RliosCheckRunConfig(config, &error), let error { throw error }
         guard var profile = StoredProfile.fromParserOutput("[" + profileJSON + "]", group: nil).first else {

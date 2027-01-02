@@ -144,7 +144,7 @@ SCREEN_PATHS = {
 ints.update({'jc', 'jmin', 'jmax', 's1', 's2', 's3', 's4'})
 
 SCREENS = ['standard_v2ray', 'xray_vless', 'shadowsocks', 'shadowsocksr', 'socks', 'http', 'hysteria', 'tuic', 'juicity',
-           'anytls', 'shadowtls', 'ssh', 'naive', 'mieru', 'snell', 'wireguard', 'trusttunnel', 'masque', 'dnstt',
+           'anytls', 'shadowtls', 'ssh', 'naive', 'mieru', 'snell', 'sudoku', 'wireguard', 'trusttunnel', 'masque', 'dnstt',
            'masterdns', 'direct', 'openvpn', 'openconnect']
 
 

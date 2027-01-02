@@ -282,6 +282,10 @@ func parseMrtt(link string) (Profile, error) {
 // as in RawlineMobile: qWDTT, which speaks the WDTT servers' WRAP, or WDTT Plus (TARVIS), whose own link is
 // wdtt://connect?v=1.
 func parseWdtt(link string) (Profile, error) {
+	return parseWdttAs(link, relayString("wdttplus", "engine", ""))
+}
+
+func parseWdttAs(link, engine string) (Profile, error) {
 	text := strings.TrimSpace(link)
 	if strings.HasPrefix(strings.ToLower(text), "wdtt://connect?") {
 		return parseTarvis(text)
@@ -334,17 +338,21 @@ func parseWdtt(link string) (Profile, error) {
 	if host == "" || dtls < 1 || dtls > 65535 {
 		return Profile{}, errors.New("bad WDTT server")
 	}
-	if relayString("wdttplus", "engine", "qwdtt") == "wdttplus" {
-		if wg == 0 {
-			wg = dtls + 1
-		}
-		if local == 0 {
-			local = 9000
-		}
-		p, err := parseTarvis("wdtt://connect?" + url.Values{"v": {"1"}, "host": {host}, "dtls": {strconv.Itoa(dtls)}, "wg": {strconv.Itoa(wg)},
-			"local": {strconv.Itoa(local)}, "password": {password}, "hashes": {hashes}, "name": {name}}.Encode())
-		if err == nil && device != "" {
-			p.Carrier["device_id"] = device
+	if wg == 0 {
+		wg = dtls + 1
+	}
+	if local == 0 {
+		local = 9000
+	}
+	plus := "wdtt://connect?" + url.Values{"v": {"1"}, "host": {host}, "dtls": {strconv.Itoa(dtls)}, "wg": {strconv.Itoa(wg)},
+		"local": {strconv.Itoa(local)}, "password": {password}, "hashes": {hashes}, "name": {name}}.Encode()
+	if engine == "wdttplus" {
+		p, err := parseTarvis(plus)
+		if err == nil {
+			p.Carrier[wdttEngine] = engine
+			if device != "" {
+				p.Carrier["device_id"] = device
+			}
 		}
 		return p, err
 	}
@@ -356,6 +364,7 @@ func parseWdtt(link string) (Profile, error) {
 	p, err := parseQwdtt("qwdtt://config?" + q.Encode())
 	if err == nil {
 		p.Name = firstNonEmpty(name, "WDTT "+host)
+		p.Carrier[wdttEngine], p.Carrier[wdttPlusForm] = engine, plus
 	}
 	return p, err
 }

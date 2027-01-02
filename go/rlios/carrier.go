@@ -88,6 +88,8 @@ func (c CarrierSpec) PrivateConfig() map[string]any {
 	out["socks"] = "127.0.0.1:" + strconv.Itoa(c.SOCKSPort)
 	out["socks_user"] = c.User
 	out["socks_pass"] = c.Pass
+	delete(out, wdttEngine)
+	delete(out, wdttPlusForm)
 	if c.Kind == "csqtt" {
 		// The profile's form changes the version alone: it decides which client runs.
 		if variant, ok := csqttVariants[str(out["csqtt_version"])]; ok {

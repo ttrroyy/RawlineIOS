@@ -86,6 +86,12 @@ func ProfileFromEditor(name, editedJSON string) (string, error) {
 		b, err := json.Marshal(p)
 		return string(b), err
 	}
+	if str(probe["type"]) == "direct" {
+		// Only from the editor: in a config or a subscription it is no server.
+		delete(probe, "tag")
+		b, err := json.Marshal(Profile{Name: firstNonEmpty(name, "Direct"), Type: "direct", Outbound: probe, Supported: true})
+		return string(b), err
+	}
 	profiles, err := parseJSON(editedJSON)
 	if err != nil {
 		return "", err

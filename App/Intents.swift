@@ -23,6 +23,9 @@ private func connectSelected(_ vpn: VPNController) async -> IntentDialog {
         return "Нет сервера, к которому можно подключиться"
     }
     await vpn.connect(profile: profile, settings: VPNSettings.load())
+    if vpn.versionQuestion != nil {
+        return "Откройте Rawline, подключитесь к \(profile.name) и выберите версию сервера"
+    }
     if let error = vpn.lastError {
         return "Не удалось подключиться: \(error)"
     }

@@ -176,6 +176,7 @@ struct MobileHomeView: View {
         // On the whole stack, not on this screen in it: they come up on the screens opened from here as well.
         .sheet(item: $routeImports.offer) { RouteOfferView(offer: $0).mobileThemed() }
         .sheet(item: $store.offeredSet) { ServerSetView(set: $0).environmentObject(store).mobileThemed() }
+        .modifier(ServerVersionDialog())
         .overlay(alignment: .bottom) { toast }
     }
 
@@ -866,6 +867,9 @@ struct MobileHomeView: View {
                     }
                 }
             } label: { Label(runningThis ? "Остановить" : "Запустить", systemImage: runningThis ? "stop.fill" : "play.fill") }
+            if let asked = profile.withoutVersion, let question = ServerVersionQuestion(asked, settings: nil) {
+                Button { leave { vpn.versionQuestion = question } } label: { Label("Версия сервера", systemImage: "questionmark.circle") }
+            }
             if let link = profile.shareLink {
                 Button { leave { copy(link) } } label: { Label("Копировать ссылку", systemImage: "doc.on.doc") }
                 Button { leave { sharingQR = profile } } label: { Label("QR-код", systemImage: "qrcode") }
@@ -1598,6 +1602,10 @@ enum ProtocolLabel {
             let servers = (members ?? []).count
             return servers > 0 ? String(localized: "Автовыбор · серверов: \(servers)") : "Auto Selector"
         case "qwdtt":
+            // Came by an old wdtt:// link, which does not name its engine.
+            if let engine = carrier["wdtt_engine"] as? String {
+                return engine.isEmpty ? "WDTT ???" : "WDTT · qWDTT (" + (str(carrier["mode"]) == "wg" ? "WG" : "RAW") + ")"
+            }
             let wdtt = carrier["wdtt_link"] as? Bool ?? false
             return (wdtt ? "WDTT" : "qWDTT") + (str(carrier["mode"]) == "wg" ? " (WG)" : " (RAW)")
         case "mrtt":
@@ -1614,7 +1622,9 @@ enum ProtocolLabel {
         case "csqtt":
             let version = str(carrier["csqtt_version"]).isEmpty ? str(carrier["version"]) : str(carrier["csqtt_version"])
             let turn = str(carrier["turn_transport"]).uppercased()
-            let head = version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "csqttr 2.5.3" : version == "3.0.0" ? "csqttr 3.1" : version == "2.6.0" ? "Sanity" : "CSQTT 2.5.0"
+            let unknown = version.isEmpty && str(carrier["protocol_variant"]).isEmpty
+            let head = unknown ? "CSQTT ???" : version == "2.1.9" ? "CSQTT 2.1.9" : version == "2.5.3" ? "CSQTT csqttr 2.5.3" : version == "3.0.0" ? "CSQTT csqttr 3.1"
+                : version == "2.6.0" ? "CSQTT Sanity" : "CSQTT 2.5.0"
             return turn.isEmpty ? head : head + " (" + turn + ")"
         case "openfluxkey": return "OpenFlux Key"
         case "s3bypass": return "S3 Bypass"

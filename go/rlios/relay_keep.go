@@ -33,12 +33,16 @@ func KeepRelaySettings(freshJSON, oldJSON string) string {
 	if json.Unmarshal([]byte(freshJSON), &fresh) != nil || json.Unmarshal([]byte(oldJSON), &old) != nil {
 		return freshJSON
 	}
+	keepVersion(&fresh, old)
 	keys, ok := relayKept[fresh.Type]
 	if !ok || fresh.Type != old.Type || fresh.Carrier == nil || old.Carrier == nil {
 		return freshJSON
 	}
 	c, was := fresh.Carrier, old.Carrier
 	for _, k := range keys {
+		if (k == "csqtt_version" || k == "protocol_variant") && len(unknownVersions(old)) > 0 {
+			continue // never chosen: what the new link says stands
+		}
 		if v, ok := was[k]; ok {
 			c[k] = v
 		}

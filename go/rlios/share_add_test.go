@@ -288,7 +288,11 @@ func TestSharedRelayIgnoresOwnDefaults(t *testing.T) {
 		"csqtt://p%2Bw@vpn.example.com:46000#n"}
 	var cs []Profile
 	for _, link := range links {
-		cs = append(cs, mustParse(t, link))
+		p := mustParse(t, link)
+		if err := chooseVersion(&p, "2.5.0"); err != nil {
+			t.Fatal(err)
+		}
+		cs = append(cs, p)
 	}
 	share := func(p Profile) string {
 		text, _ := json.Marshal(p)
@@ -447,8 +451,11 @@ func TestSharedCsqttNamesItsVersion(t *testing.T) {
 		for _, rename := range []string{"", "Новое имя"} {
 			_ = SetRelayImportDefaults("{}")
 			p := mustParse(t, link)
-			if p.Name != name || p.Carrier["csqtt_version"] != "2.5.0" {
+			if p.Name != name || p.Carrier["csqtt_version"] != "" {
 				t.Fatalf("%s: %+v", link, p)
+			}
+			if err := chooseVersion(&p, "2.5.0"); err != nil {
+				t.Fatal(err)
 			}
 			want := name
 			if rename != "" {

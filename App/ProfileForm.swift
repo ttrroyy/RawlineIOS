@@ -201,6 +201,7 @@ struct ProfileFormFields: View {
         ("AnyTLS", #"{"type":"anytls","server":"","server_port":443,"password":"","tls":{"enabled":true}}"#),
         ("TrustTunnel", #"{"type":"trusttunnel","server":"","server_port":443,"username":"","password":"","tls":{"enabled":true}}"#),
         ("Snell", #"{"type":"snell","server":"","server_port":443,"psk":"","version":4}"#),
+        ("Sudoku", #"{"type":"sudoku","server":"","server_port":443,"private_key":"","server_public_key":""}"#),
         ("SSH", #"{"type":"ssh","server":"","server_port":22,"user":"root"}"#),
         ("WireGuard", #"{"type":"wireguard","address":["10.0.0.2/32"],"private_key":"","peers":[{"address":"","port":51820,"public_key":"","allowed_ips":["0.0.0.0/0","::/0"]}]}"#),
         ("MASQUE", #"{"type":"masque","server":"","server_port":443,"private_key":"","peer_public_key":"","address":["172.16.0.2/32"]}"#),
@@ -210,7 +211,7 @@ struct ProfileFormFields: View {
         ("DNSTT / VayDNS", #"{"type":"dnstt","mode":"dnstt","domain":"","public_key":"","socks":{}}"#),
         ("MasterDNS", #"{"type":"masterdns","mode":"socks5","domain":[],"encryption_method":"xor","encryption_key":""}"#),
         ("IKEv2", #"{"type":"ikev2","server":"","server_port":500,"username":"","password":""}"#),
-        ("L2TP, L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":500,"username":"","password":"","psk":""}"#),
+        ("L2TP, L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":1701,"username":"","password":"","psk":""}"#),
         ("Прямое", #"{"type":"direct"}"#),
     ]
 

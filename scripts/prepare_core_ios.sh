@@ -82,15 +82,15 @@ while read -r name url commit dir; do
     "$PY" "$ROOT/go/patches/merge_gomod.py" "$mod" "$CORE"
   done
 done <<'EOF_UPSTREAM'
-olcrtc https://github.com/ghostlane-project/olcrtc.git cf51dfab67eaeb9a43b960be043fc1b7f9d87a48
+olcrtc https://github.com/ghostlane-project/olcrtc.git 4c094480ebf1edc6b54ab8b2f24baa0d15f1e4de
 openflux https://github.com/p1neappleXpress/OpenFlux.git 0a4e645da6b38efea019ed92c7b46e4b17634d1b
 openfluxkey https://github.com/wlruscfd/openflux-server.git be7482d04eb7f80d87530226243cf86030225a0e
 cottendns https://github.com/TaJirax/cottenDNS.git ac8e86ed83a5006ab320468daaebe759d9574da6
-soar https://github.com/getlantern/soar.git 8e947a7733796954418fbc0027d6f81ea8ec71fb
-dnstun https://github.com/net2share/vaydns.git ac32f18afc31b987ae401bed48bbed1932ae5562
+soar https://github.com/getlantern/soar.git 5beedbb3b14b966fff8045ee0892b66ca035dcfb
+dnstun https://github.com/net2share/vaydns.git 56d744083cfbb4b96d7c9b81f740e29e67ad2a59
 mdtt https://github.com/ttrroyy/MRTT.git 6e6e0498add687374d9ac001213747ac2306db22 mdtt
 mrtt https://github.com/ttrroyy/MRTT.git 6e6e0498add687374d9ac001213747ac2306db22 go_client
-wdttplus https://github.com/Ivan4537/WDTT-Plus.git dac381251e803d94092a329af0674201649e2643 go_client
+wdttplus https://github.com/Ivan4537/WDTT-Plus.git 838e36beaa97d08c12c1448d9c9d97918eed78d3 go_client
 EOF_UPSTREAM
 # S3 Bypass: the fedarisha protocol of Xray-core-fedarisha at the commit RawlineMobile's
 # scripts/build_carrier_clients.sh pins, grafted into the core's own Xray.

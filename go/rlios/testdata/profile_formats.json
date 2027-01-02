@@ -1,0 +1,1416 @@
+[
+ {
+  "name": "socks",
+  "profile": {
+   "type": "socks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#"
+  }
+ },
+ {
+  "name": "socks uot",
+  "profile": {
+   "type": "socks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "uot": true
+  }
+ },
+ {
+  "name": "socks4a",
+  "profile": {
+   "type": "socks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "version": "4a"
+  }
+ },
+ {
+  "name": "http",
+  "profile": {
+   "type": "http",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "path": "/p",
+   "headers": {
+    "X-A": "b"
+   }
+  }
+ },
+ {
+  "name": "https",
+  "profile": {
+   "type": "http",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "version": 2,
+   "disable_version_fallback": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "insecure": false,
+    "alpn": [
+     "h2"
+    ],
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   }
+  }
+ },
+ {
+  "name": "shadowsocks",
+  "profile": {
+   "type": "shadowsocks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "method": "aes-256-gcm",
+   "password": "p:w@1/?#",
+   "udp_over_tcp": true
+  }
+ },
+ {
+  "name": "shadowsocks 2022 mux",
+  "profile": {
+   "type": "shadowsocks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "method": "2022-blake3-aes-128-gcm",
+   "password": "8JCsPssfgS8tiRwiMlhARg==",
+   "multiplex": {
+    "enabled": true,
+    "protocol": "h2mux",
+    "max_connections": 4,
+    "min_streams": 2,
+    "padding": true,
+    "brutal": {
+     "enabled": true,
+     "up_mbps": 20,
+     "down_mbps": 50
+    }
+   }
+  }
+ },
+ {
+  "name": "shadowsocks plugin",
+  "profile": {
+   "type": "shadowsocks",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "method": "chacha20-ietf-poly1305",
+   "password": "p",
+   "plugin": "obfs-local",
+   "plugin_opts": "obfs=http;obfs-host=a.example.com"
+  }
+ },
+ {
+  "name": "shadowsocksr",
+  "profile": {
+   "type": "shadowsocksr",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "method": "aes-256-cfb",
+   "password": "p w",
+   "protocol": "auth_aes128_md5",
+   "obfs": "tls1.2_ticket_auth",
+   "protocol_param": "1:2",
+   "obfs_param": "b.example.com"
+  }
+ },
+ {
+  "name": "vmess ws",
+  "profile": {
+   "type": "vmess",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "security": "aes-128-gcm",
+   "alter_id": 2,
+   "global_padding": true,
+   "authenticated_length": true,
+   "packet_encoding": "xudp",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "http/1.1"
+    ],
+    "insecure": true,
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/w",
+    "headers": {
+     "Host": "c.example.com"
+    },
+    "max_early_data": 2048,
+    "early_data_header_name": "Sec-WebSocket-Protocol"
+   }
+  }
+ },
+ {
+  "name": "vmess plain",
+  "profile": {
+   "type": "vmess",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "packet_encoding": ""
+  }
+ },
+ {
+  "name": "vless reality",
+  "profile": {
+   "type": "vless",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "flow": "xtls-rprx-vision",
+   "packet_encoding": "xudp",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
+     "short_id": "ab12"
+    }
+   }
+  }
+ },
+ {
+  "name": "vless grpc",
+  "profile": {
+   "type": "vless",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "packet_encoding": "",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "grpc",
+    "service_name": "svc"
+   },
+   "multiplex": {
+    "enabled": true,
+    "protocol": "h2mux",
+    "max_connections": 4,
+    "min_streams": 2,
+    "padding": true,
+    "brutal": {
+     "enabled": true,
+     "up_mbps": 20,
+     "down_mbps": 50
+    }
+   }
+  }
+ },
+ {
+  "name": "vless httpupgrade",
+  "profile": {
+   "type": "vless",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "packet_encoding": "",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   },
+   "transport": {
+    "type": "httpupgrade",
+    "path": "/u",
+    "host": "c.example.com"
+   }
+  }
+ },
+ {
+  "name": "vless h2",
+  "profile": {
+   "type": "vless",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "packet_encoding": "",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h2"
+    ]
+   },
+   "transport": {
+    "type": "http",
+    "path": "/h",
+    "host": "c.example.com",
+    "method": "GET"
+   }
+  }
+ },
+ {
+  "name": "trojan",
+  "profile": {
+   "type": "trojan",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p:w@1/?#",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h2",
+     "http/1.1"
+    ],
+    "fragment": true,
+    "fragment_fallback_delay": "300ms",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/t",
+    "headers": {
+     "Host": "c.example.com"
+    }
+   }
+  }
+ },
+ {
+  "name": "trojan pin",
+  "profile": {
+   "type": "trojan",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "certificate_public_key_sha256": [
+     "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8="
+    ],
+    "min_version": "1.2",
+    "max_version": "1.3",
+    "record_fragment": true
+   }
+  }
+ },
+ {
+  "name": "hysteria",
+  "profile": {
+   "type": "hysteria",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "auth_str": "p w",
+   "obfs": "o",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "server_ports": [
+    "2000:3000"
+   ],
+   "hop_interval": "20s",
+   "recv_window_conn": 1048576,
+   "recv_window": 4194304,
+   "disable_mtu_discovery": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h3"
+    ]
+   }
+  }
+ },
+ {
+  "name": "hysteria2",
+  "profile": {
+   "type": "hysteria2",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p:w@1/?#",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "server_ports": [
+    "2000:3000",
+    "4000:4000"
+   ],
+   "hop_interval": "20s",
+   "hop_interval_max": "40s",
+   "obfs": {
+    "type": "salamander",
+    "password": "o o"
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "insecure": true,
+    "certificate_public_key_sha256": [
+     "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8="
+    ]
+   }
+  }
+ },
+ {
+  "name": "hysteria2 gecko",
+  "profile": {
+   "type": "hysteria2",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p",
+   "bbr_profile": "standard",
+   "disable_chrome_parrot": true,
+   "obfs": {
+    "type": "gecko",
+    "password": "o",
+    "min_packet_size": 100,
+    "max_packet_size": 1200
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "tuic",
+  "profile": {
+   "type": "tuic",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "password": "p:w@1/?#",
+   "congestion_control": "bbr",
+   "udp_relay_mode": "native",
+   "zero_rtt_handshake": true,
+   "heartbeat": "10s",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h3"
+    ],
+    "disable_sni": true
+   }
+  }
+ },
+ {
+  "name": "tuic stream",
+  "profile": {
+   "type": "tuic",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "password": "p",
+   "congestion_control": "cubic",
+   "udp_over_stream": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h3"
+    ]
+   }
+  }
+ },
+ {
+  "name": "juicity",
+  "profile": {
+   "type": "juicity",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "uuid": "11111111-2222-4333-8444-555555555555",
+   "password": "p:w@1/?#",
+   "pinned_certchain_sha256": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "trusttunnel",
+  "profile": {
+   "type": "trusttunnel",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "health_check": true,
+   "quic": true,
+   "quic_congestion_control": "bbr",
+   "custom_sni": "cdn.example.com",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "alpn": [
+     "h3"
+    ]
+   }
+  }
+ },
+ {
+  "name": "trusttunnel h2",
+  "profile": {
+   "type": "trusttunnel",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   }
+  }
+ },
+ {
+  "name": "anytls",
+  "profile": {
+   "type": "anytls",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p:w@1/?#",
+   "idle_session_check_interval": "30s",
+   "idle_session_timeout": "40s",
+   "min_idle_session": 2,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   }
+  }
+ },
+ {
+  "name": "anytls reality",
+  "profile": {
+   "type": "anytls",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "password": "p",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
+     "short_id": "ab"
+    }
+   }
+  }
+ },
+ {
+  "name": "mieru",
+  "profile": {
+   "type": "mieru",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "transport": "TCP",
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "multiplexing": "MULTIPLEXING_HIGH",
+   "server_ports": [
+    "9000:9010"
+   ]
+  }
+ },
+ {
+  "name": "mieru udp",
+  "profile": {
+   "type": "mieru",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "transport": "UDP",
+   "username": "u",
+   "password": "p"
+  }
+ },
+ {
+  "name": "snell 4",
+  "profile": {
+   "type": "snell",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "version": 4,
+   "psk": "p:w@1/?#",
+   "reuse": true,
+   "obfs_mode": "http",
+   "obfs_host": "b.example.com"
+  }
+ },
+ {
+  "name": "snell 5",
+  "profile": {
+   "type": "snell",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "version": 5,
+   "psk": "p",
+   "reuse": true
+  }
+ },
+ {
+  "name": "shadowtls",
+  "profile": {
+   "type": "shadowtls",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "version": 3,
+   "password": "p:w@1/?#",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   }
+  }
+ },
+ {
+  "name": "ssh password",
+  "profile": {
+   "type": "ssh",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "user": "us er",
+   "password": "p:w@1/?#",
+   "client_version": "SSH-2.0-OpenSSH_9.0",
+   "host_key_algorithms": [
+    "ssh-ed25519"
+   ]
+  }
+ },
+ {
+  "name": "naive",
+  "profile": {
+   "type": "naive",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "insecure_concurrency": 2,
+   "extra_headers": {
+    "X-A": "b"
+   },
+   "udp_over_tcp": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "naive quic",
+  "profile": {
+   "type": "naive",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "quic": true,
+   "quic_congestion_control": "bbr2",
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "wireguard",
+  "profile": {
+   "type": "wireguard",
+   "tag": "Дом 1",
+   "private_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+   "address": [
+    "10.0.0.2/32",
+    "fd00::2/128"
+   ],
+   "mtu": 1280,
+   "dns": [
+    "10.0.0.1",
+    "1.1.1.1"
+   ],
+   "peers": [
+    {
+     "address": "vpn.example.com",
+     "port": 51820,
+     "public_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+     "pre_shared_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+     "allowed_ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "reserved": [
+      1,
+      2,
+      3
+     ],
+     "persistent_keepalive_interval": 25
+    }
+   ]
+  }
+ },
+ {
+  "name": "amneziawg",
+  "profile": {
+   "type": "wireguard",
+   "tag": "Дом 1",
+   "private_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+   "address": [
+    "10.0.0.2/32"
+   ],
+   "amnezia_wg": {
+    "jc": 4,
+    "jmin": 40,
+    "jmax": 70,
+    "s1": 10,
+    "s2": 20,
+    "h1": "1234",
+    "h2": "2345",
+    "h3": "3456",
+    "h4": "4567",
+    "i1": "<b 0x0102><t>"
+   },
+   "peers": [
+    {
+     "address": "vpn.example.com",
+     "port": 51820,
+     "public_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+     "allowed_ips": [
+      "0.0.0.0/0"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "masque ip",
+  "profile": {
+   "type": "masque-client",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "path": "/m",
+   "headers": {
+    "X-A": "b"
+   },
+   "version": 2,
+   "address": [
+    "10.9.0.2/32"
+   ],
+   "mtu": 1280,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "openvpn",
+  "profile": {
+   "type": "openvpn",
+   "tag": "Дом 1",
+   "network": "udp",
+   "servers": [
+    {
+     "server": "vpn.example.com",
+     "server_port": 1194,
+     "network": "udp"
+    }
+   ],
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "tls": {
+    "peer_fingerprint": [
+     "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+    ]
+   },
+   "data_ciphers": [
+    "AES-256-GCM"
+   ],
+   "auth": "SHA256",
+   "mtu": 1400,
+   "only_advertised_routes": false,
+   "tunnel_dns": "strict"
+  }
+ },
+ {
+  "name": "openconnect",
+  "profile": {
+   "type": "openconnect",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "flavor": "anyconnect",
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "auth_group": "g",
+   "no_udp": true,
+   "only_advertised_routes": false,
+   "tunnel_dns": "strict",
+   "tls": {
+    "insecure": true
+   }
+  }
+ },
+ {
+  "name": "l2tp",
+  "profile": {
+   "type": "l2tp",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "psk": ""
+  }
+ },
+ {
+  "name": "l2tp ipsec",
+  "profile": {
+   "type": "l2tp",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "psk": "k k"
+  }
+ },
+ {
+  "name": "ikev2",
+  "profile": {
+   "type": "ikev2",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "u",
+   "password": "p",
+   "psk": "",
+   "local_id": "",
+   "remote_id": "vpn.example.com",
+   "ca": ""
+  }
+ },
+ {
+  "name": "ikev2 key",
+  "profile": {
+   "type": "ikev2",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "",
+   "password": "",
+   "psk": "k",
+   "local_id": "phone",
+   "remote_id": "vpn.example.com",
+   "ca": ""
+  }
+ },
+ {
+  "name": "pptp",
+  "profile": {
+   "type": "pptp",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "no_encryption": true
+  }
+ },
+ {
+  "name": "sstp",
+  "profile": {
+   "type": "sstp",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "name": "Дом 1",
+   "username": "us er",
+   "password": "p:w@1/?#",
+   "sni": "a.example.com",
+   "allow_insecure": true,
+   "use_server_dns": true
+  }
+ },
+ {
+  "name": "masque warp",
+  "profile": {
+   "type": "masque",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "private_key": "MHcCAQEEIFs7bTjVxvE9Hl6sAnmKDCSkzGsRmTYc9VWdaKgWRyfLoAoGCCqGSM49AwEHoUQDQgAEf2F8Y0UM7kVnRr5f0vdD4VgVbU5cVqcTpkUzVhYkZ0TRyaMwzkQhcU5pGrmCzCw0YwB0WcPGbsW7Hq2wM7oQ0A==",
+   "peer_public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf2F8Y0UM7kVnRr5f0vdD4VgVbU5cVqcTpkUzVhYkZ0TRyaMwzkQhcU5pGrmCzCw0YwB0WcPGbsW7Hq2wM7oQ0A==",
+   "address": [
+    "172.16.0.2/32"
+   ],
+   "mtu": 1280,
+   "http_version": 2,
+   "disable_version_fallback": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com"
+   }
+  }
+ },
+ {
+  "name": "sudoku",
+  "profile": {
+   "type": "sudoku",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 8443,
+   "private_key": "k1",
+   "server_public_key": "abababababababababababababababababababababababababababababababab",
+   "connections": 4,
+   "padding_rate": 10,
+   "http_mask": {
+    "enabled": true,
+    "host": "c.example.com"
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   }
+  }
+ },
+ {
+  "name": "tailscale",
+  "profile": {
+   "type": "tailscale",
+   "tag": "Дом 1",
+   "auth_key": "tskey-x",
+   "control_url": "https://head.example.com",
+   "hostname": "phone",
+   "accept_routes": true,
+   "exit_node": "100.64.0.1",
+   "exit_node_allow_lan_access": true
+  }
+ },
+ {
+  "name": "netbird",
+  "profile": {
+   "type": "netbird",
+   "tag": "Дом 1",
+   "management_url": "https://nb.example.com",
+   "setup_key": "k",
+   "hostname": "phone",
+   "pre_shared_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+   "tunnel_dns": "strict"
+  }
+ },
+ {
+  "name": "qwdtt",
+  "profile": {
+   "type": "qwdtt",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 56000,
+   "password": "p:w@1/?#",
+   "hashes": [
+    "test_hash_123456789",
+    "test_hash_987654321"
+   ],
+   "mode": "udp",
+   "raw_port": 56001,
+   "workers": 9,
+   "turn_tcp": true,
+   "direct_port": 56002,
+   "custom_turn_ips": "192.0.2.7",
+   "obfs": "srtp",
+   "go_dns": "1.1.1.1",
+   "captcha_mode": "auto"
+  }
+ },
+ {
+  "name": "csqtt",
+  "profile": {
+   "type": "csqtt",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 56000,
+   "password": "p:w@1/?#",
+   "hashes": [
+    "test_hash_123456789",
+    "test_hash_987654321"
+   ],
+   "workers": 8,
+   "turn_tcp": true,
+   "obfs": "srtp",
+   "turn_transport": "tcp",
+   "csqtt_version": "3.0.0",
+   "dpi_split": true,
+   "custom_turn_ips": "192.0.2.7"
+  }
+ },
+ {
+  "name": "wdttplus",
+  "profile": {
+   "type": "wdttplus",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 56000,
+   "wg_port": 56001,
+   "local_port": 9000,
+   "password": "p:w@1/?#",
+   "hashes": [
+    "test_hash_123456789",
+    "test_hash_987654321"
+   ],
+   "workers": 8,
+   "captcha_mode": "auto",
+   "tcp_only": true,
+   "turn_sni": "t.example.com",
+   "rt_masque": true,
+   "vkcalls_preflight": true
+  }
+ },
+ {
+  "name": "mrtt",
+  "profile": {
+   "type": "mrtt",
+   "tag": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 56000,
+   "password": "p:w@1/?#",
+   "provider": "vk",
+   "server_access": {},
+   "use_server": true,
+   "workers": 8,
+   "client_port": 9000,
+   "turn_transport": "tcp",
+   "custom_turn_ips": "192.0.2.7"
+  }
+ },
+ {
+  "name": "freeturn",
+  "profile": {
+   "type": "freeturn",
+   "name": "Дом 1",
+   "server": "vpn.example.com",
+   "server_port": 56000,
+   "provider": "vk",
+   "links": "https://vk.com/call/join/test_hash_123456789",
+   "threads": 4,
+   "streams_per_cred": 2,
+   "relay_transport": "tcp",
+   "tunnel_mode": "udp",
+   "obf_profile": "rtpopus",
+   "obf_key": "abababababababababababababababababababababababababababababababab",
+   "dns_mode": "auto",
+   "turn_host": "192.0.2.7",
+   "wg_config": "[Interface]\nPrivateKey = YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=\nAllowedIPs = 0.0.0.0/0\nEndpoint = 127.0.0.1:9000\n"
+  }
+ },
+ {
+  "name": "openflux",
+  "profile": {
+   "type": "openflux",
+   "name": "Дом 1",
+   "secret": "01234567890123456789",
+   "context": "ctx",
+   "transports": [
+    {
+     "type": "direct",
+     "dial": "192.0.2.3:443"
+    }
+   ]
+  }
+ },
+ {
+  "name": "openfluxkey",
+  "profile": {
+   "type": "openfluxkey",
+   "name": "Дом 1",
+   "control_url": "https://of.example.com",
+   "key_token": "tok",
+   "transport": "yandex",
+   "doc_url": "https://docs.example.com/d/1",
+   "mtu": 1280
+  }
+ },
+ {
+  "name": "olcrtc",
+  "profile": {
+   "type": "olcrtc",
+   "name": "Дом 1",
+   "provider": "jitsi",
+   "transport": "datachannel",
+   "room": "https://meet.example.org/room",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "channel": "main",
+   "dns": "1.1.1.1:53"
+  }
+ },
+ {
+  "name": "s3bypass",
+  "profile": {
+   "type": "s3bypass",
+   "name": "Дом 1",
+   "storage": {
+    "endpoint": "https://s3.example.com",
+    "region": "ru-1",
+    "bucket": "b",
+    "prefix": "p/",
+    "accessKey": "ak",
+    "secretKey": "sk",
+    "key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8="
+   }
+  }
+ },
+ {
+  "name": "dnstt",
+  "profile": {
+   "type": "dnstt",
+   "tag": "Дом 1",
+   "mode": "dnstt",
+   "domain": "t.example.com",
+   "public_key": "abababababababababababababababababababababababababababababababab",
+   "socks": {
+    "username": "u",
+    "password": "p"
+   },
+   "resolvers": [
+    "192.0.2.53:5353"
+   ],
+   "tcp_fallback": true
+  }
+ },
+ {
+  "name": "vaydns",
+  "profile": {
+   "type": "dnstt",
+   "tag": "Дом 1",
+   "mode": "vaydns",
+   "domain": "t.example.com",
+   "public_key": "abababababababababababababababababababababababababababababababab",
+   "record_type": "txt",
+   "socks": {
+    "username": "u",
+    "password": "p"
+   },
+   "resolvers": [
+    "192.0.2.53:5353"
+   ]
+  }
+ },
+ {
+  "name": "masterdns",
+  "profile": {
+   "type": "masterdns",
+   "tag": "Дом 1",
+   "domain": [
+    "v.example.com"
+   ],
+   "mode": "socks5",
+   "encryption_method": "chacha20",
+   "encryption_key": "abcdef1234",
+   "resolvers": [
+    "192.0.2.53:5353"
+   ]
+  }
+ },
+ {
+  "name": "slipstream",
+  "profile": {
+   "type": "slipstream",
+   "name": "Дом 1",
+   "domain": "t.example.com",
+   "backend": {
+    "type": "socks",
+    "user": "u",
+    "password": "p"
+   },
+   "resolvers": [
+    "192.0.2.53:5353"
+   ]
+  }
+ },
+ {
+  "name": "xray xhttp tls",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "a.example.com",
+     "fingerprint": "chrome",
+     "alpn": [
+      "h2"
+     ]
+    },
+    "xhttpSettings": {
+     "host": "b.example.com",
+     "path": "/x",
+     "mode": "packet-up",
+     "extra": {
+      "headers": {
+       "X-A": "b"
+      },
+      "scMaxEachPostBytes": "1000000",
+      "xmux": {
+       "maxConcurrency": "16-32"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "xray xhttp h3",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none"
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "a.example.com",
+     "fingerprint": "chrome",
+     "alpn": [
+      "h3"
+     ]
+    },
+    "xhttpSettings": {
+     "path": "/x",
+     "mode": "stream-one"
+    }
+   }
+  }
+ },
+ {
+  "name": "xray reality vision",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none",
+    "flow": "xtls-rprx-vision"
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "a.example.com",
+     "fingerprint": "chrome",
+     "password": "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
+     "shortId": "ab",
+     "spiderX": "/"
+    }
+   }
+  }
+ },
+ {
+  "name": "xray ws",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none"
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "a.example.com",
+     "fingerprint": "chrome",
+     "alpn": [
+      "h2"
+     ]
+    },
+    "wsSettings": {
+     "host": "b.example.com",
+     "path": "/w"
+    }
+   }
+  }
+ },
+ {
+  "name": "xray grpc",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none"
+   },
+   "streamSettings": {
+    "network": "grpc",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "a.example.com",
+     "fingerprint": "chrome",
+     "alpn": [
+      "h2"
+     ]
+    },
+    "grpcSettings": {
+     "serviceName": "svc",
+     "authority": "b.example.com"
+    }
+   }
+  }
+ },
+ {
+  "name": "xray mkcp",
+  "profile": {
+   "tag": "Дом 1",
+   "protocol": "vless",
+   "settings": {
+    "address": "vpn.example.com",
+    "port": 443,
+    "id": "11111111-2222-4333-8444-555555555555",
+    "encryption": "none"
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "security": "none",
+    "kcpSettings": {
+     "mtu": 1350
+    }
+   }
+  }
+ },
+ {
+  "name": "aivpn",
+  "profile": {
+   "type": "aivpn",
+   "name": "Дом 1",
+   "key": "aivpn://eyJzIjogInZwbi5leGFtcGxlLmNvbTo0NDMiLCAiayI6ICJZTnFIYmZCUUthR3Z6ZWZTU2JzR3AwRGR2M1RsY3MySnJKMWxudjlaZEY4PSIsICJwIjogIllOcUhiZkJRS2FHdnplZlNTYnNHcDBEZHYzVGxjczJKckoxbG52OVpkRjg9IiwgImkiOiAiMTAuMC4wLjIifQ",
+   "mask": "quic_https_v2",
+   "polymorphic": true,
+   "adaptive_level": 2,
+   "dns": "1.1.1.1,8.8.8.8"
+  }
+ },
+ {
+  "name": "cottendns",
+  "profile": {
+   "type": "cottendns",
+   "name": "Дом 1",
+   "domain": "v.example.com",
+   "mkey": "abcdef1234",
+   "encryption": 2,
+   "resolvers": [
+    "192.0.2.53:5353"
+   ]
+  }
+ },
+ {
+  "name": "soar",
+  "profile": {
+   "type": "soar",
+   "name": "Дом 1",
+   "domain": "s.example.com",
+   "pubkey": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
+   "resolvers": [
+    "192.0.2.53:5353"
+   ],
+   "soar": {
+    "discovery": true,
+    "country": "IR"
+   }
+  }
+ }
+]

@@ -10,6 +10,8 @@ final class VPNController: ObservableObject {
     /// The tunnel is there to test servers through.
     @MainActor private(set) static var tunnelUp = false
     @Published var lastError: String?
+    /// A start waits for the version of the server (ServerVersionDialog).
+    @Published var versionQuestion: ServerVersionQuestion?
     /// When the tunnel came up, for the home screen's timer.
     @Published private(set) var connectedDate: Date?
     /// The profile the tunnel runs while it is up: tests in the app leave its remote session alone.
@@ -248,6 +250,13 @@ final class VPNController: ObservableObject {
         // A disconnect, a server switch or another connect while this one waits (token refresh, the core's
         // build, the preferences) supersedes it: it neither writes the config nor starts the tunnel.
         let mine = begin()
+        if let question = ServerVersionQuestion(profile, settings: settings) {
+            launching = false
+            switching = false
+            Self.tunnelProfileJSON = nil
+            versionQuestion = question
+            return
+        }
         Self.tunnelProfileJSON = profile.json
         launching = true
         launched = false

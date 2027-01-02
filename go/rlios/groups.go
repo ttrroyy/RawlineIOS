@@ -57,6 +57,9 @@ func (s *proxySet) add(p Profile, tag, detour string) error {
 		if detour != "" {
 			return hopError(firstNonEmpty(p.Name, p.Type) + ": a native transport dials on its own and cannot follow another hop")
 		}
+		if len(unknownVersions(p)) > 0 {
+			return versionNotChosen(p)
+		}
 		auth := randomAuth()
 		s.carriers = append(s.carriers, CarrierSpec{Kind: p.Type, Tag: tag, Config: copyMap(p.Carrier), User: auth, Pass: auth, Account: p.Account})
 		out := map[string]any{"type": "socks", "tag": tag, "server": "127.0.0.1",
@@ -275,6 +278,12 @@ func (s *proxySet) addURLTest(p Profile, tag, detour string) error {
 		keys := warpKeys(m)
 		if s.taken != nil && slices.ContainsFunc(slices.Collect(maps.Keys(keys)), func(key string) bool { return s.taken[key] }) {
 			continue
+		}
+		if len(unknownVersions(m)) > 0 {
+			if left == nil {
+				left = versionNotChosen(m)
+			}
+			continue // the others still serve
 		}
 		t, through := tag+"-"+strconv.Itoa(i), detour
 		if rest, via := pastRunningWarp(s.running, m); via != "" {

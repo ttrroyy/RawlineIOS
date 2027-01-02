@@ -9,7 +9,7 @@ git -C "$CORE_DIR" fetch -q --depth 1 origin "$RAWLINE_CORE_REF"
 git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
 bash scripts/prepare_core_ios.sh "$CORE_DIR"
 mkdir -p "$CORE_DIR/core/cmd/rlcheck"
-cp go/rlcheck/main.go "$CORE_DIR/core/cmd/rlcheck/"
+cp go/rlcheck/main.go go/rlios/testdata/profile_formats.json "$CORE_DIR/core/cmd/rlcheck/"
 mkdir -p "$CORE_DIR/core/cmd/carriercheck"
 cp go/carriercheck/main.go "$CORE_DIR/core/cmd/carriercheck/"
 mkdir -p "$CORE_DIR/core/cmd/memcheck"

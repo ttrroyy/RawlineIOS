@@ -37,6 +37,8 @@ enum RelayDefaults {
     }
 
     /// The protocols and settings, as on Android (those the iOS transports take).
+    /// A link of these protocols does not say which engine its server runs: the profile shows ??? and asks once.
+    private static let ask = Option(value: "", label: "Спрашивать при подключении (???)")
     static let protocols: [RelayKind] = [
         RelayKind(kind: "qwdtt", title: "qWDTT", fields: [
             Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
@@ -53,7 +55,7 @@ enum RelayDefaults {
         ]),
         RelayKind(kind: "wdttplus", title: "TARVIS (WDTT Plus)", fields: [
             Field(key: "prefer_teams", title: "Вход", options: teams, builtin: true, hint: "Для ссылок без хешей звонков"),
-            Field(key: "engine", title: "Движок", options: [Option(value: "qwdtt", label: "qWDTT"), Option(value: "wdttplus", label: "TARVIS (WDTT Plus)")], builtin: "qwdtt", hint: "Для ссылок wdtt:// старого формата"),
+            Field(key: "engine", title: "Движок", options: [ask, Option(value: "qwdtt", label: "qWDTT"), Option(value: "wdttplus", label: "TARVIS (WDTT Plus)")], builtin: "", hint: "Для ссылок wdtt:// старого формата"),
             Field(key: "mode", title: "Режим qWDTT", options: [Option(value: "wg", label: "WG"), Option(value: "raw", label: "RAW")], builtin: "wg", hint: "Когда профиль работает на движке qWDTT"),
             Field(key: "captcha_mode", title: "Обработка капчи", options: captcha, builtin: "auto"),
             Field(key: "tcp_only", title: "Транспорт", options: [Option(value: false, label: "UDP и TCP"), Option(value: true, label: "Только TURN/TLS, TCP и MASQUE HTTP/2")], builtin: false),
@@ -83,9 +85,9 @@ enum RelayDefaults {
                 Option(value: "firefox", label: "Firefox"), Option(value: "chrome", label: "Chrome"), Option(value: "safari", label: "Safari"),
                 Option(value: "edge", label: "Edge"), Option(value: "opera", label: "Opera"),
             ], builtin: "firefox"),
-            Field(key: "csqtt_version", title: "Движок", options: [Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.1.9", label: "CSQTT 2.1.9"),
+            Field(key: "csqtt_version", title: "Движок", options: [ask, Option(value: "2.5.0", label: "CSQTT 2.5.0"), Option(value: "2.1.9", label: "CSQTT 2.1.9"),
                                                                  Option(value: "3.0.0", label: "csqttr 3.1"), Option(value: "2.5.3", label: "csqttr 2.5.3"),
-                                                                 Option(value: "2.6.0", label: "Sanity")], builtin: "2.5.0", hint: "Если ссылка не называет движок"),
+                                                                 Option(value: "2.6.0", label: "Sanity")], builtin: "", hint: "Если ссылка не называет движок"),
             numbers("workers", "Потоки", [5, 10, 20, 30, 40, 50, 100], 10),
             Field(key: "dpi_split", title: "Дробление TCP/TLS", options: [Option(value: "off", label: "Выключено"), Option(value: "light", label: "Лёгкое"),
                                                                        Option(value: "medium", label: "Среднее"), Option(value: "heavy", label: "Сильное")],

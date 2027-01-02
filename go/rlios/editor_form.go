@@ -284,7 +284,7 @@ func carrierFromForm(kind string, form, was map[string]any) (map[string]any, err
 	case "csqtt":
 		if changed("csqtt_version") {
 			variant, ok := csqttVariants[str(c["csqtt_version"])]
-			if !ok {
+			if !ok && str(c["csqtt_version"]) != "" {
 				return nil, errors.New("unknown CSQTT version " + str(c["csqtt_version"]))
 			}
 			c["protocol_variant"] = variant

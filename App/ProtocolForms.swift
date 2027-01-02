@@ -377,6 +377,9 @@ enum ProtocolForms {
             if key == "obfs_mode" || key == "obfs_host" { return !v6 }
         case "shadowtls":
             if key == "password", string("version") == "1" { return false }
+        case "sudoku":
+            // The core refuses TLS without the mask.
+            if key == "http_mask_host" || field.path.hasPrefix("tls.") { return ProfileFormFields.value(object, "http_mask.enabled") as? Bool == true }
         case "dnstt":
             let mode = object["mode"] as? String ?? "dnstt", compatible = on("dnstt_compat")
             if key == "record_type" || key == "client_id_size" { return mode == "vaydns" && !compatible }
