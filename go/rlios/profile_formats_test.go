@@ -54,7 +54,7 @@ func TestProfileFormats(t *testing.T) {
 	if err := json.Unmarshal(text, &list); err != nil || len(list) < 50 {
 		t.Fatal(len(list), err)
 	}
-	refused := map[string]string{"pptp": "PPTP", "tailscale": "Tailscale", "netbird": "NetBird"}
+	refused := map[string]string{"pptp": "PPTP", "tailscale": "Tailscale", "netbird": "NetBird", "dpi zapret2": "zapret2"}
 	// Ours to keep elsewhere or in another shape; the rest of a profile has to come through as it was.
 	elsewhere := map[string]bool{".tag": true, ".name": true, ".type": true,
 		".uot": true, ".only_advertised_routes": true, ".tunnel_dns": true}

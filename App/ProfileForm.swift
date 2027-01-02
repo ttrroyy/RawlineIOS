@@ -212,7 +212,7 @@ struct ProfileFormFields: View {
         ("MasterDNS", #"{"type":"masterdns","mode":"socks5","domain":[],"encryption_method":"xor","encryption_key":""}"#),
         ("IKEv2", #"{"type":"ikev2","server":"","server_port":500,"username":"","password":""}"#),
         ("L2TP, L2TP/IPsec", #"{"type":"l2tp","server":"","server_port":1701,"username":"","password":"","psk":""}"#),
-        ("Обход DPI", #"{"type":"dpi","engine":"zapret2","driver":true}"#),
+        ("Обход DPI", #"{"type":"dpi","engine":"byedpi"}"#),
         ("Прямое", #"{"type":"direct"}"#),
     ]
 

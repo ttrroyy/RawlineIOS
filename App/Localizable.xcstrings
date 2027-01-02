@@ -5451,16 +5451,6 @@
         }
       }
     },
-    "Стратегия пока пустая. Нажмите «Добавить часть» и выберите, что нужно открыть: сайты, YouTube, голос Discord или игры. Каждая часть сразу готова к работе.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The strategy is empty so far. Tap “Add part” and choose what should open: sites, YouTube, Discord voice or games. Every part works right away."
-          }
-        }
-      }
-    },
     "Стратегия скопирована": {
       "localizations": {
         "en": {
@@ -5547,16 +5537,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parts of the strategy"
-          }
-        }
-      }
-    },
-    "Часть отвечает за один вид соединений: сайты, YouTube, голос Discord, игры.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A part takes care of one kind of connections: sites, YouTube, Discord voice, games."
           }
         }
       }
@@ -5697,6 +5677,96 @@
           "stringUnit": {
             "state": "translated",
             "value": "available"
+          }
+        }
+      }
+    },
+    "Загружает свежие стратегии ByeDPI и адреса Telegram.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads fresh ByeDPI strategies and Telegram addresses."
+          }
+        }
+      }
+    },
+    "Готовые стратегии из комплекта Rawline.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready strategies that came with Rawline."
+          }
+        }
+      }
+    },
+    "Готовые стратегии обновлены %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready strategies updated %@."
+          }
+        }
+      }
+    },
+    "Открывает заблокированные сайты.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens blocked sites."
+          }
+        }
+      }
+    },
+    "Ни одна стратегия не открыла эти сайты. Обновите стратегии или подключитесь к серверу.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No strategy opened these sites. Update the strategies or connect to a server."
+          }
+        }
+      }
+    },
+    "Меняет только соединения самого Rawline. Сервер не нужен.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes only Rawline's own connections. No server needed."
+          }
+        }
+      }
+    },
+    "Подойдёт строка ByeDPI.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A ByeDPI command line fits."
+          }
+        }
+      }
+    },
+    "Стратегия пока пустая. Выберите готовую выше или нажмите «Добавить часть»: она сразу готова к работе.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The strategy is empty so far. Choose a ready one above or tap “Add a part”: it works right away."
+          }
+        }
+      }
+    },
+    "Части пробуются по порядку: следующая берётся, если предыдущая не помогла или не подходит соединению.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The parts are tried in order: the next one is used when the previous did not help or does not fit the connection."
           }
         }
       }

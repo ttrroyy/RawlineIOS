@@ -25,7 +25,9 @@ func bypassSpelling(obj map[string]any) error {
 		for _, k := range []string{"preset", "strategy", "disabled", "fake_sni"} {
 			delete(obj, k)
 		}
-	case "zapret2", "byedpi":
+	case "zapret2":
+		return errors.New("zapret2 работает только в Rawline для компьютера и Android с root: iOS не даёт приложениям менять пакеты. Выберите ByeDPI")
+	case "byedpi":
 		if str(obj["preset"]) == "" && strings.TrimSpace(str(obj["strategy"])) == "" {
 			return errors.New("выберите готовую стратегию или впишите свою")
 		}
@@ -34,14 +36,10 @@ func bypassSpelling(obj map[string]any) error {
 	default:
 		return errors.New("неизвестный способ обхода: " + engine)
 	}
-	if engine != "zapret2" {
-		for _, k := range []string{"driver", "game_filter", "ipset", "youtube", "hosts", "exclude_hosts"} {
-			delete(obj, k)
-		}
-	} else if _, set := obj["driver"].(bool); !set {
-		obj["driver"] = true
+	for _, k := range []string{"game_filter", "ipset", "youtube", "hosts", "exclude_hosts"} {
+		delete(obj, k) // for zapret2
 	}
-	for _, k := range []string{"hosts", "exclude_hosts", "cloudflare_domains", "fake_sni"} {
+	for _, k := range []string{"cloudflare_domains", "fake_sni"} {
 		var names []any
 		switch v := obj[k].(type) {
 		case string:
@@ -67,15 +65,6 @@ var errBypassInSelector = errors.New("обход DPI не может быть в
 
 func bypassHopError(p Profile) error {
 	return hopError("Обход DPI «" + firstNonEmpty(p.Name, "DPI") + "» может быть только первым в цепочке: он меняет то, что видит ваш провайдер.")
-}
-
-// beforeServer is the bypass in front of a server, whose address is on no list of blocked ones.
-func beforeServer(p Profile) Profile {
-	if isBypass(p) && str(p.Outbound["engine"]) == "zapret2" {
-		p.Outbound = copyMap(p.Outbound)
-		p.Outbound["ipset"] = "any"
-	}
-	return p
 }
 
 // resolveBypassRemotely: the provider's resolver lies about blocked names. The remote one is reached through the bypass

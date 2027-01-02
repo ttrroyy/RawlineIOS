@@ -30,6 +30,9 @@ func TestFormTemplatesAreAccepted(t *testing.T) {
 				obj[key] = value
 			}
 		}
+		if obj["type"] == "dpi" {
+			obj["strategy"] = "-s1+s" // the editor puts a ready one here
+		}
 		filled, _ := json.Marshal(obj)
 		saved, err := ProfileFromEditor("home", string(filled))
 		if err != nil {

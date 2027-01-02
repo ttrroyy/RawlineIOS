@@ -757,10 +757,12 @@ func buildProbeConfig(profiles []Profile, settings Settings, native bool) (RunCo
 	if len(skipped) == len(profiles) {
 		return RunConfig{}, skipped, errors.New("nothing to test")
 	}
-	if folder := bypassFolder(); folder != "" {
-		// The app has no working directory of the core: its tests find the downloaded strategies by their path.
-		for _, item := range set.outbounds {
-			if out, _ := item.(map[string]any); out["type"] == "dpi" {
+	for _, item := range set.outbounds {
+		if out, _ := item.(map[string]any); out["type"] == "dpi" {
+			// A strategy that cannot run must not stop the test of the others.
+			out["probe"] = true
+			// The app has no working directory of the core: its tests find the downloaded strategies by their path.
+			if folder := bypassFolder(); folder != "" {
 				out["folder"] = folder
 			}
 		}

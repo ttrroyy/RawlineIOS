@@ -1473,7 +1473,6 @@
     "2/fake:blob=fake_default_quic:repeats=6"
    ],
    "fake_sni": "www.example.com",
-   "driver": true,
    "game_filter": true,
    "ipset": "any",
    "youtube": "ws-fake",

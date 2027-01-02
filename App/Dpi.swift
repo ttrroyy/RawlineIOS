@@ -8,7 +8,7 @@ enum DpiClient {
         let url: String
     }
 
-    static let zapret = "zapret2", byedpi = "byedpi", telegram = "tgws"
+    static let byedpi = "byedpi", telegram = "tgws"
 
     static let sites = [
         Site(title: "YouTube", url: "https://www.youtube.com/generate_204"),
@@ -52,7 +52,7 @@ enum DpiClient {
     static func presetTitle(_ preset: String) -> String { preset.firstIndex(of: ":").map { String(preset[preset.index(after: $0)...]) } ?? "" }
 
     static func kindTitle(_ engine: String) -> String {
-        engine == telegram ? "Telegram WS" : engine == byedpi ? "ByeDPI" : "zapret2"
+        engine == telegram ? "Telegram WS" : "ByeDPI"
     }
 
     /// The outbound of a saved bypass.
@@ -65,8 +65,6 @@ enum DpiClient {
         let preset = text(outbound["preset"])
         return preset.isEmpty ? String(localized: "Своя стратегия") : presetTitle(preset)
     }
-
-    static let builtInMode = String(localized: "Встроенный режим: iOS не даёт приложениям менять чужие пакеты. Приёмы применяются к соединениям самого Rawline, часть из них – приблизительно.")
 
     private static let sign = try? NSRegularExpression(
         pattern: #"--lua-desync=|--dpi-desync=|\b(?:winws2?|nfqws2?|ciadpi|byedpi)(?:\.exe)?\b[^\n]*\s-"#, options: .caseInsensitive)
@@ -123,7 +121,7 @@ enum DpiClient {
 @MainActor
 final class DpiModel: ObservableObject {
     struct Form {
-        var engine = DpiClient.zapret
+        var engine = DpiClient.byedpi
         /// "auto", "all", "own" or the id of a ready strategy.
         var choice = "auto"
         var sites: Set<String> = ["YouTube", "Discord"]
@@ -190,9 +188,6 @@ final class DpiModel: ObservableObject {
         if form.engine == DpiClient.telegram { outbound["cloudflare"] = true } else {
             outbound["preset"] = id
             outbound["strategy"] = DpiClient.text(preset?["strategy"])
-        }
-        if form.engine == DpiClient.zapret, form.choice == "auto", let own = DpiClient.site(form.ownSite), own.title.contains(".") {
-            outbound["hosts"] = [own.title]
         }
         let typed = form.name.trimmingCharacters(in: .whitespaces)
         let title = DpiClient.presetTitle(id)
@@ -267,9 +262,7 @@ final class DpiModel: ObservableObject {
         _ = await (first, second, third)
         guard run == mine else { return }
         guard let best = search.best else {
-            problem = form.engine == DpiClient.zapret
-                ? String(localized: "Ни одна стратегия не открыла эти сайты. Обновите стратегии, попробуйте ByeDPI или подключитесь к серверу.")
-                : String(localized: "Ни одна стратегия не открыла эти сайты. Попробуйте zapret2 или подключитесь к серверу.")
+            problem = String(localized: "Ни одна стратегия не открыла эти сайты. Обновите стратегии или подключитесь к серверу.")
             return
         }
         if best.closed.isEmpty { save([best.json]) } else { found = Found(name: best.name, json: best.json, closed: best.closed) }
@@ -341,10 +334,6 @@ struct DpiView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.updating)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Режим")
-                    Text(verbatim: DpiClient.builtInMode).font(.caption).foregroundStyle(.secondary)
-                }
             } header: { Text("Стратегии") }.mobileRow()
         }
         .mobileForm()
@@ -375,13 +364,12 @@ struct DpiView: View {
 
     private var source: String {
         let source = model.catalog["source"] as? [String: Any] ?? [:]
-        let version = DpiClient.text(source["version"])
-        guard !source.isEmpty else { return String(localized: "Загружает свежие стратегии и списки сайтов Flowseal.") }
+        guard !source.isEmpty else { return String(localized: "Загружает свежие стратегии ByeDPI и адреса Telegram.") }
         guard let updated = source["updated"] as? Double, updated > 0 else {
-            return String(localized: "Готовые стратегии: Flowseal \(version), из комплекта Rawline.")
+            return String(localized: "Готовые стратегии из комплекта Rawline.")
         }
         let date = Date(timeIntervalSince1970: updated).formatted(date: .abbreviated, time: .shortened)
-        return String(localized: "Готовые стратегии: Flowseal \(version), обновлены \(date).")
+        return String(localized: "Готовые стратегии обновлены \(date).")
     }
 
     private func row(_ profile: StoredProfile) -> some View {
@@ -481,7 +469,7 @@ extension DpiClient {
     /// What the editor of a new bypass starts from.
     static func template(_ engine: String) -> String {
         engine == telegram ? #"{"type":"dpi","engine":"tgws","cloudflare":true}"#
-            : engine == byedpi ? #"{"type":"dpi","engine":"byedpi"}"# : #"{"type":"dpi","engine":"zapret2","driver":true}"#
+            : #"{"type":"dpi","engine":"byedpi"}"#
     }
 }
 
@@ -494,8 +482,7 @@ struct DpiAddView: View {
     @State private var form = DpiModel.Form()
 
     private static let kinds: [(id: String, title: LocalizedStringKey, about: LocalizedStringKey)] = [
-        (DpiClient.zapret, "zapret2", "Самый сильный: сайты, видео, голос Discord и игры."),
-        (DpiClient.byedpi, "ByeDPI", "Простой: только сайты."),
+        (DpiClient.byedpi, "ByeDPI", "Открывает заблокированные сайты."),
         (DpiClient.telegram, "Telegram через WebSocket", "Только для Telegram: сообщения, фото и видео, но не звонки."),
     ]
 

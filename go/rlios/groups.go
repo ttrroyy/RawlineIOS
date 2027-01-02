@@ -256,7 +256,6 @@ func (s *proxySet) addChain(p Profile, tag, detour string) error {
 		if i == len(members)-1 {
 			hop = tag
 		} else {
-			m = beforeServer(m)
 		}
 		if err := s.add(m, hop, prev); err != nil {
 			return err

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const zapretText = `{"type":"dpi","tag":"Z","engine":"zapret2","preset":"flowseal:general","strategy":"--filter-tcp=443 --lua-desync=fake:blob=x","hosts":["example.com"],"folder":"/etc"}`
+const bypassText = `{"type":"dpi","tag":"Z","engine":"byedpi","preset":"byebyedpi:1","strategy":"-s1+s","hosts":["example.com"],"folder":"/etc"}`
 
 func bypassOf(t *testing.T, text string) Profile {
 	t.Helper()
@@ -33,8 +33,8 @@ func outboundOf(t *testing.T, run RunConfig, tag string) map[string]any {
 
 // The bypass is a profile of its own: imported, shared back, dialled directly and resolving blocked names past the provider.
 func TestBypassProfile(t *testing.T) {
-	p := bypassOf(t, zapretText)
-	if p.Type != "dpi" || p.Name != "Z" || p.Outbound["driver"] != true || p.Outbound["folder"] != nil {
+	p := bypassOf(t, bypassText)
+	if p.Type != "dpi" || p.Name != "Z" || p.Outbound["hosts"] != nil || p.Outbound["folder"] != nil {
 		t.Fatalf("%+v", p)
 	}
 	settings := DefaultSettings()
@@ -44,7 +44,7 @@ func TestBypassProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := outboundOf(t, run, tagProxy)
-	if resolver, _ := out["domain_resolver"].(map[string]any); out["type"] != "dpi" || resolver["server"] != tagDNSRemote || out["ipset"] != nil {
+	if resolver, _ := out["domain_resolver"].(map[string]any); out["type"] != "dpi" || resolver["server"] != tagDNSRemote {
 		t.Errorf("%v", out)
 	}
 	settings.RemoteDNS = "https://dns.google/dns-query"
@@ -57,17 +57,17 @@ func TestBypassProfile(t *testing.T) {
 	p.Link = ""
 	b, _ := json.Marshal(p)
 	again := bypassOf(t, ShareLink(string(b)))
-	if str(again.Outbound["preset"]) != "flowseal:general" || again.Name != "Z" {
+	if str(again.Outbound["preset"]) != "byebyedpi:1" || again.Name != "Z" {
 		t.Errorf("%+v", again)
 	}
-	edited, err := ProfileFromEditor("N", zapretText)
+	edited, err := ProfileFromEditor("N", bypassText)
 	if err != nil || !strings.Contains(edited, `"type":"dpi"`) {
 		t.Errorf("%s %v", edited, err)
 	}
 }
 
 func TestBypassPlaces(t *testing.T) {
-	bypass := bypassOf(t, zapretText)
+	bypass := bypassOf(t, bypassText)
 	server := bypassOf(t, `{"type":"trojan","tag":"S","server":"192.0.2.1","server_port":443,"password":"x","tls":{"enabled":true}}`)
 	chain, err := NewGroup("chain", "", []Profile{bypass, server})
 	if err != nil {
@@ -77,14 +77,11 @@ func TestBypassPlaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := outboundOf(t, run, "proxy-hop0"); out["ipset"] != "any" {
-		t.Errorf("the server's address is on no list: %v", out)
+	if out := outboundOf(t, run, "proxy-hop0"); out["type"] != "dpi" {
+		t.Errorf("%v", out)
 	}
 	if out := outboundOf(t, run, tagProxy); out["detour"] != "proxy-hop0" {
 		t.Errorf("%v", out)
-	}
-	if bypass.Outbound["ipset"] != nil {
-		t.Error("the profile itself was changed")
 	}
 	if _, err = NewGroup("chain", "", []Profile{server, bypass}); err == nil || !strings.Contains(err.Error(), "первым в цепочке") {
 		t.Errorf("%v", err)
@@ -107,13 +104,14 @@ func TestBypassMistakes(t *testing.T) {
 		`{"type":"dpi","engine":"other"}`:                                           "неизвестный способ",
 		`{"type":"dpi","engine":"byedpi"}`:                                          "стратегию",
 		`{"type":"dpi","engine":"byedpi","strategy":"-s1","fake_sni":"not a site"}`: "не имя сайта",
+		`{"type":"dpi","engine":"zapret2","preset":"flowseal:general"}`:             "Выберите ByeDPI",
 	} {
 		if _, err := ParseText(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", text, err)
 		}
 	}
-	p := bypassOf(t, `{"type":"dpi","tag":"T","engine":"tgws","cloudflare":true,"strategy":"-s1","driver":true}`)
-	if p.Outbound["cloudflare"] != true || p.Outbound["strategy"] != nil || p.Outbound["driver"] != nil {
+	p := bypassOf(t, `{"type":"dpi","tag":"T","engine":"tgws","cloudflare":true,"strategy":"-s1","ipset":"any"}`)
+	if p.Outbound["cloudflare"] != true || p.Outbound["strategy"] != nil || p.Outbound["ipset"] != nil {
 		t.Errorf("%v", p.Outbound)
 	}
 	was := dataDir
@@ -123,7 +121,7 @@ func TestBypassMistakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := outboundOf(t, run, ProbeTag(0)); !strings.HasSuffix(str(out["folder"]), "dpi") {
+	if out := outboundOf(t, run, ProbeTag(0)); !strings.HasSuffix(str(out["folder"]), "dpi") || out["probe"] != true {
 		t.Errorf("%v", out)
 	}
 }

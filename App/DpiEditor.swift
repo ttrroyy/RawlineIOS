@@ -17,8 +17,6 @@ struct DpiFormFields: View {
     @State private var guideEngine = ""
     @State private var blocks: [[String: Any]] = []
     @State private var problem = ""
-    @State private var warnings: [String] = []
-    @State private var rough: [String] = []
     /// The strategy behind the rows.
     @State private var shown = ""
     @State private var request = 0
@@ -30,20 +28,16 @@ struct DpiFormFields: View {
     @State private var askingSite = false
     @State private var typedSite = ""
 
-    private static let trick = "--lua-desync="
-
     private enum Sheet: Identifiable {
         case parts
         case tricks(block: [String: Any], experienced: Bool)
         case trick([String: Any])
-        case part([String: Any])
         case text
         var id: String {
             switch self {
             case .parts: return "parts"
             case .tricks(let block, let experienced): return "tricks" + DpiClient.text(block["id"]) + String(experienced)
             case .trick(let item): return "trick" + DpiClient.text(item["id"])
-            case .part(let item): return "part" + DpiClient.text(item["id"])
             case .text: return "text"
             }
         }
@@ -52,7 +46,6 @@ struct DpiFormFields: View {
     private var outbound: [String: Any] { ProfileFormFields.object(text) ?? [:] }
     private func value(_ key: String) -> String { DpiClient.text(outbound[key]) }
     private var engine: String { value("engine") }
-    private var zapret: Bool { engine == DpiClient.zapret }
     private var telegram: Bool { engine == DpiClient.telegram }
     private var disabled: [String] { Self.names(outbound["disabled"]) }
 
@@ -88,7 +81,7 @@ struct DpiFormFields: View {
         Group {
             Section {
                 PrefChoiceRow(title: String(localized: "Способ"), options: [
-                    ("zapret2", DpiClient.zapret), ("ByeDPI", DpiClient.byedpi), (String(localized: "Telegram через WebSocket"), DpiClient.telegram),
+                    ("ByeDPI", DpiClient.byedpi), (String(localized: "Telegram через WebSocket"), DpiClient.telegram),
                 ], selection: Binding(get: { engine }, set: { if $0 != engine { choose(engine: $0) } }))
                 Text(about).font(.footnote).foregroundStyle(.secondary)
                 if !telegram {
@@ -104,23 +97,8 @@ struct DpiFormFields: View {
             } else {
                 parts
                 Section {
-                    if zapret {
-                        PrefChoiceRow(title: String(localized: "Работает"), options: [
-                            (String(localized: "Только из списков стратегии"), ""), (String(localized: "И для известных заблокированных адресов"), "loaded"),
-                            (String(localized: "Для всех сайтов"), "any"),
-                        ], selection: Binding(get: { value("ipset") == "none" ? "" : value("ipset") }, set: { set(["ipset": $0]) }))
-                        PrefTextRow(title: String(localized: "Добавить сайты"), value: sites("hosts"), multiline: true,
-                                    placeholder: String(localized: "например, example.com"))
-                        PrefTextRow(title: String(localized: "Не трогать сайты"), value: sites("exclude_hosts"), multiline: true,
-                                    placeholder: String(localized: "Добавьте сайт, если он перестал открываться"))
-                        Toggle("Применять и к играм (порты 1024–65535)", isOn: flag("game_filter"))
-                        PrefChoiceRow(title: String(localized: "Видео YouTube"), options: [
-                            (String(localized: "Обычный"), ""), (String(localized: "Через WebSocket: ложный пакет"), "ws-fake"),
-                            (String(localized: "Через WebSocket: другой порядок"), "ws-disorder"), (String(localized: "Через WebSocket: другой порядок, 2"), "ws-disorder2"),
-                        ], selection: string("youtube"))
-                    }
                     PrefTextRow(title: String(localized: "Имя в ложных пакетах"), value: string("fake_sni", lowercased: true), placeholder: "www.google.com")
-                } header: { Text(zapret ? "Для каких сайтов и игр" : "Дополнительно") } footer: {
+                } header: { Text("Дополнительно") } footer: {
                     Text("Имя в ложных пакетах увидит фильтр вместо настоящего. Должно быть именем сайта, который у вас открывается.")
                 }.mobileRow()
             }
@@ -137,8 +115,7 @@ struct DpiFormFields: View {
 
     private var about: LocalizedStringKey {
         if telegram { return "Только для Telegram: его соединения уходят как обычный сайт. Звонки идут напрямую." }
-        return zapret ? "Самый сильный способ: сайты, видео, голос и игры. На iPhone работает встроенный режим: приёмы применяются к соединениям самого Rawline, часть из них – приблизительно."
-            : "Простой способ: меняет только соединения самого Rawline."
+        return "Меняет только соединения самого Rawline. Сервер не нужен."
     }
 
     private var strategies: [(String, String)] {
@@ -169,14 +146,8 @@ struct DpiFormFields: View {
         Section {
             if !problem.isEmpty { Text(verbatim: problem).font(.footnote).foregroundStyle(.red) }
             if blocks.isEmpty && problem.isEmpty && started && value("preset").isEmpty {
-                Text("Стратегия пока пустая. Нажмите «Добавить часть» и выберите, что нужно открыть: сайты, YouTube, голос Discord или игры. Каждая часть сразу готова к работе.")
+                Text("Стратегия пока пустая. Выберите готовую выше или нажмите «Добавить часть»: она сразу готова к работе.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }
-            if !warnings.isEmpty {
-                Text("Во встроенном режиме не сработает: \(warnings.joined(separator: "; "))").font(.footnote).foregroundStyle(.secondary)
-            }
-            if !rough.isEmpty {
-                Text("Во встроенном режиме сработает приблизительно, без параметров в скобках: \(rough.joined(separator: "; "))").font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(lines) { line in row(line) }
             Button { sheet = .parts } label: { Label("Добавить часть", systemImage: "plus") }.disabled(guide.isEmpty)
@@ -184,7 +155,7 @@ struct DpiFormFields: View {
                 PrefLabel(title: String(localized: "Текст стратегии"), summary: String(localized: "Вставить, скопировать или написать с подсказками"))
             }.buttonStyle(.plain)
         } header: { Text("Части стратегии") } footer: {
-            Text("Часть отвечает за один вид соединений: сайты, YouTube, голос Discord, игры.")
+            Text("Части пробуются по порядку: следующая берётся, если предыдущая не помогла или не подходит соединению.")
         }.mobileRow()
     }
 
@@ -197,7 +168,6 @@ struct DpiFormFields: View {
                 if let trick = line.trick {
                     Button { sheet = .trick(trick) } label: { Label("Настроить", systemImage: "slider.horizontal.3") }
                 } else {
-                    if zapret { Button { sheet = .part(line.block) } label: { Label("Для каких соединений", systemImage: "slider.horizontal.3") } }
                     Button { sheet = .tricks(block: line.block, experienced: false) } label: { Label("Добавить приём", systemImage: "plus") }
                 }
                 Button(role: .destructive) { change(["action": "remove", "id": id]) } label: { Label("Удалить", systemImage: "trash") }
@@ -240,20 +210,9 @@ struct DpiFormFields: View {
                            more: rare && !experienced ? { next(.tricks(block: block, experienced: true)) } : nil) { item in
                 let quic = DpiClient.text(item["example_udp"])
                 let example = udp && !tcp && !quic.isEmpty ? quic : DpiClient.text(item["example"])
-                change(["action": "add", "id": DpiClient.text(block["id"]), "text": zapret ? Self.trick + example : example])
+                change(["action": "add", "id": DpiClient.text(block["id"]), "text": example])
             }
         case .trick(let item): trickForm(item)
-        case .part(let block):
-            let parameters = DpiClient.list(guide["fields"])
-            let now = (block["fields"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
-            DpiParameterSheet(title: String(localized: "Часть стратегии"),
-                              about: String(localized: "Здесь выбирается, к каким соединениям относятся приёмы этой части. Пустое поле – без ограничения."),
-                              parameters: parameters, values: now) { filled in
-                var fields: [String: String] = [:]
-                for parameter in parameters { fields[DpiClient.text(parameter["id"])] = "" }
-                for (id, value) in filled { fields[id] = value }
-                change(["action": "part", "id": DpiClient.text(block["id"]), "fields": fields])
-            }
         case .text:
             DpiTextSheet(engine: engine, start: shown.isEmpty ? value("strategy") : shown) { typed in
                 set(["preset": "", "strategy": typed])
@@ -270,30 +229,14 @@ struct DpiFormFields: View {
 
     private func trickForm(_ item: [String: Any]) -> some View {
         let text = DpiClient.text(item["detail"])
-        let pieces = text.components(separatedBy: ":")
-        let name = zapret ? pieces[0] : String(text.prefix(2))
+        let name = String(text.prefix(2))
         let described = DpiClient.list(guide["tricks"]).first { DpiClient.text($0["id"]) == name } ?? [:]
         let parameters = DpiClient.list(described["params"])
-        let known = Set(parameters.map { DpiClient.text($0["id"]) })
-        var values: [String: String] = [:], unknown: [String] = []
-        if zapret {
-            for piece in pieces.dropFirst() {
-                let pair = piece.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-                values[pair[0]] = pair.count > 1 ? pair[1] : ""
-                if !known.contains(pair[0]) { unknown.append(piece) }
-            }
-        } else {
-            values["value"] = text.dropFirst(2).trimmingCharacters(in: CharacterSet(charactersIn: " \""))
-        }
+        let values = ["value": text.dropFirst(2).trimmingCharacters(in: CharacterSet(charactersIn: " \""))]
         let title = DpiClient.text(described["title"])
         return DpiParameterSheet(title: title.isEmpty ? name : title, about: DpiClient.text(described["about"]), parameters: parameters, values: values) { filled in
-            let next: String
-            if zapret {
-                next = Self.trick + ([name] + filled.map { $0.1.isEmpty ? $0.0 : $0.0 + "=" + $0.1 } + unknown).joined(separator: ":")
-            } else {
-                let value = filled.first?.1 ?? ""
-                next = value.contains(" ") ? "\(name) \"\(value)\"" : name + value
-            }
+            let value = filled.first?.1 ?? ""
+            let next = value.contains(" ") ? "\(name) \"\(value)\"" : name + value
             change(["action": "replace", "id": DpiClient.text(item["id"]), "text": next])
         }
     }
@@ -316,7 +259,7 @@ struct DpiFormFields: View {
 
     private func choose(engine next: String) {
         text = ProfileFormFields.pretty(DpiClient.template(next))
-        (shown, blocks, problem, warnings, rough, checkText) = ("", [], "", [], [], "")
+        (shown, blocks, problem, checkText) = ("", [], "", "")
         if next != DpiClient.telegram { firstPreset() }
         loadGuide()
         describe(chosen: true)
@@ -344,14 +287,13 @@ struct DpiFormFields: View {
         }
     }
 
-    /// `driver` false: what does not work here is said, whatever the profile asks for on a computer.
-    private var fields: [String: Any] { ["engine": engine, "preset": value("preset"), "strategy": value("strategy"), "driver": false] }
+    private var fields: [String: Any] { ["engine": engine, "preset": value("preset"), "strategy": value("strategy")] }
 
     private func describe(chosen: Bool = false) {
         request += 1
         let number = request
         if telegram || value("preset").isEmpty && value("strategy").isEmpty {
-            (blocks, problem, warnings, rough) = ([], "", [], [])
+            (blocks, problem) = ([], "")
             return
         }
         let asked = fields
@@ -363,8 +305,6 @@ struct DpiFormFields: View {
 
     private func show(_ answer: [String: Any], keep: Bool) {
         problem = DpiClient.text(answer["error"])
-        warnings = answer["warnings"] as? [String] ?? []
-        rough = answer["rough"] as? [String] ?? []
         guard problem.isEmpty else { return }
         shown = DpiClient.text(answer["strategy"])
         blocks = DpiClient.list(answer["blocks"])
@@ -617,7 +557,7 @@ private struct DpiTextSheet: View {
                     }
                     .buttonStyle(.borderless)
                 } footer: {
-                    Text("Подойдёт строка ByeDPI, параметры zapret2 или весь текст файла .bat.")
+                    Text("Подойдёт строка ByeDPI.")
                 }.mobileRow()
                 if !offers.isEmpty {
                     Section("Подсказки") {
@@ -697,7 +637,7 @@ private struct DpiTextSheet: View {
         Task {
             // A mistake is said here, while the text is still at hand.
             if !typed.isEmpty {
-                problem = DpiClient.text(await DpiClient.ask("describe", ["engine": engine, "strategy": typed, "driver": false])["error"])
+                problem = DpiClient.text(await DpiClient.ask("describe", ["engine": engine, "strategy": typed])["error"])
                 guard problem.isEmpty else { return }
             }
             dismiss()
