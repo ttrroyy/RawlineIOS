@@ -573,7 +573,7 @@
    "password": "p:w@1/?#",
    "multiplexing": "MULTIPLEXING_HIGH",
    "server_ports": [
-    "9000:9010"
+    "9000-9010"
    ]
   }
  },
@@ -922,7 +922,6 @@
    ],
    "mtu": 1280,
    "http_version": 2,
-   "disable_version_fallback": true,
    "tls": {
     "enabled": true,
     "server_name": "a.example.com"
@@ -936,8 +935,8 @@
    "tag": "Дом 1",
    "server": "vpn.example.com",
    "server_port": 8443,
-   "private_key": "k1",
-   "server_public_key": "abababababababababababababababababababababababababababababababab",
+   "private_key": "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
+   "server_public_key": "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc",
    "connections": 4,
    "padding_rate": 0.25,
    "http_mask": {
@@ -973,7 +972,7 @@
    "type": "netbird",
    "tag": "Дом 1",
    "management_url": "https://nb.example.com",
-   "setup_key": "k",
+   "setup_key": "11111111-2222-4333-8444-555555555555",
    "hostname": "phone",
    "pre_shared_key": "YNqHbfBQKaGvzefSSbsGp0Ddv3Tlcs2JrJ1lnv9ZdF8=",
    "tunnel_dns": "strict"
@@ -991,14 +990,14 @@
     "test_hash_123456789",
     "test_hash_987654321"
    ],
-   "mode": "udp",
+   "mode": "raw",
    "raw_port": 56001,
    "workers": 9,
    "turn_tcp": true,
    "direct_port": 56002,
    "custom_turn_ips": "192.0.2.7",
-   "obfs": "srtp",
-   "go_dns": "1.1.1.1",
+   "obfs": "unified",
+   "go_dns": "yandex",
    "captcha_mode": "auto"
   }
  },
@@ -1016,10 +1015,10 @@
    ],
    "workers": 8,
    "turn_tcp": true,
-   "obfs": "srtp",
+   "obfs": "unified",
    "turn_transport": "tcp",
    "csqtt_version": "3.0.0",
-   "dpi_split": true,
+   "dpi_split": "light",
    "custom_turn_ips": "192.0.2.7"
   }
  },
@@ -1037,7 +1036,7 @@
     "test_hash_123456789",
     "test_hash_987654321"
    ],
-   "workers": 8,
+   "workers": 9,
    "captcha_mode": "auto",
    "tcp_only": true,
    "turn_sni": "t.example.com",

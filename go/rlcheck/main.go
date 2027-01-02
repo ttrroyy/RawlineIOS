@@ -487,7 +487,8 @@ func main() {
 	_ = json.Unmarshal(text, &formats)
 	for _, f := range formats {
 		list, err := rlios.ParseText("rawline://add/" + b64(string(f.Profile)))
-		if err != nil || list[0].Carrier != nil { // refused by design or a transport of our own, both tested in rlios
+		// Refused by design or a transport of our own, both tested in rlios. Naive is a library of the iOS build, not of this one.
+		if err != nil || list[0].Carrier != nil || list[0].Outbound["type"] == "naive" {
 			continue
 		}
 		extra["format "+f.Name] = func() (rlios.Profile, error) { return list[0], nil }
