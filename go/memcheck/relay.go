@@ -30,6 +30,7 @@ import (
 
 	"RawlineCore/carriers/qwdtt"
 
+	"github.com/SUDOKU-ASCII/tsudoku/session"
 	"github.com/pion/turn/v5"
 )
 
@@ -108,6 +109,16 @@ func relaySamples(dir string, port int) []sample {
 					"-upstream", fmt.Sprintf("127.0.0.1:%d", port-2000))...)
 			}}
 	}
+	sudoku := func(udp string) sample {
+		key := base64.RawURLEncoding.EncodeToString
+		credential := must(session.Credential(key(client.Bytes())))
+		return sample{name: "sudoku, udp " + udp, relay: true, text: fmt.Sprintf(`{"outbounds":[{"type":"sudoku","tag":"s","server":"%s","server_port":%d,
+			"private_key":"%s","server_public_key":"%s","udp_mode":"%s","connections":4}]}`, outside, port, key(client.Bytes()), key(server.PublicKey().Bytes()), udp),
+			serve: func() {
+				program("tsudoku", "-c", file("sudoku.json", fmt.Sprintf(`{"listen":"%s","private-key":"%s","users":[{"alias":"u","key":"%s"}],"fallback":"127.0.0.1:1"}`,
+					peer, key(server.Bytes()), credential)))
+			}}
+	}
 	slipstream := must(json.Marshal(map[string]any{"tag": "s", "transport": map[string]any{"type": "slipstream", "domain": "s.test"},
 		"backend": map[string]any{"type": "socks"}, "resolvers": []string{fmt.Sprintf("127.0.0.1:%d", port)}}))
 	secret := strings.Repeat("memcheck", 4)
@@ -151,6 +162,8 @@ func relaySamples(dir string, port int) []sample {
 			program("ocserv", "-f", "-d", "2", "-c", conf)
 		}},
 		olcrtc("datachannel"), olcrtc("vp8channel"),
+		{name: "byedpi", relay: true, text: byedpi, serve: func() {}}, // no server: it goes to the address itself
+		sudoku("on"), sudoku("force"),
 		// OpenFlux over its own port; its other transports are documents and rooms of services that have no server to run.
 		{name: "openflux direct", relay: true, link: "openflux://v1/" + base64.RawURLEncoding.EncodeToString(packed.Bytes()), serve: func() {
 			program("openflux", "--role=exit", "--mode=l4", "--negotiate", "--transports=direct:100", "--direct-listen="+peer,

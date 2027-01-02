@@ -219,6 +219,9 @@ func samples(dir, pin string, port int) []sample {
 		{name: "xhttp h2 stream-one", link: base + "&type=xhttp&path=%2Fx&mode=stream-one", xray: vless("xhttp", xh)},
 		{name: "xhttp h3, upload unread", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3"), unread: true},
 		{name: "xhttp h3", link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
+		// Nothing of ByeDPI's own but the way an Xray server takes through it: out of Xray, into the core and out again.
+		{name: "xhttp h2 stream-up after byedpi", first: byedpi, link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
+		{name: "xhttp h3 after byedpi", first: byedpi, link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
 		{name: "vless grpc", link: base + "&type=grpc&serviceName=g", xray: vless("grpc", map[string]any{"grpcSettings": map[string]any{"serviceName": "g"}}, "h2")},
 		{name: "auto-select 30 raw", link: base, xray: vless("raw", nil), group: 30},
 		{name: "auto-select 30 raw, stall check", link: base, xray: vless("raw", nil), group: 30, stall: true},
@@ -504,6 +507,9 @@ var (
 	warpServer, warpClient = wgKey(90), wgKey(130)
 )
 
+// byedpi is a DPI bypass with the tricks that need the most of it: pieces out of order and split TLS records.
+const byedpi = `{"type":"dpi","tag":"t","engine":"byedpi","strategy":"-s1 -d3+s -s6+s -r1+s"}`
+
 // warpProfile leads to the test's own WireGuard server. Its second peer, which nothing goes to, has Cloudflare's key:
 // by that the profile is known for a WARP. It goes once the config is made (onlyPeer): a real one has a single peer.
 func warpProfile(server string, port int) *rlios.Profile {
@@ -542,7 +548,13 @@ func (s sample) profile() (rlios.Profile, error) {
 		return rlios.ParseLink(s.link) // most of these have no name after a #
 	}
 	if s.first != "" {
-		first, err := rlios.ParseLink(s.first + "#t")
+		var first rlios.Profile
+		var err error
+		if strings.HasPrefix(s.first, "{") {
+			first, err = parsed(s.first)
+		} else {
+			first, err = rlios.ParseLink(s.first + "#t")
+		}
 		if err != nil {
 			return first, err
 		}
@@ -555,8 +567,12 @@ func (s sample) profile() (rlios.Profile, error) {
 	if s.text == "" {
 		return rlios.ParseLink(s.link + "#t")
 	}
+	return parsed(s.text)
+}
+
+func parsed(document string) (rlios.Profile, error) {
 	var list []rlios.Profile
-	text, err := rlios.ParseLinks(s.text)
+	text, err := rlios.ParseLinks(document)
 	if err == nil {
 		err = json.Unmarshal([]byte(text), &list)
 	}
@@ -622,10 +638,11 @@ func client(s sample, originAddr string, mixedPort int) error {
 		onlyPeer(run.Core)
 	}
 	tests, testRules := testInbound(run.Core)
+	back, backRules := backInbounds(run.Core)
 	// The extension's core config with a loopback inbound in place of the tun.
 	tunPort := mixedPort + 2000
-	run.Core["inbounds"] = []any{mixed("kick", mixedPort+4000)}
-	rules := []any{map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"}}
+	run.Core["inbounds"] = append([]any{mixed("kick", mixedPort+4000)}, back...)
+	rules := append(backRules, map[string]any{"inbound": []string{"kick"}, "outbound": "tun-in"})
 	if s.held {
 		run.Core["inbounds"], rules = append(run.Core["inbounds"].([]any), tests), append(rules, testRules...)
 	}

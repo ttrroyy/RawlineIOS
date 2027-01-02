@@ -41,6 +41,24 @@ func testInbound(core map[string]any) (in any, rules []any) {
 	return in, rules
 }
 
+// backInbounds are the way an Xray server takes back into the core, to the hop before it (rlios backToCore).
+func backInbounds(core map[string]any) (in, rules []any) {
+	tags := map[string]bool{}
+	for _, item := range core["inbounds"].([]any) {
+		if m, ok := item.(map[string]any); ok && m["type"] == "socks" {
+			in, tags[m["tag"].(string)] = append(in, item), true
+		}
+	}
+	route, _ := core["route"].(map[string]any)
+	list, _ := route["rules"].([]any)
+	for _, item := range list {
+		if from, ok := item.(map[string]any)["inbound"].([]string); ok && tags[from[0]] {
+			rules = append(rules, item)
+		}
+	}
+	return in, rules
+}
+
 func heldProfile(running, p rlios.Profile, ping bool) (out rlios.Profile, err error) {
 	was, _ := json.Marshal([]rlios.Profile{running})
 	asked, _ := json.Marshal(p)

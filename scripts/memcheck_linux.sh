@@ -10,6 +10,8 @@ export CGO_ENABLED=0 SERVERS="$RUNNER_TEMP/servers"
 cd "$CORE_DIR/core"
 TAGS=memcheck,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp
 go build -ldflags=-checklinkname=0 -tags $TAGS -o "$SERVERS/memcheck" ./cmd/memcheck
+# Sudoku's server, of the version the client is of.
+go -C "$(go list -m -f '{{.Dir}}' github.com/SUDOKU-ASCII/tsudoku)" build -o "$SERVERS/tsudoku" ./cmd/tsudoku
 # AIVPN is a library of Rust, so this one has cgo.
 CGO_ENABLED=1 CGO_LDFLAGS="-L$SERVERS -laivpn_core -Wl,-rpath,$SERVERS" go build -ldflags=-checklinkname=0 -tags $TAGS,memcheck_aivpn -o "$SERVERS/memcheck-aivpn" ./cmd/memcheck
 # The relay transports' own servers, of the commits prepare_core_ios.sh took the clients from.
