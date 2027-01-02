@@ -222,6 +222,7 @@ func samples(dir, pin string, port int) []sample {
 		// Nothing of ByeDPI's own but the way an Xray server takes through it: out of Xray, into the core and out again.
 		{name: "xhttp h2 stream-up after byedpi", first: byedpi, link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
 		{name: "xhttp h3 after byedpi", first: byedpi, link: base + "&type=xhttp&path=%2Fx&alpn=h3", xray: vless("xhttp", xh, "h3")},
+		{name: "xhttp h2 stream-up after nodpi", first: nodpi, link: base + "&type=xhttp&path=%2Fx&mode=stream-up", xray: vless("xhttp", xh)},
 		{name: "vless grpc", link: base + "&type=grpc&serviceName=g", xray: vless("grpc", map[string]any{"grpcSettings": map[string]any{"serviceName": "g"}}, "h2")},
 		{name: "auto-select 30 raw", link: base, xray: vless("raw", nil), group: 30},
 		{name: "auto-select 30 raw, stall check", link: base, xray: vless("raw", nil), group: 30, stall: true},
@@ -509,6 +510,9 @@ var (
 
 // byedpi is a DPI bypass with the tricks that need the most of it: pieces out of order and split TLS records.
 const byedpi = `{"type":"dpi","tag":"t","engine":"byedpi","strategy":"-s1 -d3+s -s6+s -r1+s"}`
+
+// nodpi races several connections for each one it opens: the most memory a bypass can ask for.
+const nodpi = `{"type":"dpi","tag":"t","engine":"nodpi","strategy":"--no-blacklist"}`
 
 // warpProfile leads to the test's own WireGuard server. Its second peer, which nothing goes to, has Cloudflare's key:
 // by that the profile is known for a WARP. It goes once the config is made (onlyPeer): a real one has a single peer.

@@ -47,6 +47,7 @@ struct DpiFormFields: View {
     private func value(_ key: String) -> String { DpiClient.text(outbound[key]) }
     private var engine: String { value("engine") }
     private var telegram: Bool { engine == DpiClient.telegram }
+    private var nodpi: Bool { engine == DpiClient.nodpi }
     private var disabled: [String] { Self.names(outbound["disabled"]) }
 
     private static func names(_ value: Any?) -> [String] { value as? [String] ?? (value as? String).map { [$0] } ?? [] }
@@ -81,7 +82,7 @@ struct DpiFormFields: View {
         Group {
             Section {
                 PrefChoiceRow(title: String(localized: "Способ"), options: [
-                    ("ByeDPI", DpiClient.byedpi), (String(localized: "Telegram через WebSocket"), DpiClient.telegram),
+                    ("ByeDPI", DpiClient.byedpi), ("NoDPI", DpiClient.nodpi), (String(localized: "Telegram через WebSocket"), DpiClient.telegram),
                 ], selection: Binding(get: { engine }, set: { if $0 != engine { choose(engine: $0) } }))
                 Text(about).font(.footnote).foregroundStyle(.secondary)
                 if !telegram {
@@ -96,11 +97,19 @@ struct DpiFormFields: View {
                 } header: { Text(verbatim: "Telegram") }.mobileRow()
             } else {
                 parts
-                Section {
-                    PrefTextRow(title: String(localized: "Имя в ложных пакетах"), value: string("fake_sni", lowercased: true), placeholder: "www.google.com")
-                } header: { Text("Дополнительно") } footer: {
-                    Text("Имя в ложных пакетах увидит фильтр вместо настоящего. Должно быть именем сайта, который у вас открывается.")
-                }.mobileRow()
+                if nodpi {
+                    Section {
+                        PrefTextRow(title: String(localized: "Добавить сайты"), value: sites("hosts"), multiline: true, placeholder: String(localized: "например, example.com"))
+                        PrefTextRow(title: String(localized: "Не трогать сайты"), value: sites("exclude_hosts"), multiline: true,
+                                    placeholder: String(localized: "Добавьте сайт, если он перестал открываться"))
+                    } header: { Text("Для каких сайтов") }.mobileRow()
+                } else {
+                    Section {
+                        PrefTextRow(title: String(localized: "Имя в ложных пакетах"), value: string("fake_sni", lowercased: true), placeholder: "www.google.com")
+                    } header: { Text("Дополнительно") } footer: {
+                        Text("Имя в ложных пакетах увидит фильтр вместо настоящего. Должно быть именем сайта, который у вас открывается.")
+                    }.mobileRow()
+                }
             }
             check
         }
@@ -115,6 +124,7 @@ struct DpiFormFields: View {
 
     private var about: LocalizedStringKey {
         if telegram { return "Только для Telegram: его соединения уходят как обычный сайт. Звонки идут напрямую." }
+        if nodpi { return "Сам пробует несколько приёмов сразу и оставляет сработавший. Только сайты, без голоса и игр. Сервер не нужен." }
         return "Меняет только соединения самого Rawline. Сервер не нужен."
     }
 
@@ -166,7 +176,8 @@ struct DpiFormFields: View {
         return HStack(spacing: 10) {
             Menu {
                 if let trick = line.trick {
-                    Button { sheet = .trick(trick) } label: { Label("Настроить", systemImage: "slider.horizontal.3") }
+                    // What NoDPI does by itself is only switched on and off.
+                    if !detail.isEmpty { Button { sheet = .trick(trick) } label: { Label("Настроить", systemImage: "slider.horizontal.3") } }
                 } else {
                     Button { sheet = .tricks(block: line.block, experienced: false) } label: { Label("Добавить приём", systemImage: "plus") }
                 }
@@ -229,14 +240,14 @@ struct DpiFormFields: View {
 
     private func trickForm(_ item: [String: Any]) -> some View {
         let text = DpiClient.text(item["detail"])
-        let name = String(text.prefix(2))
+        let name = nodpi ? (text.firstIndex(of: "=").map { String(text[...$0]) } ?? text) : String(text.prefix(2))
         let described = DpiClient.list(guide["tricks"]).first { DpiClient.text($0["id"]) == name } ?? [:]
         let parameters = DpiClient.list(described["params"])
-        let values = ["value": text.dropFirst(2).trimmingCharacters(in: CharacterSet(charactersIn: " \""))]
+        let values = ["value": text.dropFirst(name.count).trimmingCharacters(in: CharacterSet(charactersIn: " \""))]
         let title = DpiClient.text(described["title"])
         return DpiParameterSheet(title: title.isEmpty ? name : title, about: DpiClient.text(described["about"]), parameters: parameters, values: values) { filled in
             let value = filled.first?.1 ?? ""
-            let next = value.contains(" ") ? "\(name) \"\(value)\"" : name + value
+            let next = value.contains(" ") && !nodpi ? "\(name) \"\(value)\"" : name + value
             change(["action": "replace", "id": DpiClient.text(item["id"]), "text": next])
         }
     }
@@ -557,7 +568,7 @@ private struct DpiTextSheet: View {
                     }
                     .buttonStyle(.borderless)
                 } footer: {
-                    Text("Подойдёт строка ByeDPI.")
+                    Text("Подойдёт строка ByeDPI или NoDPI.")
                 }.mobileRow()
                 if !offers.isEmpty {
                     Section("Подсказки") {

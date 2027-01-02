@@ -5681,16 +5681,6 @@
         }
       }
     },
-    "Загружает свежие стратегии ByeDPI и адреса Telegram.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloads fresh ByeDPI strategies and Telegram addresses."
-          }
-        }
-      }
-    },
     "Готовые стратегии из комплекта Rawline.": {
       "localizations": {
         "en": {
@@ -5741,16 +5731,6 @@
         }
       }
     },
-    "Подойдёт строка ByeDPI.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A ByeDPI command line fits."
-          }
-        }
-      }
-    },
     "Стратегия пока пустая. Выберите готовую выше или нажмите «Добавить часть»: она сразу готова к работе.": {
       "localizations": {
         "en": {
@@ -5767,6 +5747,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "The parts are tried in order: the next one is used when the previous did not help or does not fit the connection."
+          }
+        }
+      }
+    },
+    "Все сайты": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All sites"
+          }
+        }
+      }
+    },
+    "Находить заблокированные сайты самому": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find the blocked sites by itself"
+          }
+        }
+      }
+    },
+    "Без настройки: сам пробует несколько приёмов сразу. Только сайты.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to set up: tries several tricks at once by itself. Sites only."
+          }
+        }
+      }
+    },
+    "Загружает свежие стратегии ByeDPI, списки NoDPI и адреса Telegram.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads fresh ByeDPI strategies, NoDPI lists and Telegram addresses."
+          }
+        }
+      }
+    },
+    "Для каких сайтов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which sites"
+          }
+        }
+      }
+    },
+    "Сам пробует несколько приёмов сразу и оставляет сработавший. Только сайты, без голоса и игр. Сервер не нужен.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tries several tricks at once by itself and keeps the one that works. Sites only, no voice or games. No server needed."
+          }
+        }
+      }
+    },
+    "Подойдёт строка ByeDPI или NoDPI.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A ByeDPI or NoDPI command line fits."
           }
         }
       }

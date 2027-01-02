@@ -165,6 +165,7 @@ func relaySamples(dir string, port int) []sample {
 		}},
 		olcrtc("datachannel"), olcrtc("vp8channel"),
 		{name: "byedpi", relay: true, text: byedpi, serve: func() {}}, // no server: it goes to the address itself
+		{name: "nodpi", relay: true, text: nodpi, serve: func() {}},
 		sudoku("on"), sudoku("force"),
 		// OpenFlux over its own port; its other transports are documents and rooms of services that have no server to run.
 		{name: "openflux direct", relay: true, link: "openflux://v1/" + base64.RawURLEncoding.EncodeToString(packed.Bytes()), serve: func() {

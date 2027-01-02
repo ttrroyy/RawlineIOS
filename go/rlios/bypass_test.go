@@ -132,6 +132,15 @@ func TestBypassMistakes(t *testing.T) {
 	if p.Outbound["cloudflare"] != true || p.Outbound["strategy"] != nil || p.Outbound["ipset"] != nil {
 		t.Errorf("%v", p.Outbound)
 	}
+	p = bypassOf(t, `{"type":"dpi","tag":"N","engine":"nodpi","preset":"nodpi:youtube","strategy":"--blacklist=blacklist.txt","hosts":["a.example.com"],"exclude_hosts":["b.example.com"],"fake_sni":"c.example.com","ipset":"any"}`)
+	if p.Outbound["hosts"] == nil || p.Outbound["exclude_hosts"] == nil || p.Outbound["fake_sni"] != nil || p.Outbound["ipset"] != nil {
+		t.Errorf("%v", p.Outbound)
+	}
+	for _, text := range []string{`{"type":"dpi","engine":"nodpi"}`, `{"type":"dpi","engine":"nodpi","strategy":"--no-blacklist","hosts":["not a site"]}`} {
+		if _, err := ParseText(text); err == nil {
+			t.Errorf("%s was taken", text)
+		}
+	}
 	was := dataDir
 	defer SetDataDir(was)
 	SetDataDir("/group/core")

@@ -27,20 +27,27 @@ func bypassSpelling(obj map[string]any) error {
 			delete(obj, k)
 		}
 	case "zapret2":
-		return errors.New("zapret2 работает только в Rawline для компьютера и Android с root: iOS не даёт приложениям менять пакеты. Выберите ByeDPI")
-	case "byedpi":
+		return errors.New("zapret2 работает только в Rawline для компьютера и Android с root: iOS не даёт приложениям менять пакеты. Выберите ByeDPI или NoDPI")
+	case "byedpi", "nodpi":
 		if str(obj["preset"]) == "" && strings.TrimSpace(str(obj["strategy"])) == "" {
 			return errors.New("выберите готовую стратегию или впишите свою")
 		}
 		delete(obj, "cloudflare")
 		delete(obj, "cloudflare_domains")
+		if engine == "nodpi" {
+			delete(obj, "fake_sni")
+		}
 	default:
 		return errors.New("неизвестный способ обхода: " + engine)
 	}
-	for _, k := range []string{"game_filter", "ipset", "youtube", "hosts", "exclude_hosts"} {
+	for _, k := range []string{"game_filter", "ipset", "youtube"} {
 		delete(obj, k) // for zapret2
 	}
-	for _, k := range []string{"cloudflare_domains", "fake_sni"} {
+	if engine != "nodpi" {
+		delete(obj, "hosts")
+		delete(obj, "exclude_hosts")
+	}
+	for _, k := range []string{"cloudflare_domains", "fake_sni", "hosts", "exclude_hosts"} {
 		var names []any
 		switch v := obj[k].(type) {
 		case string:

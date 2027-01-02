@@ -370,6 +370,9 @@ func main() {
 		"xray after a DPI bypass": func() (rlios.Profile, error) {
 			return xrayAfter(`{"type":"dpi","tag":"z","engine":"byedpi","strategy":"-s1+s"}`)
 		},
+		"xray after NoDPI": func() (rlios.Profile, error) {
+			return xrayAfter(`{"type":"dpi","tag":"z","engine":"nodpi","strategy":"--no-blacklist"}`)
+		},
 		// The resolvers as the form writes them.
 		"xdns": func() (rlios.Profile, error) {
 			list, err := rlios.ParseText(`{"protocol":"vless","settings":{"vnext":[{"address":"203.0.113.9","port":53,"users":[{"id":"b831381d-6324-4d53-ad4f-8cda48b30811","encryption":"none"}]}]},"streamSettings":{"network":"mkcp","security":"none","finalmask":{"udp":[{"type":"xdns","settings":{"domains":["t.example.com"],"resolvers":["t.example.com+udp://9.9.9.9:53"]}}]}}}`)

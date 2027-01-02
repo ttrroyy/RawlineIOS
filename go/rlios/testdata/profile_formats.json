@@ -1496,6 +1496,25 @@
   }
  },
  {
+  "name": "dpi nodpi",
+  "profile": {
+   "type": "dpi",
+   "tag": "Дом 1",
+   "engine": "nodpi",
+   "preset": "nodpi:youtube",
+   "strategy": "--blacklist=blacklist.txt --no-doh",
+   "disabled": [
+    "1/decoy"
+   ],
+   "hosts": [
+    "a.example.com"
+   ],
+   "exclude_hosts": [
+    "c.example.com"
+   ]
+  }
+ },
+ {
   "name": "dpi telegram",
   "profile": {
    "type": "dpi",

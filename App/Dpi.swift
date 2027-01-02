@@ -8,7 +8,7 @@ enum DpiClient {
         let url: String
     }
 
-    static let byedpi = "byedpi", telegram = "tgws"
+    static let nodpi = "nodpi", byedpi = "byedpi", telegram = "tgws"
 
     static let sites = [
         Site(title: "YouTube", url: "https://www.youtube.com/generate_204"),
@@ -48,11 +48,20 @@ enum DpiClient {
     static func list(_ value: Any?) -> [[String: Any]] { value as? [[String: Any]] ?? [] }
     static func text(_ value: Any?) -> String { value as? String ?? "" }
 
-    /// "general (ALT11)" of "flowseal:general (ALT11)".
-    static func presetTitle(_ preset: String) -> String { preset.firstIndex(of: ":").map { String(preset[preset.index(after: $0)...]) } ?? "" }
+    /// "general (ALT11)" of "flowseal:general (ALT11)"; those of NoDPI are in the language of the app.
+    static func presetTitle(_ preset: String) -> String {
+        let title = preset.firstIndex(of: ":").map { String(preset[preset.index(after: $0)...]) } ?? ""
+        guard preset.hasPrefix("nodpi:") else { return title }
+        switch title {
+        case "all": return String(localized: "Все сайты")
+        case "auto": return String(localized: "Находить заблокированные сайты самому")
+        case "youtube": return "YouTube"
+        default: return title.prefix(1).uppercased() + title.dropFirst()
+        }
+    }
 
     static func kindTitle(_ engine: String) -> String {
-        engine == telegram ? "Telegram WS" : "ByeDPI"
+        engine == telegram ? "Telegram WS" : engine == nodpi ? "NoDPI" : "ByeDPI"
     }
 
     /// The outbound of a saved bypass.
@@ -67,10 +76,10 @@ enum DpiClient {
     }
 
     private static let sign = try? NSRegularExpression(
-        pattern: #"--lua-desync=|--dpi-desync=|\b(?:winws2?|nfqws2?|ciadpi|byedpi)(?:\.exe)?\b[^\n]*\s-"#, options: .caseInsensitive)
+        pattern: #"--lua-desync=|--dpi-desync=|--(?:no-|auto)?blacklist\b|\b(?:winws2?|nfqws2?|ciadpi|byedpi|nodpi)(?:\.exe)?\b[^\n]*\s-"#, options: .caseInsensitive)
     private static let options = try? NSRegularExpression(pattern: #"^(?:-{1,2}[A-Za-z][\w-]*(?:[= ]?[^\s-][^\s]*)?\s*)+$"#)
 
-    /// A command line of ByeDPI, the options of zapret2 or a whole .bat, as people share them.
+    /// A command line of ByeDPI or NoDPI, the options of zapret2 or a whole .bat, as people share them.
     static func looksLikeStrategy(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.hasPrefix("{"), !trimmed.hasPrefix("[") else { return false }
@@ -188,6 +197,7 @@ final class DpiModel: ObservableObject {
         if form.engine == DpiClient.telegram { outbound["cloudflare"] = true } else {
             outbound["preset"] = id
             outbound["strategy"] = DpiClient.text(preset?["strategy"])
+            if form.engine == DpiClient.nodpi, form.choice == "auto", let own = DpiClient.site(form.ownSite) { outbound["hosts"] = [own.title.lowercased()] }
         }
         let typed = form.name.trimmingCharacters(in: .whitespaces)
         let title = DpiClient.presetTitle(id)
@@ -212,7 +222,8 @@ final class DpiModel: ObservableObject {
                 } else if presets.isEmpty {
                     problem = String(localized: "Список стратегий ещё не загрузился. Попробуйте ещё раз.")
                 } else if form.choice == "auto" {
-                    try await search(form, presets, settings: settings, mine: mine, save: save)
+                    // NoDPI finds its tricks by itself: its other strategies differ only in the sites they are for.
+                    try await search(form, form.engine == DpiClient.nodpi ? presets.filter { !DpiClient.text($0["strategy"]).contains("--blacklist=") } : presets, settings: settings, mine: mine, save: save)
                 } else if form.choice == "all" {
                     save(try presets.map { try make(form, $0).json })
                 } else if let preset = presets.first(where: { DpiClient.text($0["id"]) == form.choice }) {
@@ -364,7 +375,7 @@ struct DpiView: View {
 
     private var source: String {
         let source = model.catalog["source"] as? [String: Any] ?? [:]
-        guard !source.isEmpty else { return String(localized: "Загружает свежие стратегии ByeDPI и адреса Telegram.") }
+        guard !source.isEmpty else { return String(localized: "Загружает свежие стратегии ByeDPI, списки NoDPI и адреса Telegram.") }
         guard let updated = source["updated"] as? Double, updated > 0 else {
             return String(localized: "Готовые стратегии из комплекта Rawline.")
         }
@@ -469,7 +480,7 @@ extension DpiClient {
     /// What the editor of a new bypass starts from.
     static func template(_ engine: String) -> String {
         engine == telegram ? #"{"type":"dpi","engine":"tgws","cloudflare":true}"#
-            : #"{"type":"dpi","engine":"byedpi"}"#
+            : engine == nodpi ? #"{"type":"dpi","engine":"nodpi"}"# : #"{"type":"dpi","engine":"byedpi"}"#
     }
 }
 
@@ -483,6 +494,7 @@ struct DpiAddView: View {
 
     private static let kinds: [(id: String, title: LocalizedStringKey, about: LocalizedStringKey)] = [
         (DpiClient.byedpi, "ByeDPI", "Открывает заблокированные сайты."),
+        (DpiClient.nodpi, "NoDPI", "Без настройки: сам пробует несколько приёмов сразу. Только сайты."),
         (DpiClient.telegram, "Telegram через WebSocket", "Только для Telegram: сообщения, фото и видео, но не звонки."),
     ]
 

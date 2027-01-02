@@ -235,7 +235,7 @@ final class ProfileStore: ObservableObject {
             await RouteImports.shared.open(trimmed)
             return
         }
-        // The options of zapret2 or ByeDPI, or a whole .bat with them.
+        // The options of zapret2, ByeDPI or NoDPI, or a whole .bat with them.
         if DpiClient.looksLikeStrategy(trimmed) {
             do { addServers("[" + (try await DpiClient.profile(strategy: trimmed)) + "]") } catch { message = error.localizedDescription }
             return
