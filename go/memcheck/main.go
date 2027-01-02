@@ -876,6 +876,18 @@ func envInt(name string, or int) int {
 var psiphonCheck func(mode string) error
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "live" {
+		if len(os.Args) == 2 {
+			live()
+			return
+		}
+		if err := liveOne(liveServers()[must(strconv.Atoi(os.Args[2]))]); err != nil {
+			fmt.Println(err)
+			fmt.Println(transportSaid)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if psiphonCheck != nil && len(os.Args) == 3 && os.Args[1] == "psiphon" {
 		if err := psiphonCheck(os.Args[2]); err != nil {
 			fmt.Println("psiphon", os.Args[2], "FAILED:", err)

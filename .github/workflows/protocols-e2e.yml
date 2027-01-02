@@ -1,0 +1,39 @@
+name: Protocols against real servers (manual)
+# The extension's own code on Linux against our test servers, one of every protocol: a page, a file and UDP through each.
+# Their profiles are a secret. Started by hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "A part of the names to check; empty for all"
+        default: ""
+        type: string
+permissions:
+  contents: read
+jobs:
+  e2e:
+    if: github.repository == 'ttrroyy/RawlineIOS'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read core.properties
+        run: grep -v '^#' core.properties >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Checkout and prepare Rawline core
+        run: bash scripts/checkout_core_linux.sh
+      - name: The library of Slipstream
+        run: bash scripts/build_memcheck_rust.sh slipstream "$RUNNER_TEMP/servers"
+      - name: Every protocol
+        env:
+          E2E_PROTOCOLS: ${{ secrets.E2E_PROTOCOLS }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          export SERVERS="$RUNNER_TEMP/servers"
+          chmod +x "$SERVERS"/*
+          cd "$RUNNER_TEMP/Rawline/core"
+          CGO_ENABLED=0 go build -ldflags=-checklinkname=0 -tags memcheck,with_quic,with_wireguard,with_utls,with_clash_api,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0,with_purego,with_low_memory,with_sstp -o "$SERVERS/memcheck" ./cmd/memcheck
+          "$SERVERS/memcheck" live
